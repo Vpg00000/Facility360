@@ -26,6 +26,7 @@ import { useSession } from "../../lib/session";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 import { TaskCentre } from "../../components/TaskCentre";
 import { MediaPicker } from "../../components/MediaPicker";
+import { MediaGallery } from "../../components/MediaGallery";
 
 const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
@@ -461,7 +462,7 @@ export default function OccupantPortalPage() {
               columns={[
                 {
                   key: "ticket", label: "Ticket #", primary: true,
-                  render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong></>,
+                  render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong><MediaGallery auth={{ token, tenantId }} entityType="complaints" entityId={c.id} maxItems={3} /></>,
                 },
                 { key: "priority", label: "Priority", render: (c) => c.priority },
                 { key: "status", label: "Status", render: (c) => <span className="badge badge-trial">{c.status}</span> },
