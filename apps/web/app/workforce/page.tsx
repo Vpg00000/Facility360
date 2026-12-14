@@ -222,10 +222,21 @@ export default function WorkforcePage() {
                       <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Work order started.")}>Start</button>
                     )}
                     {wo.status === "IN_PROGRESS" && (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes: 45, completionNotes: "Checklist completed" } }), "Submitted for supervisor verification.")}>Submit Proof</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                        const minsRaw = window.prompt("Labour minutes spent:", "30");
+                        const labourMinutes = minsRaw ? Number.parseInt(minsRaw, 10) : NaN;
+                        if (!Number.isInteger(labourMinutes) || labourMinutes < 0) { setError("Enter labour minutes as a non-negative whole number."); return; }
+                        const notes = window.prompt("Completion notes (what was done):", "");
+                        if (!notes?.trim()) { setError("Completion notes are required."); return; }
+                        void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes, completionNotes: notes.trim() } }), "Submitted for supervisor verification.");
+                      }}>Submit Proof</button>
                     )}
                     {isSupervisor && wo.status === "PENDING_VERIFICATION" && (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & completed.")}>Verify &amp; Close</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                        const notes = window.prompt("Verification notes (required):", "");
+                        if (!notes?.trim()) { setError("Verification notes are required."); return; }
+                        void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & completed.");
+                      }}>Verify &amp; Close</button>
                     )}
                   </span>
                 ),
