@@ -189,3 +189,16 @@ workforce WO queue (IN_PROGRESS rows) — attaches to work_orders entity.
 handling, offline mutation queue + sync flush, patrol QR scan, WO
 submit. Fixed: WO completion now sends PENDING_VERIFICATION (was
 COMPLETED — rejected by new lifecycle). Mobile typecheck clean.
+
+## Phase 5 — paid bookings/events DONE (honest payment state)
+
+- `PaymentStatus` enum (NOT_REQUIRED/PENDING/PAID/REFUNDED) shared;
+  migrations 20261217000000 (events) + 20261217010000 (amenities).
+- Events: per-seat fee at register, unpaid seats excluded from capacity,
+  POST /events/:id/register/payment, check-in gated, cancel→REFUNDED.
+- Amenities: fee>0 bookings PENDING, POST /amenities/bookings/:id/payment,
+  unpaid bookings hold slot (anti-double-book), cancel→REFUNDED.
+- Portal UI: fee display + payment-reference prompts on both flows.
+- Manual UPI/bank reference path — honest until Razorpay gateway
+  checkout is wired (saas module already has Razorpay webhook infra).
+- workflow-rules spec now 11 tests, all green; phase4/5 regression clean.
