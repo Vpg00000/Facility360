@@ -36,3 +36,18 @@ Baseline commit: `e82fca3` on `main` (not pushed — awaiting authorisation).
 - Housekeeping has no REJECTED status (enum: PENDING/COMPLETED/VERIFIED) — supervisor can only verify
 - WO evidence photos / parts issue-return / meter-based PM recurrence not implemented
 - No Playwright/browser E2E anywhere
+
+## Phase 2 progress (page inventory)
+
+- Web app is **tab-based, not route-based**: 9 `page.tsx` files
+  (login, register, portal, org-admin, property-admin, workforce,
+  super-admin, settings, root). Navigation = `NavItem[]` tab lists inside
+  `PortalShell` — no broken href routes exist by construction.
+- `super-admin/page.tsx` is 597 lines (not the 4.4kB stub the audit
+  guessed) — needs content review against the 21 required screens.
+- **M21 Document Mgmt**: no `Document`/`MediaAsset` model in Prisma
+  schema; storage module only has presign/confirm/url/usage — a real
+  document browser needs schema + list API + UI (multi-session task).
+- Next candidates by value: (a) super-admin screen gap-fill, (b) WO
+  evidence photos (needs storage upload wiring in WO forms), (c)
+  event refunds/ticketing, (d) mobile app expansion.
