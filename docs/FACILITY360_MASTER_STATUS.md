@@ -59,3 +59,13 @@ dashboard KPIs, organisations list + suspend/activate + subscription
 edit + entitlement grant, plans list + create, support tickets
 status/assignment, audit log viewer. Gap vs spec is depth (impersonation,
 health checks, announcement composer, revenue analytics), not absence.
+
+## Phase 2 continued — media/attachment foundation found
+
+`MediaAttachment` model exists (entityType/entityId/category/originalKey/
+isConfirmed) + `UploadToken` flow in storage module — but **no consumer
+modules use it** (only storage.service references it) and there is **no
+list-by-entity API**. This is the shared foundation for: WO evidence
+photos, complaint attachments, KYC documents, invoice PDFs, event
+images. Recommended next build: `GET /storage/media?entityType=&entityId=`
++ upload widget + per-module wiring, rather than a separate Document model.
