@@ -8,6 +8,7 @@ import {
   WorkplaceBookingStatus,
   WorkplaceRequestStatus,
   ComplaintPriority,
+  Prisma,
 } from "@facility360/database";
 import {
   BookMeetingRoomInput,
@@ -141,6 +142,20 @@ export class WorkplaceService {
     );
   }
 
+  /** A department head must be an ACTIVE member of the same tenant. */
+  private async assertActiveMember(tx: Prisma.TransactionClient, tenantId: string, userId: string) {
+    const member = await tx.organisationMember.findFirst({
+      where: { tenantId, userId, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (!member) {
+      throw new BadRequestException({
+        code: "HEAD_NOT_MEMBER",
+        message: "Department head must be an active member of this organisation.",
+      });
+    }
+  }
+
   async listDepartments(ctx: ServerAuthContext, propertyId?: string) {
     const tenantId = requireTenantId(ctx);
     if (propertyId) assertPropertyAccess(ctx, propertyId);
@@ -148,7 +163,10 @@ export class WorkplaceService {
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.officeDepartment.findMany({
         where: { tenantId, ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)) },
-        include: { _count: { select: { workstations: true } } },
+        include: {
+          _count: { select: { workstations: true } },
+          head: { select: { id: true, profile: { select: { fullName: true } } } },
+        },
         orderBy: { name: "asc" },
       })
     );
@@ -163,13 +181,20 @@ export class WorkplaceService {
       if (!dept) {
         throw new NotFoundException({ code: "DEPARTMENT_NOT_FOUND", message: "Department not found" });
       }
+      if (input.headUserId) {
+        await this.assertActiveMember(tx, tenantId, input.headUserId);
+      }
       return tx.officeDepartment.update({
         where: { id: departmentId },
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(input.headUserId !== undefined ? { headUserId: input.headUserId } : {}),
         },
-        include: { _count: { select: { workstations: true } } },
+        include: {
+          _count: { select: { workstations: true } },
+          head: { select: { id: true, profile: { select: { fullName: true } } } },
+        },
       });
     });
   }
@@ -178,16 +203,24 @@ export class WorkplaceService {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, input.propertyId);
 
-    return this.prisma.withTenant(tenantId, async (tx) =>
-      tx.officeDepartment.create({
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      if (input.headUserId) {
+        await this.assertActiveMember(tx, tenantId, input.headUserId);
+      }
+      return tx.officeDepartment.create({
         data: {
           tenantId,
           propertyId: input.propertyId,
           name: input.name,
           code: input.code,
+          headUserId: input.headUserId ?? null,
         },
-      })
-    );
+        include: {
+          _count: { select: { workstations: true } },
+          head: { select: { id: true, profile: { select: { fullName: true } } } },
+        },
+      });
+    });
   }
 
   // ---- WORKSTATIONS / HOT DESKS ----

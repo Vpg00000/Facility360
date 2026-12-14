@@ -1,5 +1,5 @@
-import { Injectable } from "@nestjs/common";
-import { Prisma } from "@facility360/database";
+import { Injectable, Logger } from "@nestjs/common";
+import { EventStatus, Prisma } from "@facility360/database";
 import { PERMISSIONS } from "@facility360/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { requireTenantId } from "../../common/scope.helper";
@@ -19,6 +19,7 @@ export interface SearchGroup {
 }
 
 const MAX_PER_GROUP = 6;
+const MAX_QUERY_LENGTH = 100;
 
 /**
  * Tenant-scoped global search. Each entity group is only queried when the
@@ -27,11 +28,13 @@ const MAX_PER_GROUP = 6;
  */
 @Injectable()
 export class SearchService {
+  private readonly logger = new Logger(SearchService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async search(ctx: ServerAuthContext, rawQuery: string): Promise<{ groups: SearchGroup[] }> {
     const tenantId = requireTenantId(ctx);
-    const q = (rawQuery ?? "").trim();
+    const q = (rawQuery ?? "").trim().slice(0, MAX_QUERY_LENGTH);
     if (q.length < 2) return { groups: [] };
 
     const contains = { contains: q, mode: "insensitive" as const };
@@ -52,8 +55,12 @@ export class SearchService {
       try {
         const items = await this.prisma.withTenant(tenantId, fn);
         if (items.length > 0) groups.push({ type, label, items });
-      } catch {
-        // A single failing entity must not break the whole search.
+      } catch (err) {
+        // A single failing entity must not break the whole search. Log the
+        // entity type and error name only — never query text or DB details.
+        this.logger.warn(
+          `search group "${type}" failed: ${err instanceof Error ? err.name : "unknown"}`
+        );
       }
     };
 
@@ -62,7 +69,7 @@ export class SearchService {
         ...(scopedProps === null ? {} : { id: { in: scopedProps } }),
         OR: [{ name: contains }, { code: contains }],
       };
-      const rows = await tx.property.findMany({ where, take: MAX_PER_GROUP });
+      const rows = await tx.property.findMany({ where, take: MAX_PER_GROUP, orderBy: [{ name: "asc" }, { id: "asc" }] });
       return rows.map((p) => ({
         id: p.id,
         title: p.name,
@@ -77,7 +84,7 @@ export class SearchService {
           OR: [{ ticketNumber: contains }, { title: contains }],
         },
         take: MAX_PER_GROUP,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
       return rows.map((c) => ({
         id: c.id,
@@ -94,7 +101,7 @@ export class SearchService {
           OR: [{ woNumber: contains }, { title: contains }],
         },
         take: MAX_PER_GROUP,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
       return rows.map((w) => ({
         id: w.id,
@@ -105,10 +112,29 @@ export class SearchService {
     });
 
     await run("event", "Events", PERMISSIONS.EVENT_READ, async (tx) => {
+      // Same visibility policy as CommunityService.listEvents: ordinary users
+      // only see PUBLISHED/COMPLETED events plus their own submissions;
+      // approvers see the full pipeline.
+      const canApprove = has(PERMISSIONS.EVENT_APPROVE);
       const rows = await tx.communityEvent.findMany({
-        where: { ...propFilter, title: contains },
+        where: {
+          ...propFilter,
+          AND: [
+            { title: contains },
+            ...(canApprove
+              ? []
+              : [
+                  {
+                    OR: [
+                      { status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] } },
+                      { organiserId: ctx.userId },
+                    ],
+                  },
+                ]),
+          ],
+        },
         take: MAX_PER_GROUP,
-        orderBy: { startsAt: "desc" },
+        orderBy: [{ startsAt: "desc" }, { id: "asc" }],
       });
       return rows.map((e) => ({
         id: e.id,
@@ -122,7 +148,7 @@ export class SearchService {
       const rows = await tx.announcementPost.findMany({
         where: { ...propFilter, title: contains },
         take: MAX_PER_GROUP,
-        orderBy: { publishedAt: "desc" },
+        orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       });
       return rows.map((a) => ({
         id: a.id,
@@ -136,6 +162,7 @@ export class SearchService {
       const rows = await tx.amenity.findMany({
         where: { ...propFilter, name: contains },
         take: MAX_PER_GROUP,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       return rows.map((a) => ({
         id: a.id,
@@ -152,6 +179,7 @@ export class SearchService {
           OR: [{ name: contains }, { serialNumber: contains }, { locationLabel: contains }],
         },
         take: MAX_PER_GROUP,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       return rows.map((a) => ({
         id: a.id,
@@ -168,7 +196,7 @@ export class SearchService {
           OR: [{ visitorName: contains }, { visitorPhone: contains }, { purpose: contains }],
         },
         take: MAX_PER_GROUP,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
       return rows.map((v) => ({
         id: v.id,
@@ -191,6 +219,7 @@ export class SearchService {
           },
         },
         take: MAX_PER_GROUP,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         include: {
           user: { select: { email: true, profile: { select: { fullName: true } } } },
           unit: { select: { unitNumber: true } },
@@ -205,24 +234,36 @@ export class SearchService {
     });
 
     await run("employee", "Employees", PERMISSIONS.WORKFORCE_READ, async (tx) => {
+      // Property-scoped users see employees whose primary property is in
+      // their scope, plus org-level employees (primaryPropertyId null).
+      // Search terms and scope are separate AND clauses — never two `OR`
+      // keys in one object literal (the second silently overwrites the first).
       const rows = await tx.employee.findMany({
         where: {
-          ...(scopedProps === null
-            ? {}
-            : {
-                OR: [
-                  { primaryPropertyId: { in: scopedProps } },
-                  { primaryPropertyId: null },
-                ],
-              }),
-          OR: [
-            { employeeCode: contains },
-            { department: contains },
-            { designation: contains },
-            { user: { OR: [{ email: contains }, { profile: { fullName: contains } }] } },
+          AND: [
+            { status: "ACTIVE" },
+            ...(scopedProps === null
+              ? []
+              : [
+                  {
+                    OR: [
+                      { primaryPropertyId: { in: scopedProps } },
+                      { primaryPropertyId: null },
+                    ],
+                  },
+                ]),
+            {
+              OR: [
+                { employeeCode: contains },
+                { department: contains },
+                { designation: contains },
+                { user: { OR: [{ email: contains }, { profile: { fullName: contains } }] } },
+              ],
+            },
           ],
         },
         take: MAX_PER_GROUP,
+        orderBy: [{ employeeCode: "asc" }],
         include: {
           user: { select: { email: true, profile: { select: { fullName: true } } } },
         },
@@ -240,6 +281,7 @@ export class SearchService {
           OR: [{ name: contains }, { contactName: contains }, { contactEmail: contains }],
         },
         take: MAX_PER_GROUP,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       return rows.map((v) => ({
         id: v.id,
@@ -250,15 +292,18 @@ export class SearchService {
     });
 
     await run("invoice", "Invoices", PERMISSIONS.FINANCE_VIEW, async (tx) => {
+      // Property-scoped finance users only see invoices for their properties;
+      // org-level invoices (propertyId null) are excluded for scoped users.
       const rows = await tx.invoice.findMany({
         where: {
+          ...propFilter,
           OR: [
             { invoiceNumber: contains },
             { customerName: contains },
           ],
         },
         take: MAX_PER_GROUP,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
       return rows.map((i) => ({
         id: i.id,

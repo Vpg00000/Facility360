@@ -28,8 +28,18 @@ import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { CommunityService } from "./community.service";
 
-const voteSchema = z.object({ optionId: z.string().uuid() });
-const eventStatusSchema = z.object({ status: z.nativeEnum(EventStatus) });
+const voteSchema = z
+  .object({
+    optionId: z.string().uuid().optional(),
+    optionIds: z.array(z.string().uuid()).max(10).optional(),
+  })
+  .refine((v) => (v.optionIds?.length ?? 0) > 0 || Boolean(v.optionId), {
+    message: "Provide optionId or optionIds",
+  });
+const eventStatusSchema = z.object({
+  status: z.nativeEnum(EventStatus),
+  reason: z.string().max(300).optional(),
+});
 
 @ApiTags("Notices, Polls & Events")
 @ApiBearerAuth()
@@ -81,10 +91,12 @@ export class CommunityController {
   @Post("polls/:id/vote")
   async votePoll(
     @Param("id", new ParseUUIDPipe()) id: string,
-    @Body(new ZodValidationPipe(voteSchema)) body: { optionId: string },
+    @Body(new ZodValidationPipe(voteSchema))
+    body: { optionId?: string; optionIds?: string[] },
     @CurrentUser() user: ServerAuthContext
   ) {
-    const data = await this.communityService.votePoll(user, id, body.optionId);
+    const optionIds = body.optionIds ?? (body.optionId ? [body.optionId] : []);
+    const data = await this.communityService.votePoll(user, id, optionIds);
     return { success: true, data };
   }
 
@@ -112,10 +124,16 @@ export class CommunityController {
   @Patch("events/:id/status")
   async updateEventStatus(
     @Param("id", new ParseUUIDPipe()) id: string,
-    @Body(new ZodValidationPipe(eventStatusSchema)) body: { status: EventStatus },
+    @Body(new ZodValidationPipe(eventStatusSchema))
+    body: { status: EventStatus; reason?: string },
     @CurrentUser() user: ServerAuthContext
   ) {
-    const data = await this.communityService.updateEventStatus(user, id, body.status);
+    const data = await this.communityService.updateEventStatus(
+      user,
+      id,
+      body.status,
+      body.reason
+    );
     return { success: true, data };
   }
 

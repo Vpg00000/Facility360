@@ -18,6 +18,7 @@ import {
 import { LoginInput, RegisterOrganisationInput } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import { RealtimePublisher } from "../../common/realtime.publisher";
 import { AuditService } from "../audit/audit.service";
 import {
   decryptSecret,
@@ -26,13 +27,19 @@ import {
   verifyTotp,
 } from "./totp.util";
 
+function hashRecoveryCode(code: string): string {
+  const normalized = code.toUpperCase().replace(/[^0-9A-F]/g, "");
+  return crypto.createHash("sha256").update(normalized).digest("hex");
+}
+
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    private readonly realtime: RealtimePublisher
   ) {}
 
   async registerOrganisation(input: RegisterOrganisationInput, ipAddress?: string) {
@@ -227,12 +234,18 @@ export class AuthService {
       if (!input.mfaCode) {
         throw new UnauthorizedException({
           code: "MFA_REQUIRED",
-          message: "6-digit MFA code is required",
+          message: "6-digit MFA code or recovery code is required",
         });
       }
       const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
       const secret = decryptSecret(user.mfaSecretEnc!, encKey);
-      if (!verifyTotp(secret, input.mfaCode)) {
+      let mfaOk = verifyTotp(secret, input.mfaCode);
+      let usedRecovery = false;
+      if (!mfaOk) {
+        usedRecovery = await this.consumeRecoveryCode(user.id, input.mfaCode);
+        mfaOk = usedRecovery;
+      }
+      if (!mfaOk) {
         await this.prisma.client.loginAuditLog.create({
           data: {
             userId: user.id,
@@ -246,6 +259,14 @@ export class AuthService {
         throw new UnauthorizedException({
           code: "INVALID_MFA",
           message: "Invalid MFA verification code",
+        });
+      }
+      if (usedRecovery) {
+        await this.auditService.record({
+          actorId: user.id,
+          action: "MFA_RECOVERY_CODE_USED",
+          entityType: "User",
+          entityId: user.id,
         });
       }
     }
@@ -312,10 +333,17 @@ export class AuthService {
       });
     }
 
+    const oldSessionId = session.id;
     await this.prisma.client.userSession.update({
       where: { id: session.id },
       data: { revokedAt: new Date() },
     });
+    // Realtime denylist: the rotated-out access token must not keep a socket.
+    this.realtime.revokeSession(
+      session.user.id,
+      oldSessionId,
+      Number(this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900)
+    );
 
     return this.issueSessionTokens(
       session.user.id,
@@ -328,21 +356,50 @@ export class AuthService {
 
   async logout(refreshToken: string, actorId: string) {
     const tokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+    const session = await this.prisma.client.userSession.findFirst({
+      where: { refreshTokenHash: tokenHash, userId: actorId, revokedAt: null },
+    });
     await this.prisma.client.userSession.updateMany({
       where: { refreshTokenHash: tokenHash, userId: actorId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    if (session) {
+      this.realtime.revokeSession(
+        actorId,
+        session.id,
+        Number(this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900)
+      );
+    }
     return { loggedOut: true };
   }
 
+  /**
+   * Begin MFA enrolment. Stores a PENDING secret — the active secret is never
+   * touched here, so an in-progress enrolment cannot weaken existing MFA.
+   * Returns the secret + otpauth URL for the authorised enrolment flow only.
+   */
   async setupMfa(userId: string) {
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, mfaEnabled: true },
+    });
+    if (!user) {
+      throw new UnauthorizedException({ code: "USER_NOT_FOUND", message: "User not found" });
+    }
+    if (user.mfaEnabled) {
+      throw new ConflictException({
+        code: "MFA_ALREADY_ENABLED",
+        message: "MFA is already enabled. Disable it before starting a new enrolment.",
+      });
+    }
+
     const secret = generateBase32Secret();
     const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
     const encrypted = encryptSecret(secret, encKey);
 
-    const user = await this.prisma.client.user.update({
+    await this.prisma.client.user.update({
       where: { id: userId },
-      data: { mfaSecretEnc: encrypted },
+      data: { mfaPendingSecretEnc: encrypted, mfaPendingAt: new Date() },
     });
 
     const otpauthUrl = `otpauth://totp/Facility360:${encodeURIComponent(
@@ -352,42 +409,69 @@ export class AuthService {
     return { secret, otpauthUrl };
   }
 
+  /**
+   * Confirm enrolment: verify a TOTP against the PENDING secret, promote it to
+   * active, enable MFA and issue one-time recovery codes (returned once).
+   */
   async verifyAndEnableMfa(userId: string, code: string) {
     const user = await this.prisma.client.user.findUnique({
       where: { id: userId },
     });
-    if (!user?.mfaSecretEnc) {
+    if (!user?.mfaPendingSecretEnc) {
       throw new BadRequestException({
         code: "MFA_NOT_INITIALIZED",
         message: "Initialize MFA setup first",
       });
     }
+    if (user.mfaEnabled) {
+      throw new ConflictException({
+        code: "MFA_ALREADY_ENABLED",
+        message: "MFA is already enabled for this account",
+      });
+    }
     const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
-    const secret = decryptSecret(user.mfaSecretEnc, encKey);
+    const secret = decryptSecret(user.mfaPendingSecretEnc, encKey);
     if (!verifyTotp(secret, code)) {
       throw new BadRequestException({
         code: "INVALID_MFA_CODE",
         message: "Verification code did not match",
       });
     }
-    await this.prisma.client.user.update({
-      where: { id: userId },
-      data: { mfaEnabled: true },
+
+    const recoveryCodes = await this.prisma.client.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          mfaSecretEnc: user.mfaPendingSecretEnc,
+          mfaEnabled: true,
+          mfaPendingSecretEnc: null,
+          mfaPendingAt: null,
+        },
+      });
+      // Recovery codes are single-use; only hashes are persisted.
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      const codes = this.generateRecoveryCodes();
+      await tx.mfaRecoveryCode.createMany({
+        data: codes.map((c) => ({ userId, codeHash: hashRecoveryCode(c) })),
+      });
+      return codes;
     });
+
     await this.auditService.record({
       actorId: userId,
       action: "MFA_ENABLED",
       entityType: "User",
       entityId: userId,
     });
-    return { mfaEnabled: true };
+    return { mfaEnabled: true, recoveryCodes };
   }
 
   /**
    * Disable MFA. Requires a currently-valid TOTP code so a stolen session
-   * alone cannot strip the second factor.
+   * alone cannot strip the second factor. Revokes all other sessions and
+   * clears recovery codes.
    */
-  async disableMfa(userId: string, code: string) {
+  async disableMfa(userId: string, code: string, currentSessionId?: string) {
     const user = await this.prisma.client.user.findUnique({
       where: { id: userId },
     });
@@ -405,10 +489,35 @@ export class AuthService {
         message: "Verification code did not match",
       });
     }
-    await this.prisma.client.user.update({
-      where: { id: userId },
-      data: { mfaEnabled: false, mfaSecretEnc: null },
+
+    const revoked = await this.prisma.client.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          mfaEnabled: false,
+          mfaSecretEnc: null,
+          mfaPendingSecretEnc: null,
+          mfaPendingAt: null,
+        },
+      });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      return tx.userSession.updateMany({
+        where: {
+          userId,
+          revokedAt: null,
+          ...(currentSessionId ? { id: { not: currentSessionId } } : {}),
+        },
+        data: { revokedAt: new Date() },
+      });
     });
+
+    // Drop realtime access for every revoked session.
+    const accessTtl = Number(
+      this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900
+    );
+    this.realtime.revokeSession(userId, null, accessTtl);
+    void revoked;
+
     await this.auditService.record({
       actorId: userId,
       action: "MFA_DISABLED",
@@ -416,6 +525,67 @@ export class AuthService {
       entityId: userId,
     });
     return { mfaEnabled: false };
+  }
+
+  /**
+   * Regenerate recovery codes. Requires a valid TOTP — old codes are
+   * invalidated atomically. New codes are returned exactly once.
+   */
+  async regenerateRecoveryCodes(userId: string, code: string) {
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user?.mfaEnabled || !user.mfaSecretEnc) {
+      throw new BadRequestException({
+        code: "MFA_NOT_ENABLED",
+        message: "MFA is not enabled for this account",
+      });
+    }
+    const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
+    const secret = decryptSecret(user.mfaSecretEnc, encKey);
+    if (!verifyTotp(secret, code)) {
+      throw new BadRequestException({
+        code: "INVALID_MFA_CODE",
+        message: "Verification code did not match",
+      });
+    }
+
+    const codes = await this.prisma.client.$transaction(async (tx) => {
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      const fresh = this.generateRecoveryCodes();
+      await tx.mfaRecoveryCode.createMany({
+        data: fresh.map((c) => ({ userId, codeHash: hashRecoveryCode(c) })),
+      });
+      return fresh;
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: "MFA_RECOVERY_CODES_REGENERATED",
+      entityType: "User",
+      entityId: userId,
+    });
+    return { recoveryCodes: codes };
+  }
+
+  private generateRecoveryCodes(count = 10): string[] {
+    return Array.from({ length: count }, () => {
+      const hex = crypto.randomBytes(6).toString("hex").toUpperCase();
+      return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+    });
+  }
+
+  /**
+   * Consume a recovery code exactly once. Returns true when the code matched
+   * an unused hash; the row is marked used in the same statement.
+   */
+  private async consumeRecoveryCode(userId: string, code: string): Promise<boolean> {
+    const hash = hashRecoveryCode(code);
+    const res = await this.prisma.client.mfaRecoveryCode.updateMany({
+      where: { userId, codeHash: hash, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return res.count === 1;
   }
 
   async getMe(authContext: ServerAuthContext) {
@@ -467,21 +637,13 @@ export class AuthService {
       this.configService.get<string>("JWT_REFRESH_TTL_DAYS") ?? 30
     );
 
-    const accessToken = await this.jwtService.signAsync(
-      { sub: userId, email, isPlatformUser },
-      {
-        secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
-        expiresIn: accessTtl,
-      }
-    );
-
     const rawRefreshToken = crypto.randomBytes(48).toString("hex");
     const refreshTokenHash = crypto
       .createHash("sha256")
       .update(rawRefreshToken)
       .digest("hex");
 
-    await this.prisma.client.userSession.create({
+    const session = await this.prisma.client.userSession.create({
       data: {
         userId,
         refreshTokenHash,
@@ -490,6 +652,14 @@ export class AuthService {
         expiresAt: new Date(Date.now() + refreshDays * 24 * 60 * 60 * 1000),
       },
     });
+
+    const accessToken = await this.jwtService.signAsync(
+      { sub: userId, email, isPlatformUser, sid: session.id },
+      {
+        secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
+        expiresIn: accessTtl,
+      }
+    );
 
     return {
       accessToken,

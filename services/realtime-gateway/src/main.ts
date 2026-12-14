@@ -16,11 +16,20 @@ for (const envPath of [".env", "../../.env", "../../../.env"]) {
 const port = Number(process.env.REALTIME_PORT ?? 4100);
 const redisHost = process.env.REDIS_HOST ?? "localhost";
 const redisPort = Number(process.env.REDIS_PORT ?? 6379);
+const jwtSecret = process.env.JWT_ACCESS_SECRET;
+const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
+const revokedPrefix = "rt:revoked:";
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", service: "facility360-realtime" }));
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        service: "facility360-realtime",
+        redis: sub.status,
+      })
+    );
     return;
   }
   res.writeHead(404);
@@ -28,37 +37,89 @@ const server = http.createServer((req, res) => {
 });
 
 const io = new Server(server, {
-  cors: { origin: process.env.WEB_ORIGIN ?? "http://localhost:3000", credentials: true },
+  cors: { origin: webOrigin, credentials: true },
 });
 
-io.use((socket, next) => {
+// Subscriber connection for pub/sub fan-out.
+const sub = new Redis({ host: redisHost, port: redisPort });
+// Separate connection for denylist lookups (subscriber mode forbids GET).
+const kv = new Redis({ host: redisHost, port: redisPort });
+kv.on("error", (err) => console.error("[realtime] Redis kv error:", err.message));
+
+interface AccessPayload {
+  sub: string;
+  email?: string;
+  sid?: string;
+  scope?: string;
+  tid?: string;
+  pid?: string;
+}
+
+function verifyToken(token: string, expectedScope?: string): AccessPayload | null {
+  if (!jwtSecret) return null;
+  try {
+    const payload = jwt.verify(token, jwtSecret) as AccessPayload;
+    if (expectedScope && payload.scope !== expectedScope) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function isRevoked(payload: AccessPayload): Promise<boolean> {
+  try {
+    if (payload.sid) {
+      const hit = await kv.get(`${revokedPrefix}sid:${payload.sid}`);
+      if (hit) return true;
+    }
+    const userHit = await kv.get(`${revokedPrefix}user:${payload.sub}`);
+    return Boolean(userHit);
+  } catch {
+    return false; // Redis blip must not take down realtime; REST still enforces
+  }
+}
+
+io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token as string | undefined;
-  const secret = process.env.JWT_ACCESS_SECRET;
-  if (!token || !secret) {
+  if (!token || !jwtSecret) {
     return next(new Error("UNAUTHORIZED"));
   }
-  try {
-    const payload = jwt.verify(token, secret) as { sub: string; email: string };
-    socket.data.userId = payload.sub;
-    return next();
-  } catch {
+  const payload = verifyToken(token);
+  if (!payload?.sub) {
     return next(new Error("INVALID_TOKEN"));
   }
+  if (await isRevoked(payload)) {
+    return next(new Error("SESSION_REVOKED"));
+  }
+  socket.data.userId = payload.sub;
+  socket.data.sid = payload.sid;
+  return next();
 });
 
-const sub = new Redis({ host: redisHost, port: redisPort });
 sub.subscribe("facility360:sos", "facility360:gate", "facility360:events");
+
 sub.on("message", (channel, message) => {
   try {
     const evt = JSON.parse(message) as {
+      type?: string;
       tenantId?: string;
       propertyId?: string;
       userId?: string;
       userIds?: string[];
-      type?: string;
+      payload?: { sessionId?: string | null };
     };
 
     if (channel === "facility360:events") {
+      // Session revocation: disconnect matching live sockets immediately.
+      if (evt.type === "session:revoked" && evt.userId) {
+        const sid = evt.payload?.sessionId ?? null;
+        for (const socket of io.sockets.sockets.values()) {
+          if (socket.data.userId !== evt.userId) continue;
+          if (sid && socket.data.sid && socket.data.sid !== sid) continue;
+          socket.disconnect(true);
+        }
+        return;
+      }
       // Route to user-scoped rooms; never broadcast cross-user payloads broadly.
       const targets = new Set<string>([
         ...(evt.userId ? [evt.userId] : []),
@@ -83,13 +144,35 @@ io.on("connection", (socket) => {
   if (userId) {
     void socket.join(`user:${userId}`);
   }
-  socket.on("subscribe:property", (payload: { tenantId: string; propertyId: string }) => {
-    if (payload?.tenantId && payload?.propertyId) {
-      socket.join(`tenant:${payload.tenantId}:property:${payload.propertyId}`);
+
+  // Property rooms require a short-lived server-issued room token —
+  // client-supplied tenant/property IDs alone are never sufficient.
+  socket.on(
+    "subscribe:property",
+    (payload: { tenantId?: string; propertyId?: string; roomToken?: string }) => {
+      const claims = payload?.roomToken ? verifyToken(payload.roomToken, "rt-room") : null;
+      if (
+        !claims?.tid ||
+        !claims?.pid ||
+        claims.tid !== payload?.tenantId ||
+        claims.pid !== payload?.propertyId ||
+        claims.sub !== socket.data.userId
+      ) {
+        socket.emit("subscribe:error", { code: "ROOM_TOKEN_INVALID" });
+        return;
+      }
+      void socket.join(`tenant:${claims.tid}:property:${claims.pid}`);
+      socket.emit("subscribe:ok", {
+        room: `tenant:${claims.tid}:property:${claims.pid}`,
+      });
     }
-  });
+  );
 });
 
 server.listen(port, () => {
   console.log(`[realtime] Socket.IO gateway listening on ${port}`);
 });
+
+sub.on("ready", () => console.log("[realtime] Redis subscriber ready"));
+sub.on("close", () => console.warn("[realtime] Redis subscriber connection closed"));
+sub.on("error", (err) => console.error("[realtime] Redis subscriber error:", err.message));

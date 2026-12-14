@@ -1,4 +1,7 @@
+import argon2 from "argon2";
 import {
+  BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -12,6 +15,7 @@ import {
 } from "@facility360/validation";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
+import { RealtimePublisher } from "../../common/realtime.publisher";
 import {
   assertPropertyAccess,
   propertyScopeWhere,
@@ -23,7 +27,8 @@ import { EntitlementService } from "../saas/entitlement.service";
 export class EnterpriseService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly entitlementService: EntitlementService
+    private readonly entitlementService: EntitlementService,
+    private readonly realtime: RealtimePublisher
   ) {}
 
   async listUtilityReadings(ctx: ServerAuthContext, propertyId?: string) {
@@ -418,19 +423,315 @@ export class EnterpriseService {
     return exportData;
   }
 
-  async anonymiseUserSubject(
+  /**
+   * Submit an organisation-scoped privacy erasure request. This only creates a
+   * PENDING request — nothing is erased until a different authorised approver
+   * approves and a separate execute call runs. Organisation-scoped erasure
+   * removes the subject's membership, occupancy links and employee flag
+   * inside THIS tenant only; the global account and other tenants are
+   * untouched. Global anonymisation is a platform-level operation.
+   */
+  async requestTenantAnonymise(
     ctx: ServerAuthContext,
     targetUserId: string,
     dto: DpdpAnonymiseInput
   ) {
     const tenantId = requireTenantId(ctx);
+    // Self-service erasure requests are allowed — they only create a PENDING
+    // request. Approval requires a *different* admin (enforced below), so a
+    // user cannot unilaterally erase themselves.
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const membership = await tx.organisationMember.findFirst({
-        where: { tenantId, userId: targetUserId },
+        where: { tenantId, userId: targetUserId, status: "ACTIVE" },
       });
       if (!membership) {
-        throw new NotFoundException("User membership not found in this organisation.");
+        throw new NotFoundException("Active user membership not found in this organisation.");
+      }
+
+      // Prevent duplicate open requests for the same subject.
+      const open = await tx.dpdpPrivacyRequest.findFirst({
+        where: {
+          tenantId,
+          subjectUserId: targetUserId,
+          requestType: "ANONYMISE",
+          scope: "TENANT",
+          status: { in: ["PENDING", "APPROVED"] },
+        },
+      });
+      if (open) {
+        throw new BadRequestException({
+          code: "PRIVACY_REQUEST_EXISTS",
+          message: "An open erasure request already exists for this member.",
+        });
+      }
+
+      const req = await tx.dpdpPrivacyRequest.create({
+        data: {
+          tenantId,
+          subjectUserId: targetUserId,
+          actorUserId: ctx.userId,
+          requestType: "ANONYMISE",
+          scope: "TENANT",
+          status: "PENDING",
+          reason: dto.reason,
+          retentionNote:
+            "Organisation-scoped erasure removes membership, occupancy links and employee flag for this tenant only. Global identity, other tenants, statutory invoices, tax snapshots and audit trails are retained.",
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId: ctx.userId,
+          action: "DPDP_ERASURE_REQUESTED",
+          entityType: "dpdp_privacy_requests",
+          entityId: req.id,
+          metadata: { targetUserId, scope: "TENANT" },
+        },
+      });
+
+      return req;
+    });
+  }
+
+  /**
+   * Approve a pending erasure request. Separation of duties: the requester
+   * cannot approve their own request. Returns an impact summary the UI must
+   * display before the separate execute step.
+   */
+  async approvePrivacyRequest(ctx: ServerAuthContext, requestId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const req = await tx.dpdpPrivacyRequest.findFirst({
+        where: { id: requestId, tenantId },
+      });
+      if (!req) throw new NotFoundException("Privacy request not found.");
+      if (req.status !== "PENDING") {
+        throw new BadRequestException({
+          code: "INVALID_STATE",
+          message: `Request is ${req.status}; only PENDING requests can be approved.`,
+        });
+      }
+      if (req.actorUserId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "SELF_APPROVAL_BLOCKED",
+          message: "The requester cannot approve their own privacy request.",
+        });
+      }
+
+      const [membership, occupancyCount, employee] = await Promise.all([
+        tx.organisationMember.findFirst({
+          where: { tenantId, userId: req.subjectUserId },
+          select: { status: true, memberType: true },
+        }),
+        tx.propertyOccupancy.count({
+          where: { tenantId, userId: req.subjectUserId, isActive: true },
+        }),
+        tx.employee.findFirst({
+          where: { tenantId, userId: req.subjectUserId },
+          select: { status: true, department: true },
+        }),
+      ]);
+
+      const updated = await tx.dpdpPrivacyRequest.update({
+        where: { id: req.id },
+        data: {
+          status: "APPROVED",
+          approvedById: ctx.userId,
+          decidedAt: new Date(),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId: ctx.userId,
+          action: "DPDP_ERASURE_APPROVED",
+          entityType: "dpdp_privacy_requests",
+          entityId: req.id,
+          metadata: { targetUserId: req.subjectUserId, scope: req.scope },
+        },
+      });
+
+      return {
+        request: updated,
+        impact: {
+          scope: req.scope,
+          subjectUserId: req.subjectUserId,
+          membershipStatus: membership?.status ?? null,
+          memberType: membership?.memberType ?? null,
+          activeOccupancies: occupancyCount,
+          employeeDepartment: employee?.department ?? null,
+          globalAccountAffected: req.scope === "PLATFORM",
+          retained:
+            "Statutory invoices, tax snapshots, financial records, audit trails and other tenants' data are never modified by tenant-scoped erasure.",
+        },
+      };
+    });
+  }
+
+  async rejectPrivacyRequest(
+    ctx: ServerAuthContext,
+    requestId: string,
+    reason?: string
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const req = await tx.dpdpPrivacyRequest.findFirst({
+        where: { id: requestId, tenantId },
+      });
+      if (!req) throw new NotFoundException("Privacy request not found.");
+      if (req.status !== "PENDING") {
+        throw new BadRequestException({
+          code: "INVALID_STATE",
+          message: `Request is ${req.status}; only PENDING requests can be rejected.`,
+        });
+      }
+      if (req.actorUserId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "SELF_APPROVAL_BLOCKED",
+          message: "The requester cannot decide their own privacy request.",
+        });
+      }
+      const updated = await tx.dpdpPrivacyRequest.update({
+        where: { id: req.id },
+        data: {
+          status: "REJECTED",
+          approvedById: ctx.userId,
+          decidedAt: new Date(),
+          reason: reason ?? req.reason,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId: ctx.userId,
+          action: "DPDP_ERASURE_REJECTED",
+          entityType: "dpdp_privacy_requests",
+          entityId: req.id,
+          metadata: { targetUserId: req.subjectUserId, reason: reason ?? null },
+        },
+      });
+      return updated;
+    });
+  }
+
+  /**
+   * Execute an APPROVED tenant-scoped erasure. Idempotent: the executedAt
+   * claim is a conditional update, so duplicate/concurrent calls cannot
+   * repeat the destructive work.
+   */
+  async executePrivacyRequest(ctx: ServerAuthContext, requestId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const req = await tx.dpdpPrivacyRequest.findFirst({
+        where: { id: requestId, tenantId },
+      });
+      if (!req) throw new NotFoundException("Privacy request not found.");
+      if (req.scope !== "TENANT") {
+        throw new BadRequestException({
+          code: "PLATFORM_SCOPE",
+          message: "Platform-scoped requests are executed via the platform endpoint.",
+        });
+      }
+      if (req.status === "EXECUTED" || req.executedAt) {
+        return { request: req, alreadyExecuted: true };
+      }
+      if (req.status !== "APPROVED") {
+        throw new BadRequestException({
+          code: "NOT_APPROVED",
+          message: "Only APPROVED requests can be executed.",
+        });
+      }
+
+      // Atomic claim — concurrent executions collapse to one winner.
+      const claim = await tx.dpdpPrivacyRequest.updateMany({
+        where: { id: req.id, status: "APPROVED", executedAt: null },
+        data: { executedAt: new Date(), status: "EXECUTED" },
+      });
+      if (claim.count === 0) {
+        const fresh = await tx.dpdpPrivacyRequest.findUnique({ where: { id: req.id } });
+        return { request: fresh, alreadyExecuted: true };
+      }
+
+      const now = new Date();
+      await tx.organisationMember.updateMany({
+        where: { tenantId, userId: req.subjectUserId, status: "ACTIVE" },
+        data: { status: "DEACTIVATED" },
+      });
+      await tx.propertyOccupancy.updateMany({
+        where: { tenantId, userId: req.subjectUserId, isActive: true },
+        data: { isActive: false, moveOutDate: now },
+      });
+      await tx.employee.updateMany({
+        where: { tenantId, userId: req.subjectUserId, status: "ACTIVE" },
+        data: { status: "INACTIVE" },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          actorId: ctx.userId,
+          action: "DPDP_TENANT_ERASURE_EXECUTED",
+          entityType: "dpdp_privacy_requests",
+          entityId: req.id,
+          metadata: { targetUserId: req.subjectUserId, scope: "TENANT" },
+        },
+      });
+
+      const fresh = await tx.dpdpPrivacyRequest.findUnique({ where: { id: req.id } });
+      return { request: fresh, alreadyExecuted: false };
+    });
+  }
+
+  /**
+   * Platform-level global anonymisation. Requires a platform admin, the
+   * PLATFORM_PRIVACY_MANAGE permission (controller) and step-up password
+   * re-verification. This is the ONLY path that rewrites global identity;
+   * it revokes all sessions and emits a realtime revocation for every device.
+   */
+  async anonymiseUserGlobal(
+    ctx: ServerAuthContext,
+    targetUserId: string,
+    dto: DpdpAnonymiseInput
+  ) {
+    if (!ctx.isPlatformUser) {
+      throw new ForbiddenException({
+        code: "PLATFORM_ONLY",
+        message: "Global anonymisation is a platform-level operation.",
+      });
+    }
+    if (targetUserId === ctx.userId) {
+      throw new BadRequestException({
+        code: "SELF_ANONYMISE_BLOCKED",
+        message: "Administrators cannot anonymise their own account.",
+      });
+    }
+
+    const result = await this.prisma.withPlatform(async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: targetUserId } });
+      if (!target || target.deletedAt) {
+        throw new NotFoundException("User not found.");
+      }
+      if (target.status === "DEACTIVATED" && target.email.includes("@anonymised.")) {
+        return { alreadyAnonymised: true as const };
+      }
+
+      // Step-up: require the actor's current password.
+      if (!dto.password) {
+        throw new BadRequestException({
+          code: "STEP_UP_REQUIRED",
+          message: "Re-enter your password to authorise global anonymisation.",
+        });
+      }
+      const actor = await tx.user.findUnique({ where: { id: ctx.userId } });
+      const ok = actor ? await argon2.verify(actor.passwordHash, dto.password) : false;
+      if (!ok) {
+        throw new ForbiddenException({
+          code: "STEP_UP_FAILED",
+          message: "Password verification failed.",
+        });
       }
 
       const anonymisedEmail = `anon_${targetUserId.slice(0, 8)}_${Date.now()}@anonymised.facility360.invalid`;
@@ -443,6 +744,10 @@ export class EnterpriseService {
           email: anonymisedEmail,
           phone: null,
           status: "DEACTIVATED",
+          mfaEnabled: false,
+          mfaSecretEnc: null,
+          mfaPendingSecretEnc: null,
+          mfaPendingAt: null,
         },
       });
 
@@ -451,35 +756,30 @@ export class EnterpriseService {
         data: { fullName: "Anonymised Data Principal", avatarKey: null },
       });
 
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId: targetUserId } });
       await tx.userSession.updateMany({
         where: { userId: targetUserId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
 
-      const req = await tx.dpdpPrivacyRequest.create({
-        data: {
-          tenantId,
-          subjectUserId: targetUserId,
-          actorUserId: ctx.userId,
-          requestType: "ANONYMISE",
-          status: "COMPLETED",
-          reason: dto.reason,
-          retentionNote,
-        },
-      });
-
       await tx.auditLog.create({
         data: {
-          tenantId,
+          tenantId: null,
           actorId: ctx.userId,
-          action: "DPDP_USER_ANONYMISED",
-          entityType: "dpdp_privacy_requests",
-          entityId: req.id,
-          metadata: { targetUserId, retentionNote },
+          action: "DPDP_GLOBAL_ANONYMISED",
+          entityType: "User",
+          entityId: targetUserId,
+          metadata: { reason: dto.reason, retentionNote },
         },
       });
 
-      return req;
+      return { alreadyAnonymised: false as const };
     });
+
+    if (!result.alreadyAnonymised) {
+      // Realtime denylist for every outstanding access token of this user.
+      this.realtime.revokeSession(targetUserId, null, 24 * 60 * 60);
+    }
+    return { anonymised: true, alreadyAnonymised: result.alreadyAnonymised };
   }
 }

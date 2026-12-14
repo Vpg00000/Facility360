@@ -45,7 +45,12 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const token = authHeader.slice(7);
-    let payload: { sub: string; email: string; isPlatformUser: boolean };
+    let payload: {
+      sub: string;
+      email: string;
+      isPlatformUser: boolean;
+      sid?: string;
+    };
     try {
       payload = await this.jwtService.verifyAsync(token, {
         secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
@@ -159,11 +164,31 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      // Privileged roles flagged requiresMfa must complete MFA enrolment
+      // before accessing anything beyond the auth endpoints. Enrolment itself
+      // stays reachable so onboarding is not blocked. Disable explicitly with
+      // MFA_ENFORCE_PRIVILEGED=false (e.g. test environments).
+      const enforcePrivilegedMfa =
+        this.configService.get<string>("MFA_ENFORCE_PRIVILEGED") !== "false";
+      const mfaEnrolmentRequired =
+        enforcePrivilegedMfa &&
+        !user.mfaEnabled &&
+        relevantAssignments.some((a) => a.role.requiresMfa) &&
+        !request.path.startsWith("/api/v1/auth/");
+      if (mfaEnrolmentRequired) {
+        throw new ForbiddenException({
+          code: "MFA_ENROLMENT_REQUIRED",
+          message:
+            "Your role requires multi-factor authentication. Complete MFA enrolment to continue.",
+        });
+      }
+
       const ctx: ServerAuthContext = {
         userId: user.id,
         email: user.email,
         fullName: user.profile?.fullName ?? user.email,
         isPlatformUser: user.isPlatformUser,
+        sessionId: payload.sid,
         activeTenantId,
         activePropertyId: requestedPropertyId,
         roles,

@@ -10,7 +10,14 @@ interface Department {
   name: string;
   code: string;
   isActive: boolean;
+  headUserId?: string | null;
+  head?: { id: string; profile: { fullName: string } | null } | null;
   _count?: { workstations: number };
+}
+
+interface MemberOption {
+  userId: string;
+  label: string;
 }
 
 export function DepartmentsPanel({
@@ -35,6 +42,8 @@ export function DepartmentsPanel({
   const [busy, setBusy] = useState(false);
   const [createPropId, setCreatePropId] = useState(propertyId ?? "");
   const [properties, setProperties] = useState<Array<{ id: string; name: string }>>([]);
+  const [members, setMembers] = useState<MemberOption[]>([]);
+  const [createHeadId, setCreateHeadId] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,6 +71,26 @@ export function DepartmentsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propertyId, canManage, token, tenantId]);
 
+  useEffect(() => {
+    if (!canManage) return;
+    void apiRequest<Array<{ status: string; user: { id: string; status: string; email: string; profile: { fullName: string } | null } }>>(
+      "/organisations/members",
+      auth
+    )
+      .then((rows) =>
+        setMembers(
+          rows
+            .filter((m) => m.status === "ACTIVE" && m.user.status === "ACTIVE")
+            .map((m) => ({
+              userId: m.user.id,
+              label: m.user.profile?.fullName ?? m.user.email,
+            }))
+        )
+      )
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManage, token, tenantId]);
+
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     setError(null);
@@ -87,11 +116,28 @@ export function DepartmentsPanel({
       await apiRequest("/workplace/departments", {
         method: "POST",
         ...auth,
-        body: { propertyId: createPropId, name: form.name, code: form.code },
+        body: {
+          propertyId: createPropId,
+          name: form.name,
+          code: form.code,
+          ...(createHeadId ? { headUserId: createHeadId } : {}),
+        },
       });
       setForm({ name: "", code: "" });
+      setCreateHeadId("");
     }, "Department created.");
   };
+
+  const setHead = (d: Department, headUserId: string) =>
+    void run(
+      () =>
+        apiRequest(`/workplace/departments/${d.id}`, {
+          method: "PATCH",
+          ...auth,
+          body: { headUserId: headUserId || null },
+        }),
+      headUserId ? "Department head updated." : "Department head cleared."
+    );
 
   const saveRename = (id: string) =>
     void run(async () => {
@@ -123,6 +169,16 @@ export function DepartmentsPanel({
                 {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             )}
+            <select
+              className="select"
+              style={{ width: 160 }}
+              value={createHeadId}
+              onChange={(e) => setCreateHeadId(e.target.value)}
+              title="Department head (optional)"
+            >
+              <option value="">Head: none</option>
+              {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
+            </select>
             <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
               <Plus size={14} /> Add
             </button>
@@ -155,6 +211,25 @@ export function DepartmentsPanel({
                 ),
             },
             { key: "code", label: "Code", render: (d) => <span className="badge">{d.code}</span> },
+            {
+              key: "head", label: "Head",
+              render: (d: Department) =>
+                canManage ? (
+                  <select
+                    className="select"
+                    style={{ width: 150, padding: "4px 8px", fontSize: 12 }}
+                    value={d.headUserId ?? ""}
+                    onChange={(e) => setHead(d, e.target.value)}
+                    disabled={busy}
+                    aria-label={`Department head for ${d.name}`}
+                  >
+                    <option value="">— none —</option>
+                    {members.map((m) => <option key={m.userId} value={m.userId}>{m.label}</option>)}
+                  </select>
+                ) : (
+                  <span style={{ fontSize: 13 }}>{d.head?.profile?.fullName ?? "—"}</span>
+                ),
+            },
             { key: "workstations", label: "Workstations", render: (d) => d._count?.workstations ?? 0 },
             { key: "status", label: "Status", render: (d) => <span className={`badge ${d.isActive ? "badge-active" : ""}`}>{d.isActive ? "Active" : "Inactive"}</span> },
             ...(canManage

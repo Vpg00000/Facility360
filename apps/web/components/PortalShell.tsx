@@ -72,13 +72,20 @@ export function PortalShell({
   // REST remains the source of truth; the bell refreshes on open/focus.
   useEffect(() => {
     if (!token || !me?.user?.id) return;
-    const url = process.env.NEXT_PUBLIC_REALTIME_URL ?? "http://localhost:4100";
+    // Realtime URL is env-configured; localhost fallback is dev-only.
+    const url =
+      process.env.NEXT_PUBLIC_REALTIME_URL ??
+      (process.env.NODE_ENV === "production" ? "" : "http://localhost:4100");
+    if (!url) return;
     let socket: Socket | null = null;
     try {
       socket = io(url, {
-        auth: { token },
+        auth: { token, tenantId },
         transports: ["websocket"],
         reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 10000,
       });
       const onEvent = (evt: { payload?: { title?: string } }) => {
         void loadNotifications();
@@ -95,7 +102,7 @@ export function PortalShell({
       socket?.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, me?.user?.id, toast]);
+  }, [token, tenantId, me?.user?.id, toast]);
 
   const handleMarkAllRead = async () => {
     if (!token) return;

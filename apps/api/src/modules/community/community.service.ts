@@ -2,6 +2,7 @@ import crypto from "crypto";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -102,6 +103,7 @@ export class CommunityService {
           tenantId,
           propertyId: input.propertyId,
           question: input.question,
+          allowMultipleChoices: input.allowMultipleChoices,
           closesAt: new Date(input.closesAt),
           options: {
             create: input.options.map((label) => ({
@@ -115,8 +117,18 @@ export class CommunityService {
     );
   }
 
-  async votePoll(ctx: ServerAuthContext, pollId: string, optionId: string) {
+  /**
+   * Cast a vote. Single submission per user per poll: all selected options
+   * are recorded atomically. Multi-option votes are only accepted when the
+   * poll was created with allowMultipleChoices.
+   */
+  async votePoll(ctx: ServerAuthContext, pollId: string, optionIds: string[]) {
     const tenantId = requireTenantId(ctx);
+    const uniqueOptionIds = Array.from(new Set(optionIds));
+    if (uniqueOptionIds.length === 0) {
+      throw new BadRequestException({ code: "NO_OPTIONS", message: "Select at least one option" });
+    }
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const poll = await tx.communityPoll.findFirst({
         where: { id: pollId, tenantId, ...propertyScopeWhere(ctx) },
@@ -128,20 +140,37 @@ export class CommunityService {
       if (poll.closesAt < new Date()) {
         throw new BadRequestException({ code: "POLL_CLOSED", message: "Poll has closed" });
       }
-      if (!poll.options.some((o) => o.id === optionId)) {
-        throw new BadRequestException({ code: "INVALID_OPTION", message: "Option does not belong to poll" });
+      if (!poll.allowMultipleChoices && uniqueOptionIds.length > 1) {
+        throw new BadRequestException({
+          code: "SINGLE_CHOICE_ONLY",
+          message: "This poll only allows one selection",
+        });
+      }
+      const optionIdSet = new Set(poll.options.map((o) => o.id));
+      for (const oid of uniqueOptionIds) {
+        if (!optionIdSet.has(oid)) {
+          throw new BadRequestException({ code: "INVALID_OPTION", message: "Option does not belong to poll" });
+        }
       }
 
-      const existing = await tx.pollVote.findUnique({
-        where: { pollId_userId: { pollId, userId: ctx.userId } },
+      // One submission per user — any prior vote (single or multi) blocks revote.
+      const existing = await tx.pollVote.findFirst({
+        where: { pollId, userId: ctx.userId },
+        select: { id: true },
       });
       if (existing) {
         throw new ConflictException({ code: "ALREADY_VOTED", message: "You have already voted in this poll" });
       }
 
-      return tx.pollVote.create({
-        data: { tenantId, pollId, optionId, userId: ctx.userId },
+      await tx.pollVote.createMany({
+        data: uniqueOptionIds.map((optionId) => ({
+          tenantId,
+          pollId,
+          optionId,
+          userId: ctx.userId,
+        })),
       });
+      return { voted: true, optionIds: uniqueOptionIds };
     });
   }
 
@@ -150,11 +179,22 @@ export class CommunityService {
     const tenantId = requireTenantId(ctx);
     if (propertyId) assertPropertyAccess(ctx, propertyId);
 
+    // Ordinary users only see events that reached PUBLISHED (or completed);
+    // approvers/managers see the full pipeline including drafts.
+    const canModerate = ctx.permissions.includes("comm:events:approve");
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.communityEvent.findMany({
         where: {
           tenantId,
           ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+          ...(canModerate
+            ? {}
+            : {
+                OR: [
+                  { status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] } },
+                  { organiserId: ctx.userId },
+                ],
+              }),
         },
         include: {
           property: { select: { id: true, name: true } },
@@ -209,10 +249,29 @@ export class CommunityService {
     return event;
   }
 
+  /**
+   * Allowed lifecycle transitions. Approval and publication are separate
+   * steps; rejection/cancellation carry an optional reason.
+   */
+  private static readonly EVENT_TRANSITIONS: Record<EventStatus, EventStatus[]> = {
+    [EventStatus.DRAFT]: [EventStatus.PENDING_APPROVAL, EventStatus.CANCELLED],
+    [EventStatus.PENDING_APPROVAL]: [
+      EventStatus.APPROVED,
+      EventStatus.REJECTED,
+      EventStatus.CANCELLED,
+    ],
+    [EventStatus.APPROVED]: [EventStatus.PUBLISHED, EventStatus.CANCELLED],
+    [EventStatus.PUBLISHED]: [EventStatus.COMPLETED, EventStatus.CANCELLED],
+    [EventStatus.COMPLETED]: [],
+    [EventStatus.CANCELLED]: [],
+    [EventStatus.REJECTED]: [],
+  };
+
   async updateEventStatus(
     ctx: ServerAuthContext,
     eventId: string,
-    status: EventStatus
+    status: EventStatus,
+    reason?: string
   ) {
     const tenantId = requireTenantId(ctx);
     const updated = await this.prisma.withTenant(tenantId, async (tx) => {
@@ -222,13 +281,41 @@ export class CommunityService {
       if (!ev) {
         throw new NotFoundException({ code: "EVENT_NOT_FOUND", message: "Event not found" });
       }
+
+      const allowed = CommunityService.EVENT_TRANSITIONS[ev.status] ?? [];
+      if (!allowed.includes(status)) {
+        throw new BadRequestException({
+          code: "INVALID_EVENT_TRANSITION",
+          message: `Cannot move event from ${ev.status} to ${status}`,
+        });
+      }
+
+      // Separation of duties: the organiser cannot approve their own event,
+      // except org owners/admins who are the designated approvers in smaller
+      // organisations. The approver identity is always recorded.
+      const isOrgApprover = ctx.roles.some((r) =>
+        ["ORG_OWNER", "OWNER", "ADMIN", "SUPER_ADMIN", "FACILITY_MANAGER"].includes(r)
+      );
+      if (
+        status === EventStatus.APPROVED &&
+        ev.organiserId === ctx.userId &&
+        !isOrgApprover
+      ) {
+        throw new ForbiddenException({
+          code: "SELF_APPROVAL_BLOCKED",
+          message: "The event organiser cannot approve their own event.",
+        });
+      }
+
       return tx.communityEvent.update({
         where: { id: eventId },
         data: {
           status,
-          ...(status === EventStatus.APPROVED || status === EventStatus.PUBLISHED
-            ? { approvedById: ctx.userId }
-            : {}),
+          statusReason:
+            status === EventStatus.REJECTED || status === EventStatus.CANCELLED
+              ? (reason ?? null)
+              : null,
+          ...(status === EventStatus.APPROVED ? { approvedById: ctx.userId } : {}),
         },
       });
     });

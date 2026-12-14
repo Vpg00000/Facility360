@@ -6,6 +6,7 @@ module.exports = {
     "^.+\\.(t|j)s$": "ts-jest",
   },
   testEnvironment: "node",
+  setupFiles: ["<rootDir>/test/jest.env.cjs"],
   moduleNameMapper: {
     "^@facility360/billing$": "<rootDir>/../../packages/billing/src/index.ts",
     "^@facility360/database$": "<rootDir>/../../packages/database/src/index.ts",

@@ -104,4 +104,5 @@ export interface AuthenticatedContext {
   activePropertyId: string | null;
   roles: string[];
   permissions: string[];
+  sessionId?: string;
 }

@@ -29,25 +29,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-  minio:
-    image: minio/minio:latest
-    container_name: facility360-minio
+  # S3-compatible object storage for local dev. MinIO images are no longer
+  # publicly pullable, so we use adobe/s3mock (any credentials are accepted).
+  # Create the bucket once after first start:
+  #   node -e "...CreateBucketCommand({Bucket:'facility360-private'})..."
+  # or run the "Create S3 mock test bucket" step from .github/workflows/ci.yml.
+  s3mock:
+    image: adobe/s3mock:latest
+    container_name: facility360-s3mock
     restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: facility360_minio
-      MINIO_ROOT_PASSWORD: facility360_minio_secret
     ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - facility360_miniodata:/data
+      - "9090:9090"
+    # s3mock keeps objects on container-local disk; data is ephemeral (dev only).
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9090/ || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
 volumes:
   facility360_pgdata:
   facility360_redisdata:
-  facility360_miniodata:

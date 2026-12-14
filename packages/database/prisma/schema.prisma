@@ -95,6 +95,8 @@ model User {
   passwordHash   String     @map("password_hash")
   mfaEnabled     Boolean    @default(false) @map("mfa_enabled")
   mfaSecretEnc   String?    @map("mfa_secret_enc")
+  mfaPendingSecretEnc String? @map("mfa_pending_secret_enc")
+  mfaPendingAt   DateTime?  @map("mfa_pending_at")
   isPlatformUser Boolean    @default(false) @map("is_platform_user")
   status         UserStatus @default(ACTIVE)
   lastLoginAt    DateTime?  @map("last_login_at")
@@ -104,6 +106,7 @@ model User {
 
   profile              UserProfile?
   sessions             UserSession[]
+  mfaRecoveryCodes     MfaRecoveryCode[]
   memberships          OrganisationMember[]
   roleAssignments      UserRoleAssignment[]
   loginAuditLogs       LoginAuditLog[]
@@ -138,6 +141,7 @@ model User {
   blockedByUsers       CommunityUserBlock[] @relation("BlockedUser")
   blockedUsers         CommunityUserBlock[] @relation("BlockerUser")
   uploadedMedia        MediaAttachment[]    @relation("MediaUploader")
+  headedDepartments    OfficeDepartment[]   @relation("DepartmentHead")
 
   @@map("users")
 }
@@ -178,6 +182,19 @@ model UserSession {
 
   @@index([userId, revokedAt])
   @@map("user_sessions")
+}
+
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash") @db.VarChar(64)
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("mfa_recovery_codes")
 }
 
 model Organisation {
@@ -262,6 +279,7 @@ model Organisation {
   aiInsightLogs       AiInsightLog[]
   dpdpRequests        DpdpPrivacyRequest[]
   notifications       Notification[]
+  notificationBroadcasts NotificationBroadcast[]
   feedSettings        PropertyFeedSettings[]
   feedPosts           CommunityFeedPost[]
   mediaAttachments    MediaAttachment[]
@@ -832,6 +850,7 @@ enum EventStatus {
   PUBLISHED
   COMPLETED
   CANCELLED
+  REJECTED
 }
 
 enum EventRegistrationStatus {
@@ -975,12 +994,13 @@ model AnnouncementPost {
 }
 
 model CommunityPoll {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String   @map("tenant_id") @db.Uuid
-  propertyId String   @map("property_id") @db.Uuid
-  question   String   @db.VarChar(300)
-  closesAt   DateTime @map("closes_at")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  propertyId           String   @map("property_id") @db.Uuid
+  question             String   @db.VarChar(300)
+  allowMultipleChoices Boolean  @default(false) @map("allow_multiple_choices")
+  closesAt             DateTime @map("closes_at")
+  createdAt            DateTime @default(now()) @map("created_at")
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
@@ -1015,7 +1035,7 @@ model PollVote {
   option PollOption    @relation(fields: [optionId], references: [id], onDelete: Cascade)
   user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([pollId, userId])
+  @@unique([pollId, userId, optionId])
   @@map("poll_votes")
 }
 
@@ -1080,6 +1100,7 @@ model CommunityEvent {
   maxCapacity        Int         @map("max_capacity")
   registrationFeeInr Decimal     @default(0) @map("registration_fee_inr") @db.Decimal(12, 2)
   status             EventStatus @default(PENDING_APPROVAL)
+  statusReason       String?     @map("status_reason") @db.VarChar(300)
   approvedById       String?     @map("approved_by_id") @db.Uuid
   createdAt          DateTime    @default(now()) @map("created_at")
   updatedAt          DateTime    @updatedAt @map("updated_at")
@@ -1494,10 +1515,12 @@ model OfficeDepartment {
   name       String   @db.VarChar(120)
   code       String   @db.VarChar(30)
   isActive   Boolean  @default(true) @map("is_active")
+  headUserId String?  @map("head_user_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
 
   organisation Organisation        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   property     Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  head         User?               @relation("DepartmentHead", fields: [headUserId], references: [id], onDelete: SetNull)
   workstations OfficeWorkstation[]
 
   @@unique([tenantId, propertyId, code])
@@ -2357,15 +2380,19 @@ model AiInsightLog {
 }
 
 model DpdpPrivacyRequest {
-  id           String   @id @default(uuid()) @db.Uuid
-  tenantId     String   @map("tenant_id") @db.Uuid
-  subjectUserId String  @map("subject_user_id") @db.Uuid
-  actorUserId  String   @map("actor_user_id") @db.Uuid
-  requestType  String   @map("request_type") @db.VarChar(40)
-  status       String   @default("COMPLETED") @db.VarChar(24)
-  reason       String?  @db.VarChar(300)
-  retentionNote String? @map("retention_note") @db.VarChar(300)
-  createdAt    DateTime @default(now()) @map("created_at")
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  subjectUserId String    @map("subject_user_id") @db.Uuid
+  actorUserId   String    @map("actor_user_id") @db.Uuid
+  requestType   String    @map("request_type") @db.VarChar(40)
+  scope         String    @default("TENANT") @db.VarChar(16)
+  status        String    @default("PENDING") @db.VarChar(24)
+  approvedById  String?   @map("approved_by_id") @db.Uuid
+  decidedAt     DateTime? @map("decided_at")
+  executedAt    DateTime? @map("executed_at")
+  reason        String?   @db.VarChar(300)
+  retentionNote String?   @map("retention_note") @db.VarChar(300)
+  createdAt     DateTime  @default(now()) @map("created_at")
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -2413,6 +2440,44 @@ model NotificationPreference {
 
   @@unique([tenantId, userId])
   @@map("notification_preferences")
+}
+
+model NotificationCategoryPreference {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  category        String   @db.VarChar(40)
+  inAppEnabled    Boolean  @default(true) @map("in_app_enabled")
+  emailEnabled    Boolean  @default(true) @map("email_enabled")
+  smsEnabled      Boolean  @default(false) @map("sms_enabled")
+  whatsappEnabled Boolean  @default(false) @map("whatsapp_enabled")
+  pushEnabled     Boolean  @default(true) @map("push_enabled")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, userId, category])
+  @@index([tenantId, userId])
+  @@map("notification_category_preferences")
+}
+
+model NotificationBroadcast {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  actorId        String   @map("actor_id") @db.Uuid
+  channel        String   @db.VarChar(20)
+  category       String   @db.VarChar(40)
+  title          String   @db.VarChar(160)
+  audience       String   @db.VarChar(30)
+  propertyId     String?  @map("property_id") @db.Uuid
+  roleCodes      String[] @map("role_codes")
+  recipientCount Int      @map("recipient_count")
+  skippedCount   Int      @default(0) @map("skipped_count")
+  emergency      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("notification_broadcasts")
 }
 
 // ==========================================

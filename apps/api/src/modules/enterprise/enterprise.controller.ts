@@ -76,7 +76,7 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.ORG_MEMBERS_MANAGE)
+  @RequirePermissions(PERMISSIONS.ORG_PRIVACY_MANAGE)
   @Get("dpdp/requests")
   async listPrivacyRequests(@CurrentUser() user: ServerAuthContext) {
     const data = await this.enterpriseService.listPrivacyRequests(user);
@@ -89,14 +89,69 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.ORG_MEMBERS_MANAGE)
+  /**
+   * Submit an organisation-scoped erasure request (PENDING). Does NOT erase
+   * anything — requires a separate approve + execute by another authorised
+   * user. Global account anonymisation is platform-only (see below).
+   */
+  @RequirePermissions(PERMISSIONS.ORG_PRIVACY_MANAGE)
   @Post("dpdp/anonymise-user/:userId")
-  async anonymiseUser(
+  async requestAnonymise(
     @CurrentUser() user: ServerAuthContext,
     @Param("userId", ParseUUIDPipe) userId: string,
     @Body(new ZodValidationPipe(dpdpAnonymiseSchema)) body: DpdpAnonymiseInput
   ) {
-    const data = await this.enterpriseService.anonymiseUserSubject(user, userId, body);
+    const data = await this.enterpriseService.requestTenantAnonymise(user, userId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ORG_PRIVACY_APPROVE)
+  @Post("dpdp/requests/:id/approve")
+  async approveRequest(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("id", ParseUUIDPipe) id: string
+  ) {
+    const data = await this.enterpriseService.approvePrivacyRequest(user, id);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ORG_PRIVACY_APPROVE)
+  @Post("dpdp/requests/:id/reject")
+  async rejectRequest(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body?: { reason?: string }
+  ) {
+    const data = await this.enterpriseService.rejectPrivacyRequest(
+      user,
+      id,
+      body?.reason
+    );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ORG_PRIVACY_APPROVE)
+  @Post("dpdp/requests/:id/execute")
+  async executeRequest(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("id", ParseUUIDPipe) id: string
+  ) {
+    const data = await this.enterpriseService.executePrivacyRequest(user, id);
+    return { success: true, data };
+  }
+
+  /**
+   * Platform-level global anonymisation. Platform admins only; requires
+   * step-up password verification. Irreversible for the global account.
+   */
+  @RequirePermissions(PERMISSIONS.PLATFORM_PRIVACY_MANAGE)
+  @Post("platform/dpdp/anonymise-user/:userId")
+  async anonymiseUserGlobal(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("userId", ParseUUIDPipe) userId: string,
+    @Body(new ZodValidationPipe(dpdpAnonymiseSchema)) body: DpdpAnonymiseInput
+  ) {
+    const data = await this.enterpriseService.anonymiseUserGlobal(user, userId, body);
     return { success: true, data };
   }
 }

@@ -16,6 +16,39 @@ interface NotifPrefs {
   pushEnabled: boolean;
 }
 
+interface CategoryPref {
+  category: string;
+  overridden: boolean;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  whatsappEnabled: boolean;
+  pushEnabled: boolean;
+}
+
+const CHANNEL_KEYS = ["inAppEnabled", "emailEnabled", "pushEnabled", "smsEnabled", "whatsappEnabled"] as const;
+type ChannelKey = (typeof CHANNEL_KEYS)[number];
+
+const CHANNEL_LABELS: Record<ChannelKey, string> = {
+  inAppEnabled: "In-app",
+  emailEnabled: "Email",
+  pushEnabled: "Push",
+  smsEnabled: "SMS",
+  whatsappEnabled: "WhatsApp",
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  GENERAL: "General",
+  COMPLAINT: "Complaints",
+  WORK_ORDER: "Work orders",
+  SLA: "SLA alerts",
+  VISITOR: "Visitors",
+  PAYMENT: "Payments",
+  EVENT: "Events",
+  EMERGENCY: "Emergency",
+  STORAGE: "Storage",
+};
+
 const PREF_LABELS: Array<{ key: keyof NotifPrefs; label: string; hint: string }> = [
   { key: "inAppEnabled", label: "In-app notifications", hint: "Bell icon alerts inside the platform" },
   { key: "emailEnabled", label: "Email", hint: "Notifications delivered to your email address" },
@@ -33,9 +66,11 @@ export default function SettingsPage() {
   const [prefs, setPrefs] = useState<NotifPrefs | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [catPrefs, setCatPrefs] = useState<CategoryPref[]>([]);
+  const [catMsg, setCatMsg] = useState<string | null>(null);
 
   const [properties, setProperties] = useState<Array<{ id: string; name: string }>>([]);
-  const [bcast, setBcast] = useState({ propertyId: "", channel: "IN_APP", category: "GENERAL", title: "", body: "" });
+  const [bcast, setBcast] = useState({ propertyId: "", roleCodes: "", channel: "IN_APP", category: "GENERAL", title: "", body: "" });
   const [bcastBusy, setBcastBusy] = useState(false);
   const [bcastMsg, setBcastMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -45,6 +80,8 @@ export default function SettingsPage() {
   const [mfaBusy, setMfaBusy] = useState(false);
   const [mfaMsg, setMfaMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [disableCode, setDisableCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [regenCode, setRegenCode] = useState("");
 
   const canBroadcast = Boolean(me?.permissions.includes("comm:notices:manage") || me?.user.isPlatformUser);
 
@@ -57,6 +94,9 @@ export default function SettingsPage() {
     void apiRequest<NotifPrefs>("/notifications/preferences", { token, tenantId })
       .then(setPrefs)
       .catch(() => setPrefsMsg({ ok: false, text: "Could not load notification preferences." }));
+    void apiRequest<{ categories: CategoryPref[] }>("/notifications/preferences/categories", { token, tenantId })
+      .then((res) => setCatPrefs(res.categories))
+      .catch(() => undefined);
     if (canBroadcast) {
       void apiRequest<Array<{ id: string; name: string }>>("/properties", { token, tenantId })
         .then(setProperties)
@@ -82,6 +122,37 @@ export default function SettingsPage() {
     }
   };
 
+  const updateCategoryPref = async (category: string, key: ChannelKey, value: boolean) => {
+    if (!token || !tenantId) return;
+    setCatMsg(null);
+    // Optimistic update, rolled back on failure. Send the full channel set —
+    // stored rows are complete overrides, not sparse patches.
+    const prev = catPrefs;
+    const next = catPrefs.map((c) =>
+      c.category === category ? { ...c, [key]: value, overridden: true } : c
+    );
+    setCatPrefs(next);
+    const row = next.find((c) => c.category === category)!;
+    try {
+      await apiRequest("/notifications/preferences/categories", {
+        method: "PUT",
+        token,
+        tenantId,
+        body: {
+          category,
+          inAppEnabled: row.inAppEnabled,
+          emailEnabled: row.emailEnabled,
+          smsEnabled: row.smsEnabled,
+          whatsappEnabled: row.whatsappEnabled,
+          pushEnabled: row.pushEnabled,
+        },
+      });
+    } catch (e) {
+      setCatPrefs(prev);
+      setCatMsg(e instanceof Error ? e.message : "Failed to save category preference");
+    }
+  };
+
   const sendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     setBcastBusy(true);
@@ -95,6 +166,9 @@ export default function SettingsPage() {
           tenantId,
           body: {
             ...(bcast.propertyId ? { propertyId: bcast.propertyId } : {}),
+            ...(bcast.roleCodes.trim()
+              ? { roleCodes: bcast.roleCodes.split(",").map((r) => r.trim()).filter(Boolean) }
+              : {}),
             channel: bcast.channel,
             category: bcast.category,
             title: bcast.title,
@@ -106,7 +180,7 @@ export default function SettingsPage() {
         ok: true,
         text: `Broadcast delivered to ${res.recipientCount} recipient${res.recipientCount === 1 ? "" : "s"}${res.skippedByPreference ? ` (${res.skippedByPreference} skipped by preferences)` : ""}.`,
       });
-      setBcast({ propertyId: "", channel: "IN_APP", category: "GENERAL", title: "", body: "" });
+      setBcast({ propertyId: "", roleCodes: "", channel: "IN_APP", category: "GENERAL", title: "", body: "" });
     } catch (err) {
       setBcastMsg({ ok: false, text: err instanceof Error ? err.message : "Broadcast failed" });
     } finally {
@@ -137,12 +211,37 @@ export default function SettingsPage() {
     setMfaBusy(true);
     setMfaMsg(null);
     try {
-      await apiRequest("/auth/mfa/enable", { method: "POST", token, body: { code: mfaCode.trim() } });
+      const res = await apiRequest<{ mfaEnabled: boolean; recoveryCodes: string[] }>("/auth/mfa/enable", {
+        method: "POST",
+        token,
+        body: { code: mfaCode.trim() },
+      });
       setMfaEnabled(true);
+      setRecoveryCodes(res.recoveryCodes);
       setMfaSetup(null);
       setMfaCode("");
-      setMfaMsg({ ok: true, text: "Multi-factor authentication enabled." });
+      setMfaMsg({ ok: true, text: "Multi-factor authentication enabled. Save your recovery codes — they are shown only once." });
       await refreshMe();
+    } catch (err) {
+      setMfaMsg({ ok: false, text: err instanceof Error ? err.message : "Invalid code" });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const regenerateRecoveryCodes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    setMfaMsg(null);
+    try {
+      const res = await apiRequest<{ recoveryCodes: string[] }>("/auth/mfa/recovery-codes", {
+        method: "POST",
+        token,
+        body: { code: regenCode.trim() },
+      });
+      setRecoveryCodes(res.recoveryCodes);
+      setRegenCode("");
+      setMfaMsg({ ok: true, text: "New recovery codes generated — previous codes are now invalid." });
     } catch (err) {
       setMfaMsg({ ok: false, text: err instanceof Error ? err.message : "Invalid code" });
     } finally {
@@ -209,12 +308,56 @@ export default function SettingsPage() {
         )}
       </section>
 
+      {/* Per-category notification preferences */}
+      <section className="card" style={{ marginTop: 20 }}>
+        <h3 style={{ marginTop: 0 }}><Bell size={16} style={{ verticalAlign: "-2px", marginRight: 6 }} />Preferences by Category</h3>
+        <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: -6 }}>
+          Override the channel defaults above for specific notification categories. Emergency alerts always respect the in-app toggle.
+        </p>
+        {catPrefs.length > 0 ? (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: "left", color: "var(--text-muted)", fontSize: 12 }}>
+                  <th style={{ padding: "6px 8px" }}>Category</th>
+                  {CHANNEL_KEYS.map((k) => <th key={k} style={{ padding: "6px 8px", textAlign: "center" }}>{CHANNEL_LABELS[k]}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {catPrefs.map((c) => (
+                  <tr key={c.category} style={{ borderTop: "1px solid var(--border)" }}>
+                    <td style={{ padding: "8px", fontWeight: 600 }}>
+                      {CATEGORY_LABELS[c.category] ?? c.category}
+                      {c.overridden && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--accent)" }}>custom</span>}
+                    </td>
+                    {CHANNEL_KEYS.map((k) => (
+                      <td key={k} style={{ padding: "8px", textAlign: "center" }}>
+                        <input
+                          type="checkbox"
+                          checked={c[k]}
+                          onChange={(e) => void updateCategoryPref(c.category, k, e.target.checked)}
+                          style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
+                          aria-label={`${CATEGORY_LABELS[c.category] ?? c.category} ${CHANNEL_LABELS[k]}`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {catMsg && <div style={{ marginTop: 8, fontSize: 13, color: "var(--danger)" }}>{catMsg}</div>}
+          </div>
+        ) : (
+          <div style={{ color: "var(--text-muted)", fontSize: 13 }}>Loading category preferences…</div>
+        )}
+      </section>
+
       {/* Admin broadcast */}
       {canBroadcast && (
         <section className="card" style={{ marginTop: 20 }}>
           <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}><Megaphone size={16} /> Broadcast Notification</h3>
           <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: -6 }}>
-            Sends an in-app notification to organisation members{bcast.propertyId ? " with access to the selected property" : " across the whole organisation"}. Emergency broadcasts require the emergency category.
+            Sends an in-app notification to organisation members{bcast.propertyId ? " with access to the selected property" : " across the whole organisation"}. Optionally restrict to role codes (comma-separated, e.g. RESIDENT,MAINTENANCE_MANAGER). Emergency broadcasts require the emergency category.
           </p>
           <form onSubmit={sendBroadcast} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
@@ -222,6 +365,12 @@ export default function SettingsPage() {
                 <option value="">All organisation members</option>
                 {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
+              <input
+                className="input"
+                placeholder="Role codes (optional, comma-separated)"
+                value={bcast.roleCodes}
+                onChange={(e) => setBcast({ ...bcast, roleCodes: e.target.value })}
+              />
               <select className="select" value={bcast.channel} onChange={(e) => setBcast({ ...bcast, channel: e.target.value })}>
                 <option value="IN_APP">In-app</option>
                 <option value="EMAIL">Email</option>
@@ -287,8 +436,54 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {recoveryCodes && (
+          <div style={{ marginTop: 14, padding: 12, border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface-2, rgba(0,0,0,0.03))" }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+              Recovery codes — store these somewhere safe. Each can be used once if you lose your authenticator.
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 6, fontFamily: "monospace", fontSize: 13 }}>
+              {recoveryCodes.map((c) => <div key={c}>{c}</div>)}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ marginTop: 10 }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(recoveryCodes.join("\n"));
+              }}
+            >
+              Copy codes
+            </button>
+          </div>
+        )}
+
         {mfaEnabled === true && (
-          <form onSubmit={disableMfa} style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420 }}>
+          <div style={{ marginTop: 16, maxWidth: 480 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Regenerate recovery codes</div>
+            <form onSubmit={regenerateRecoveryCodes} style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <input
+                className="input"
+                style={{ letterSpacing: 4, textAlign: "center" }}
+                inputMode="numeric"
+                pattern="\d{6}"
+                maxLength={6}
+                placeholder="Current code"
+                required
+                value={regenCode}
+                onChange={(e) => setRegenCode(e.target.value.replace(/\D/g, ""))}
+              />
+              <button type="submit" className="btn btn-sm" disabled={mfaBusy || regenCode.length !== 6}>
+                {mfaBusy ? "Verifying…" : "Regenerate"}
+              </button>
+            </form>
+            <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-muted)" }}>
+              Requires a valid authenticator code. All previous recovery codes are invalidated.
+            </div>
+          </div>
+        )}
+
+        {mfaEnabled === true && (
+          <form onSubmit={disableMfa} style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420, marginTop: 16 }}>
             <div style={{ fontSize: 13 }}>Enter a current authenticator code to disable two-factor authentication:</div>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
               <input
@@ -310,7 +505,7 @@ export default function SettingsPage() {
         )}
 
         <div style={{ marginTop: 14, fontSize: 12, color: "var(--text-muted)", display: "flex", gap: 6, alignItems: "center" }}>
-          <Building2 size={13} /> Recovery codes are not yet supported — keep your authenticator device secure.
+          <Building2 size={13} /> Recovery codes are single-use. If you lose both your authenticator and all recovery codes, contact your organisation administrator.
         </div>
       </section>
     </main>

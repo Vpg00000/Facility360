@@ -161,13 +161,32 @@ describe("Phase 8 Intelligence, Utilities IoT, Integrations & DPDP Privacy (e2e)
       .send({ email: subjectEmail, password: "Facility360@TestPassword1" })
       .expect(200);
 
+    // Tenant-scoped erasure is now an approval workflow: the subject's
+    // self-service request creates a PENDING request only.
     const anonRes = await request(app.getHttpServer())
       .post(`/api/v1/enterprise/dpdp/anonymise-user/${subjectId}`)
       .set("Authorization", `Bearer ${subjectLogin.body.data.accessToken}`)
       .send({ reason: "DPDP Right to Erasure request" })
       .expect(201);
     expect(anonRes.body.data.requestType).toBe("ANONYMISE");
+    expect(anonRes.body.data.scope).toBe("TENANT");
+    expect(anonRes.body.data.status).toBe("PENDING");
     expect(anonRes.body.data.retentionNote).toMatch(/statutory/);
+
+    // Separation of duties: the requester cannot approve their own request.
+    await request(app.getHttpServer())
+      .post(`/api/v1/enterprise/dpdp/requests/${anonRes.body.data.id}/approve`)
+      .set("Authorization", `Bearer ${subjectLogin.body.data.accessToken}`)
+      .expect(403);
+
+    // Global anonymisation is platform-only and requires step-up password.
+    const superAdmin = await login("superadmin@facility360.in");
+    const globalRes = await request(app.getHttpServer())
+      .post(`/api/v1/enterprise/platform/dpdp/anonymise-user/${subjectId}`)
+      .set("Authorization", `Bearer ${superAdmin.accessToken}`)
+      .send({ reason: "DPDP Right to Erasure request", password: "Facility360@Demo!" })
+      .expect(201);
+    expect(globalRes.body.data.anonymised).toBe(true);
 
     await request(app.getHttpServer())
       .post("/api/v1/auth/login")

@@ -65,6 +65,7 @@ import { SearchController } from "./modules/search/search.controller";
 import { SearchService } from "./modules/search/search.service";
 import { TasksController } from "./modules/tasks/tasks.controller";
 import { TasksService } from "./modules/tasks/tasks.service";
+import { RealtimeController } from "./modules/realtime/realtime.controller";
 
 @Module({
   imports: [
@@ -107,6 +108,7 @@ import { TasksService } from "./modules/tasks/tasks.service";
     StorageController,
     SearchController,
     TasksController,
+    RealtimeController,
   ],
   providers: [
     PrismaService,

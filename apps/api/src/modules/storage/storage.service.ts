@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -19,7 +20,7 @@ import { ConfirmUploadInput, PresignUploadInput } from "@facility360/validation"
 import { Prisma } from "@facility360/database";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
-import { requireTenantId } from "../../common/scope.helper";
+import { propertyScopeWhere, requireTenantId } from "../../common/scope.helper";
 
 type Tx = Prisma.TransactionClient;
 
@@ -47,6 +48,49 @@ const CATEGORY_MAX_BYTES: Record<string, number> = {
   VENDOR_DOCUMENT: 50 * 1024 * 1024,
 };
 
+// MIME types permitted per upload category. Anything else is rejected at
+// presign AND re-verified against actual bytes at confirm.
+const CATEGORY_ALLOWED_MIME: Record<string, string[]> = {
+  FEED_IMAGE: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+  FEED_THUMBNAIL: ["image/jpeg", "image/png", "image/webp"],
+  PROFILE_AVATAR: ["image/jpeg", "image/png", "image/webp"],
+  FEED_VIDEO: ["video/mp4", "video/quicktime"],
+  COMPLAINT_ATTACHMENT: [
+    "image/jpeg", "image/png", "image/webp",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ],
+  WORK_ORDER_EVIDENCE: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+  DOCUMENT: [
+    "image/jpeg", "image/png", "image/webp",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+  ],
+  EMPLOYEE_DOCUMENT: [
+    "image/jpeg", "image/png", "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  VENDOR_DOCUMENT: [
+    "image/jpeg", "image/png", "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+};
+
+// Active-content formats are never accepted through this pipeline.
+const BLOCKED_MIME = new Set([
+  "image/svg+xml",
+  "text/html",
+  "application/xhtml+xml",
+  "application/javascript",
+  "text/javascript",
+  "application/x-msdownload",
+  "application/x-executable",
+]);
+
 const ALERT_THRESHOLDS = [
   { ratio: 1.0, level: "CRITICAL_100" as const },
   { ratio: 0.9, level: "WARN_90" as const },
@@ -57,6 +101,70 @@ const ALERT_THRESHOLDS = [
 const STORAGE_ALERT_RECIPIENT_ROLES = ["ORG_OWNER", "ORG_OPS_MANAGER"];
 
 const STORAGE_QUOTA_FEATURE_KEY = "storage_quota_gb";
+
+/**
+ * Detect the real format from magic bytes. Returns null when the signature
+ * is unrecognised or matches a blocked/active-content type.
+ */
+function detectMimeFromBytes(buf: Buffer): string | null {
+  if (buf.length < 4) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) return "image/png";
+  // GIF: "GIF8"
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return "image/gif";
+  // WEBP: "RIFF"...."WEBP"
+  if (
+    buf.length >= 12 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) return "image/webp";
+  // PDF: "%PDF"
+  if (buf.toString("ascii", 0, 5) === "%PDF-") return "application/pdf";
+  // ZIP-based Office docs: "PK\x03\x04"
+  if (buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07)) {
+    return "application/zip";
+  }
+  // MP4/MOV: "ftyp" at offset 4
+  if (buf.length >= 8 && buf.toString("ascii", 4, 8) === "ftyp") {
+    const brand = buf.toString("ascii", 8, 12);
+    if (brand.startsWith("qt")) return "video/quicktime";
+    return "video/mp4";
+  }
+  // Plain text heuristic for .txt uploads
+  const head = buf.toString("utf8", 0, Math.min(buf.length, 512));
+  if (/^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(head) && !head.includes("<")) {
+    return "text/plain";
+  }
+  return null;
+}
+
+/** Map detected signatures to the declared MIME families we accept. */
+function signatureMatchesMime(detected: string | null, declared: string): boolean {
+  if (!detected) return false;
+  if (detected === "application/zip") {
+    // Office Open XML containers — accept for document categories.
+    return (
+      declared.includes("officedocument") ||
+      declared === "application/zip"
+    );
+  }
+  if (detected === "video/mp4" && declared === "video/quicktime") return false;
+  if (detected === "video/quicktime" && declared === "video/mp4") return false;
+  return detected === declared;
+}
+
+/** Strip path components and control chars; cap length for display. */
+function sanitizeFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "file";
+  const clean = base.replace(/[\x00-\x1f<>:"|?*]/g, "_").trim();
+  return (clean || "file").slice(0, 200);
+}
 
 @Injectable()
 export class StorageService {
@@ -112,6 +220,15 @@ export class StorageService {
       });
     }
 
+    // Reject active-content and out-of-category MIME types up front.
+    const allowedMime = CATEGORY_ALLOWED_MIME[dto.category];
+    if (BLOCKED_MIME.has(dto.mimeType) || (allowedMime && !allowedMime.includes(dto.mimeType))) {
+      throw new ForbiddenException({
+        code: "MIME_NOT_ALLOWED",
+        message: `${dto.mimeType} is not permitted for ${dto.category} uploads.`,
+      });
+    }
+
     // Pre-check quota (authoritative check happens at confirm time)
     const usage = await this.getUsage(tenantId);
     if (usage.usedBytes + dto.sizeBytes > usage.quotaBytes) {
@@ -124,8 +241,17 @@ export class StorageService {
       });
     }
 
-    // Build a tenant-scoped, time-stamped object key
-    const ext = dto.fileName.includes(".") ? dto.fileName.split(".").pop()! : "bin";
+    // Build a tenant-scoped, time-stamped object key. Extension is derived
+    // from the declared MIME type, never trusted from the raw filename.
+    const extByMime: Record<string, string> = {
+      "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+      "image/gif": "gif", "video/mp4": "mp4", "video/quicktime": "mov",
+      "application/pdf": "pdf", "text/plain": "txt",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+    };
+    const ext = extByMime[dto.mimeType] ?? "bin";
     const objectKey = `tenants/${tenantId}/${dto.category.toLowerCase()}/${Date.now()}-${crypto.randomBytes(8).toString("hex")}.${ext}`;
 
     const { client, bucket } = this.s3();
@@ -193,7 +319,7 @@ export class StorageService {
       return found;
     });
 
-    // 2. Verify the object actually exists in object storage (D05)
+    // 2. Verify the object actually exists AND inspect its real bytes.
     const { client, bucket } = this.s3();
     let head;
     try {
@@ -209,7 +335,10 @@ export class StorageService {
 
     const actualSize = Number(head.ContentLength ?? 0);
     const actualMime = head.ContentType ?? "";
-    const maxSize = Number(token.maxSizeBytes);
+    const maxSize = Math.min(
+      Number(token.maxSizeBytes),
+      CATEGORY_MAX_BYTES[token.category] ?? Number(token.maxSizeBytes)
+    );
 
     if (actualSize <= 0) {
       throw new ForbiddenException({
@@ -230,14 +359,72 @@ export class StorageService {
       });
     }
 
-    // 3. Atomically reserve quota and record the attachment (D12)
+    // Read the first bytes and verify the real file signature — HeadObject
+    // metadata alone is not proof of content.
+    let signatureMime: string | null = null;
+    try {
+      const range = await client.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: dto.objectKey,
+          Range: "bytes=0-4095",
+        })
+      );
+      const chunks: Buffer[] = [];
+      for await (const chunk of range.Body as AsyncIterable<Uint8Array>) {
+        chunks.push(Buffer.from(chunk));
+        if (Buffer.concat(chunks).length >= 4096) break;
+      }
+      signatureMime = detectMimeFromBytes(Buffer.concat(chunks));
+    } catch {
+      throw new NotFoundException({
+        code: "OBJECT_NOT_FOUND",
+        message: "Uploaded object could not be read for verification.",
+      });
+    }
+
+    const declaredMime = token.mimeType ?? actualMime;
+    const allowedForCategory = CATEGORY_ALLOWED_MIME[token.category] ?? [];
+    if (!signatureMime || !signatureMatchesMime(signatureMime, declaredMime)) {
+      await client
+        .send(new DeleteObjectCommand({ Bucket: bucket, Key: dto.objectKey }))
+        .catch(() => {});
+      throw new ForbiddenException({
+        code: "SIGNATURE_MISMATCH",
+        message: `File content does not match the declared type ${declaredMime}. Upload rejected and object removed.`,
+      });
+    }
+    // OOXML files surface as application/zip — use the declared OOXML type
+    // for the per-category allowlist in that case.
+    const effectiveMime =
+      signatureMime === "application/zip" ? declaredMime : signatureMime;
+    if (BLOCKED_MIME.has(effectiveMime) || !allowedForCategory.includes(effectiveMime)) {
+      await client
+        .send(new DeleteObjectCommand({ Bucket: bucket, Key: dto.objectKey }))
+        .catch(() => {});
+      throw new ForbiddenException({
+        code: "MIME_NOT_ALLOWED",
+        message: `Detected type ${signatureMime} is not permitted for ${token.category} uploads.`,
+      });
+    }
+
+    // 3. Atomically claim the token, reserve quota and record the attachment.
     return this.prisma.withTenant(tenantId, async (tx) => {
-      if (token.isUsed) {
-        // Idempotent — return existing attachment
+      // Atomic claim: only one concurrent confirm can flip is_used false→true.
+      const claim = await tx.uploadToken.updateMany({
+        where: { id: token.id, isUsed: false },
+        data: { isUsed: true },
+      });
+      if (claim.count === 0) {
+        // Already consumed — idempotent replay returns the existing record.
         const existing = await tx.mediaAttachment.findFirst({
           where: { tenantId, originalKey: dto.objectKey, deletedAt: null },
         });
-        if (existing) return existing;
+        if (existing) return this.serializeAttachment(existing);
+        throw new ConflictException({
+          code: "UPLOAD_ALREADY_CONFIRMED",
+          message: "This upload has already been confirmed.",
+        });
       }
 
       const quotaBytes = await this.effectiveQuotaBytes(tx, tenantId);
@@ -262,21 +449,14 @@ export class StorageService {
         });
       }
 
-      await tx.uploadToken.update({
-        where: { id: token.id },
-        data: { isUsed: true },
-      });
+      const fileName = sanitizeFileName(dto.objectKey.split("/").pop() ?? dto.objectKey);
+      const mimeType = declaredMime || signatureMime || "application/octet-stream";
 
-      const fileName = dto.objectKey.split("/").pop() ?? dto.objectKey;
-      const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-      const mimeMap: Record<string, string> = {
-        jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
-        gif: "image/gif", webp: "image/webp",
-        mp4: "video/mp4", mov: "video/quicktime", avi: "video/avi",
-        pdf: "application/pdf", doc: "application/msword",
-        xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      };
-      const mimeType = actualMime || mimeMap[ext] || "application/octet-stream";
+      // Association guard: media may only be attached to records the caller
+      // is allowed to write to. "pending"/unknown types stay unattached.
+      if (dto.entityId) {
+        await this.assertCanAttach(tx, ctx, tenantId, dto.entityType, dto.entityId);
+      }
 
       const attachment = await tx.mediaAttachment.create({
         data: {
@@ -300,8 +480,16 @@ export class StorageService {
       // Threshold alerts after the usage change
       await this.checkStorageAlerts(tx, tenantId);
 
-      return attachment;
+      return this.serializeAttachment(attachment);
     });
+  }
+
+  /** MediaAttachment contains BigInt columns that JSON.stringify cannot emit. */
+  private serializeAttachment(a: {
+    sizeBytes: bigint | number;
+    [k: string]: unknown;
+  }) {
+    return { ...a, sizeBytes: Number(a.sizeBytes) };
   }
 
   // ----------------------------------------------------------------
@@ -320,6 +508,10 @@ export class StorageService {
     if (!attachment) {
       throw new NotFoundException("Media attachment not found.");
     }
+
+    // Record-aware authorisation: the caller must be able to view the parent
+    // record the media is attached to — tenant ownership alone is not enough.
+    await this.assertCanViewAttachment(ctx, tenantId, attachment);
 
     const { client, bucket } = this.s3();
     const url = await getSignedUrl(
@@ -365,6 +557,292 @@ export class StorageService {
   // ----------------------------------------------------------------
   // Internal helpers
   // ----------------------------------------------------------------
+
+  /**
+   * Authorise attaching confirmed media to a parent record. Unknown entity
+   * types cannot carry an entityId — prevents smuggling attachments onto
+   * arbitrary records.
+   */
+  private async assertCanAttach(
+    tx: Tx,
+    ctx: ServerAuthContext,
+    tenantId: string,
+    entityType: string,
+    entityId: string
+  ) {
+    const deny = () =>
+      new ForbiddenException({
+        code: "MEDIA_ATTACH_FORBIDDEN",
+        message: "You cannot attach media to this record.",
+      });
+
+    switch (entityType) {
+      case "community_feed_posts": {
+        const post = await tx.communityFeedPost.findFirst({
+          where: { id: entityId, tenantId },
+          select: { authorId: true, propertyId: true },
+        });
+        if (!post) throw new NotFoundException("Associated post not found.");
+        const canModerate =
+          ctx.permissions.includes("comm:feed:manage") ||
+          ctx.permissions.includes("comm:feed:moderate");
+        if (post.authorId !== ctx.userId && !canModerate) throw deny();
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(post.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
+      case "community_events": {
+        const event = await tx.communityEvent.findFirst({
+          where: { id: entityId, tenantId },
+          select: { organiserId: true, propertyId: true },
+        });
+        if (!event) throw new NotFoundException("Associated event not found.");
+        if (
+          event.organiserId !== ctx.userId &&
+          !ctx.permissions.includes("comm:events:approve") &&
+          !ctx.permissions.includes("comm:events:create")
+        ) {
+          throw deny();
+        }
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(event.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
+      case "complaints": {
+        const complaint = await tx.complaint.findFirst({
+          where: { id: entityId, tenantId },
+          select: { reportedById: true, assignedToId: true, propertyId: true },
+        });
+        if (!complaint) throw new NotFoundException("Associated complaint not found.");
+        const staff =
+          ctx.permissions.includes("ops:complaints:assign") ||
+          ctx.permissions.includes("ops:complaints:approve") ||
+          ctx.roles.some((r) =>
+            ["MAINTENANCE_MANAGER", "PROPERTY_MANAGER", "FACILITY_MANAGER", "ADMIN", "SUPER_ADMIN"].includes(r)
+          );
+        if (
+          complaint.reportedById !== ctx.userId &&
+          complaint.assignedToId !== ctx.userId &&
+          !staff
+        ) {
+          throw deny();
+        }
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(complaint.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
+      case "work_orders": {
+        const workOrder = await tx.workOrder.findFirst({
+          where: { id: entityId, tenantId },
+          select: { assignedToId: true, propertyId: true },
+        });
+        if (!workOrder) throw new NotFoundException("Associated work order not found.");
+        const staff =
+          ctx.permissions.includes("ops:work_orders:manage") ||
+          ctx.permissions.includes("ops:work_orders:assign") ||
+          ctx.roles.some((r) =>
+            ["MAINTENANCE_MANAGER", "PROPERTY_MANAGER", "FACILITY_MANAGER", "ADMIN", "SUPER_ADMIN"].includes(r)
+          );
+        if (workOrder.assignedToId !== ctx.userId && !staff) throw deny();
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(workOrder.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
+      case "user_profiles": {
+        if (entityId !== ctx.userId) throw deny();
+        return;
+      }
+      default:
+        throw deny();
+    }
+  }
+
+  /**
+   * Authorise read access to a media attachment based on its parent record.
+   * Unattached uploads are visible only to their uploader; attached media
+   * follows the visibility rules of the owning record.
+   */
+  private async assertCanViewAttachment(
+    ctx: ServerAuthContext,
+    tenantId: string,
+    attachment: {
+      uploadedBy: string;
+      entityType: string;
+      entityId: string | null;
+      category: string;
+    }
+  ) {
+    // Uploader can always retrieve their own uploads.
+    if (attachment.uploadedBy === ctx.userId) return;
+
+    if (!attachment.entityId) {
+      throw new ForbiddenException({
+        code: "MEDIA_NOT_ATTACHED",
+        message: "This upload is not associated with a record you can access.",
+      });
+    }
+
+    const isModerator =
+      ctx.permissions.includes("comm:feed:moderate") ||
+      ctx.permissions.includes("comm:feed:manage");
+    const privilegedRoles = [
+      "MAINTENANCE_MANAGER",
+      "PROPERTY_MANAGER",
+      "RESIDENT_WELFARE_ASSOCIATION",
+      "OWNER",
+      "FACILITY_MANAGER",
+      "ADMIN",
+      "SUPER_ADMIN",
+    ];
+
+    switch (attachment.entityType) {
+      case "community_feed_posts": {
+        const post = await this.prisma.withTenant(tenantId, (tx) =>
+          tx.communityFeedPost.findFirst({
+            where: {
+              id: attachment.entityId!,
+              tenantId,
+              OR: [
+                { status: "PUBLISHED" },
+                { authorId: ctx.userId },
+                ...(isModerator ? [{}] : []),
+              ],
+            },
+            select: { id: true, propertyId: true, visibility: true, authorId: true },
+          })
+        );
+        if (!post) throw new NotFoundException("Associated post not found.");
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(post.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        if (post.visibility === "PRIVATE" && post.authorId !== ctx.userId && !isModerator) {
+          // PRIVATE posts: only author/moderator (recipient check would need
+          // the recipients join — keep conservative).
+          const isRecipient = await this.prisma.withTenant(tenantId, (tx) =>
+            tx.feedPostRecipient.findFirst({
+              where: { postId: post.id, userId: ctx.userId },
+              select: { id: true },
+            })
+          );
+          if (!isRecipient) {
+            throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to this media." });
+          }
+        }
+        return;
+      }
+      case "community_events": {
+        const event = await this.prisma.withTenant(tenantId, (tx) =>
+          tx.communityEvent.findFirst({
+            where: {
+              id: attachment.entityId!,
+              tenantId,
+              OR: [
+                { status: { in: ["PUBLISHED", "COMPLETED"] } },
+                { organiserId: ctx.userId },
+                ...(ctx.permissions.includes("comm:events:approve") ? [{}] : []),
+              ],
+            },
+            select: { id: true, propertyId: true },
+          })
+        );
+        if (!event) throw new NotFoundException("Associated event not found.");
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(event.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
+      case "complaints": {
+        const complaint = await this.prisma.withTenant(tenantId, (tx) =>
+          tx.complaint.findFirst({
+            where: { id: attachment.entityId!, tenantId },
+            select: { propertyId: true, reportedById: true, assignedToId: true, status: true },
+          })
+        );
+        if (!complaint) throw new NotFoundException("Associated complaint not found.");
+        if (
+          ctx.allowedPropertyIds &&
+          !ctx.allowedPropertyIds.includes(complaint.propertyId)
+        ) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        const canViewAll =
+          (ctx.permissions.includes("ops:complaints:read") &&
+            (ctx.permissions.includes("ops:complaints:assign") ||
+              ctx.permissions.includes("ops:complaints:approve"))) ||
+          ctx.roles.some((r) => privilegedRoles.includes(r));
+        if (
+          !canViewAll &&
+          complaint.reportedById !== ctx.userId &&
+          complaint.assignedToId !== ctx.userId
+        ) {
+          throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to this attachment." });
+        }
+        return;
+      }
+      case "work_orders": {
+        const workOrder = await this.prisma.withTenant(tenantId, (tx) =>
+          tx.workOrder.findFirst({
+            where: { id: attachment.entityId!, tenantId },
+            select: { propertyId: true, assignedToId: true, verifiedById: true },
+          })
+        );
+        if (!workOrder) throw new NotFoundException("Associated work order not found.");
+        if (
+          ctx.allowedPropertyIds &&
+          !ctx.allowedPropertyIds.includes(workOrder.propertyId)
+        ) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        const canViewAll =
+          ctx.permissions.includes("ops:work_orders:manage") ||
+          ctx.permissions.includes("ops:work_orders:assign") ||
+          ctx.roles.some((r) => privilegedRoles.includes(r));
+        if (
+          !canViewAll &&
+          workOrder.assignedToId !== ctx.userId &&
+          workOrder.verifiedById !== ctx.userId
+        ) {
+          throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to this attachment." });
+        }
+        return;
+      }
+      default:
+        throw new ForbiddenException({
+          code: "MEDIA_FORBIDDEN",
+          message: "You do not have access to this attachment.",
+        });
+    }
+  }
+
+  /**
+   * Reconcile recorded usage against live attachments. Returns drift so ops
+   * can detect accounting bugs. Requires STORAGE_ADMIN (controller).
+   */
+  async reconcileUsage(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const [usage, agg] = await Promise.all([
+        tx.tenantStorageUsage.findUnique({ where: { tenantId } }),
+        tx.mediaAttachment.aggregate({
+          where: { tenantId, deletedAt: null, isConfirmed: true },
+          _sum: { sizeBytes: true },
+        }),
+      ]);
+      const recorded = Number(usage?.usedBytes ?? 0);
+      const actual = Number(agg._sum.sizeBytes ?? 0);
+      return {
+        tenantId,
+        recordedBytes: recorded,
+        attachmentBytes: actual,
+        driftBytes: recorded - actual,
+        inSync: recorded === actual,
+      };
+    });
+  }
 
   /**
    * Effective quota: tenant-level feature entitlement wins, then the

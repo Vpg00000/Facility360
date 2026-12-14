@@ -23,7 +23,11 @@ import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { AuthService } from "./auth.service";
 
 const refreshSchema = z.object({ refreshToken: z.string().min(20) });
-const mfaCodeSchema = z.object({ code: z.string().length(6).regex(/^\d{6}$/) });
+const mfaCodeSchema = z.object({
+  code: z
+    .string()
+    .regex(/^(\d{6}|[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4})$/),
+});
 
 @ApiTags("Authentication")
 @Controller("auth")
@@ -85,6 +89,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post("mfa/setup")
   async setupMfa(@CurrentUser() user: ServerAuthContext) {
     const data = await this.authService.setupMfa(user.userId);
@@ -92,6 +97,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post("mfa/enable")
   async enableMfa(
     @Body(new ZodValidationPipe(mfaCodeSchema)) body: { code: string },
@@ -105,12 +111,31 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post("mfa/disable")
   async disableMfa(
     @Body(new ZodValidationPipe(mfaCodeSchema)) body: { code: string },
     @CurrentUser() user: ServerAuthContext
   ) {
-    const data = await this.authService.disableMfa(user.userId, body.code);
+    const data = await this.authService.disableMfa(
+      user.userId,
+      body.code,
+      user.sessionId
+    );
+    return { success: true, data };
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post("mfa/recovery-codes")
+  async regenerateRecoveryCodes(
+    @Body(new ZodValidationPipe(mfaCodeSchema)) body: { code: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.authService.regenerateRecoveryCodes(
+      user.userId,
+      body.code
+    );
     return { success: true, data };
   }
 

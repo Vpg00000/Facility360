@@ -199,6 +199,12 @@ describe("Phase 2 Property & Community Workflows + Concurrency & Isolation (e2e)
     await request(app.getHttpServer())
       .patch(`/api/v1/community/events/${eventId}/status`)
       .set("Authorization", `Bearer ${owner.accessToken}`)
+      .send({ status: "APPROVED" })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/community/events/${eventId}/status`)
+      .set("Authorization", `Bearer ${owner.accessToken}`)
       .send({ status: "PUBLISHED" })
       .expect(200);
 

@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   BroadcastNotificationInput,
   broadcastNotificationSchema,
+  CategoryNotificationPrefsInput,
+  categoryNotificationPrefsSchema,
   SendNotificationInput,
   sendNotificationSchema,
   UpdateLocaleInput,
@@ -73,6 +75,22 @@ export class NotificationsController {
     body: UpdateNotificationPrefsInput
   ) {
     const data = await this.notificationsService.updatePreferences(user, body);
+    return { success: true, data };
+  }
+
+  @Get("preferences/categories")
+  async listCategoryPreferences(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.notificationsService.listCategoryPreferences(user);
+    return { success: true, data };
+  }
+
+  @Put("preferences/categories")
+  async upsertCategoryPreference(
+    @CurrentUser() user: ServerAuthContext,
+    @Body(new ZodValidationPipe(categoryNotificationPrefsSchema))
+    body: CategoryNotificationPrefsInput
+  ) {
+    const data = await this.notificationsService.upsertCategoryPreference(user, body);
     return { success: true, data };
   }
 

@@ -11,7 +11,10 @@ export const uuidSchema = z.string().uuid();
 export const loginSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(8).max(128),
-  mfaCode: z.string().length(6).regex(/^\d{6}$/).optional(),
+  mfaCode: z
+    .string()
+    .regex(/^(\d{6}|[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4})$/)
+    .optional(),
 });
 
 export const registerOrganisationSchema = z.object({
@@ -181,6 +184,7 @@ export const createNoticeSchema = z.object({
 export const createPollSchema = z.object({
   propertyId: z.string().uuid(),
   question: z.string().min(5).max(300),
+  allowMultipleChoices: z.boolean().default(false),
   closesAt: z.string().datetime(),
   options: z.array(z.string().min(1).max(120)).min(2).max(10),
 });
@@ -391,11 +395,13 @@ export const createDepartmentSchema = z.object({
   propertyId: z.string().uuid(),
   name: z.string().min(2).max(120),
   code: z.string().min(2).max(30),
+  headUserId: z.string().uuid().optional(),
 });
 
 export const updateDepartmentSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   isActive: z.boolean().optional(),
+  headUserId: z.string().uuid().nullable().optional(),
 });
 
 export const createWorkstationSchema = z.object({
@@ -739,6 +745,8 @@ export const askAiSchema = z.object({
 
 export const dpdpAnonymiseSchema = z.object({
   reason: z.string().min(4).max(300),
+  // Required only for platform-level global anonymisation (step-up auth).
+  password: z.string().min(8).max(128).optional(),
 });
 
 export type RecordUtilityReadingInput = z.infer<typeof recordUtilityReadingSchema>;
@@ -763,6 +771,7 @@ export const sendNotificationSchema = z.object({
 
 export const broadcastNotificationSchema = z.object({
   propertyId: z.string().uuid().optional(),
+  roleCodes: z.array(z.string().min(2).max(60)).max(10).optional(),
   channel: z.enum(["IN_APP", "EMAIL", "SMS", "WHATSAPP", "PUSH"]).default("IN_APP"),
   category: z.enum(["COMPLAINT", "WORK_ORDER", "SLA", "VISITOR", "PAYMENT", "EVENT", "EMERGENCY", "GENERAL"]).default("GENERAL"),
   title: z.string().min(2).max(160),
@@ -770,6 +779,15 @@ export const broadcastNotificationSchema = z.object({
   entityType: z.string().max(60).optional(),
   entityId: z.string().uuid().optional(),
   dedupeKey: z.string().min(4).max(120).optional(),
+});
+
+export const categoryNotificationPrefsSchema = z.object({
+  category: z.enum(["COMPLAINT", "WORK_ORDER", "SLA", "VISITOR", "PAYMENT", "EVENT", "EMERGENCY", "GENERAL", "STORAGE"]),
+  inAppEnabled: z.boolean().optional(),
+  emailEnabled: z.boolean().optional(),
+  smsEnabled: z.boolean().optional(),
+  whatsappEnabled: z.boolean().optional(),
+  pushEnabled: z.boolean().optional(),
 });
 
 export const updateNotificationPrefsSchema = z.object({
@@ -787,6 +805,7 @@ export const updateLocaleSchema = z.object({
 export type SendNotificationInput = z.infer<typeof sendNotificationSchema>;
 export type BroadcastNotificationInput = z.infer<typeof broadcastNotificationSchema>;
 export type UpdateNotificationPrefsInput = z.infer<typeof updateNotificationPrefsSchema>;
+export type CategoryNotificationPrefsInput = z.infer<typeof categoryNotificationPrefsSchema>;
 export type UpdateLocaleInput = z.infer<typeof updateLocaleSchema>;
 
 // ==========================================

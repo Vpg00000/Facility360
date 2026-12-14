@@ -62,4 +62,15 @@ export class StorageController {
     const data = await this.storageService.getUsage(user.activeTenantId);
     return { success: true, data };
   }
+
+  /**
+   * Reconcile recorded usage bytes against live MediaAttachment rows.
+   * STORAGE_ADMIN only — used by ops runbooks when quota drift is suspected.
+   */
+  @RequirePermissions(PERMISSIONS.STORAGE_ADMIN)
+  @Get("usage/reconcile")
+  async reconcileUsage(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.storageService.reconcileUsage(user);
+    return { success: true, data };
+  }
 }
