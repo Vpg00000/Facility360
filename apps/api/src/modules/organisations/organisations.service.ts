@@ -13,12 +13,14 @@ import {
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { AuditService } from "../audit/audit.service";
+import { EntitlementService } from "../saas/entitlement.service";
 
 @Injectable()
 export class OrganisationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    private readonly entitlementService: EntitlementService
   ) {}
 
   private requireTenantId(ctx: ServerAuthContext): string {
@@ -78,6 +80,11 @@ export class OrganisationsService {
 
   async inviteMember(ctx: ServerAuthContext, input: InviteMemberInput) {
     const tenantId = this.requireTenantId(ctx);
+    const activeMembers = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.organisationMember.count({ where: { tenantId, status: "ACTIVE" } })
+    );
+    await this.entitlementService.assertEntitlement(tenantId, "max_users", activeMembers);
+
     const email = input.email.toLowerCase().trim();
 
     const invitation = await this.prisma.withTenant(tenantId, async (tx) => {

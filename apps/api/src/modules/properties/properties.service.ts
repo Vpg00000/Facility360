@@ -21,12 +21,14 @@ import {
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { AuditService } from "../audit/audit.service";
+import { EntitlementService } from "../saas/entitlement.service";
 
 @Injectable()
 export class PropertiesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    private readonly entitlementService: EntitlementService
   ) {}
 
   private requireTenantId(ctx: ServerAuthContext): string {
@@ -202,6 +204,11 @@ export class PropertiesService {
 
   async createProperty(ctx: ServerAuthContext, input: CreatePropertyInput) {
     const tenantId = this.requireTenantId(ctx);
+    const currentPropertyCount = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.property.count({ where: { tenantId, deletedAt: null } })
+    );
+    await this.entitlementService.assertEntitlement(tenantId, "mod_properties", currentPropertyCount);
+
     const hierarchyConfig = resolveHierarchyConfig(
       input.categoryCode,
       input.hierarchyConfig

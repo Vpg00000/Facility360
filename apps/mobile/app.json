@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "FACILITY360",
+    "slug": "facility360",
+    "version": "0.1.0",
+    "scheme": "facility360",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.facility360.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan asset, patrol, and visitor QR passes and upload maintenance evidence.",
+        "NSLocationWhenInUseUsageDescription": "Verify geofenced shift attendance at assigned properties.",
+        "NSFaceIDUsageDescription": "Unlock FACILITY360 with biometric authentication."
+      }
+    },
+    "android": {
+      "package": "in.facility360.mobile",
+      "permissions": [
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "USE_BIOMETRIC",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-camera",
+      "expo-location",
+      "expo-local-authentication",
+      "expo-notifications"
+    ]
+  }
+}

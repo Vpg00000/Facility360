@@ -30,6 +30,9 @@ const DEMO_ACCOUNTS = [
   { label: "UVG Resident (Owner)", email: "resident@uvg.example" },
   { label: "UVG Family Member", email: "family@uvg.example" },
   { label: "UVG Office Employee", email: "employee@uvg.example" },
+  { label: "UVG Office Admin", email: "officeadmin@uvg.example" },
+  { label: "UVG Finance Manager", email: "finance@uvg.example" },
+  { label: "UVG Procurement Manager", email: "procurement@uvg.example" },
   { label: "Horizon Owner (Tenant 2)", email: "owner@horizon.example" },
 ];
 
@@ -74,7 +77,15 @@ export default function LoginPage() {
 
       if (
         me.roles.some((r) =>
-          ["ORG_OWNER", "ORG_DIRECTOR", "ORG_GM", "ORG_OPS_MANAGER", "ORG_FINANCE_MANAGER"].includes(r)
+          [
+            "ORG_OWNER",
+            "ORG_DIRECTOR",
+            "ORG_GM",
+            "ORG_OPS_MANAGER",
+            "ORG_FINANCE_MANAGER",
+            "ORG_PROCUREMENT_MANAGER",
+            "ORG_CONTRACT_MANAGER",
+          ].includes(r)
         )
       ) {
         router.push("/org-admin");
@@ -83,7 +94,9 @@ export default function LoginPage() {
       ) {
         router.push("/property-admin");
       } else if (
-        me.roles.some((r) => ["TECHNICIAN", "HOUSEKEEPING_STAFF", "SECURITY_GUARD", "SITE_SUPERVISOR"].includes(r))
+        me.roles.some((r) =>
+          ["TECHNICIAN", "HOUSEKEEPING_STAFF", "SECURITY_GUARD", "SITE_SUPERVISOR", "STOREKEEPER"].includes(r)
+        )
       ) {
         router.push("/workforce");
       } else {

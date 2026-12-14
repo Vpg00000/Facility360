@@ -40,6 +40,20 @@ import { WorkOrdersController } from "./modules/work-orders/work-orders.controll
 import { WorkOrdersService } from "./modules/work-orders/work-orders.service";
 import { WorkforceController } from "./modules/workforce/workforce.controller";
 import { WorkforceService } from "./modules/workforce/workforce.service";
+import { WorkplaceController } from "./modules/workplace/workplace.controller";
+import { WorkplaceService } from "./modules/workplace/workplace.service";
+import { ProcurementController } from "./modules/procurement/procurement.controller";
+import { ProcurementService } from "./modules/procurement/procurement.service";
+import { FinanceController } from "./modules/finance/finance.controller";
+import { FinanceService } from "./modules/finance/finance.service";
+import { EntitlementService } from "./modules/saas/entitlement.service";
+import { SaasService } from "./modules/saas/saas.service";
+import { SubscriptionsController } from "./modules/saas/subscriptions.controller";
+import { SupportController } from "./modules/saas/support.controller";
+import { MobileController } from "./modules/mobile/mobile.controller";
+import { MobileService } from "./modules/mobile/mobile.service";
+import { EnterpriseController } from "./modules/enterprise/enterprise.controller";
+import { EnterpriseService } from "./modules/enterprise/enterprise.service";
 
 @Module({
   imports: [
@@ -70,10 +84,18 @@ import { WorkforceService } from "./modules/workforce/workforce.service";
     HousekeepingController,
     WorkforceController,
     OperationsSecurityController,
+    WorkplaceController,
+    ProcurementController,
+    FinanceController,
+    SubscriptionsController,
+    SupportController,
+    MobileController,
+    EnterpriseController,
   ],
   providers: [
     PrismaService,
     AuditService,
+    EntitlementService,
     AuthService,
     PlatformService,
     OrganisationsService,
@@ -89,6 +111,12 @@ import { WorkforceService } from "./modules/workforce/workforce.service";
     HousekeepingService,
     WorkforceService,
     OperationsSecurityService,
+    WorkplaceService,
+    ProcurementService,
+    FinanceService,
+    SaasService,
+    MobileService,
+    EnterpriseService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

@@ -5,12 +5,23 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
 import { OrgStatus } from "@facility360/database";
 import { PERMISSIONS } from "@facility360/permissions";
+import {
+  UpdateSupportTicketInput,
+  updateSupportTicketSchema,
+  UpdateTenantSubscriptionInput,
+  updateTenantSubscriptionSchema,
+  UpsertEntitlementOverrideInput,
+  upsertEntitlementOverrideSchema,
+  UpsertPlanInput,
+  upsertPlanSchema,
+} from "@facility360/validation";
 import {
   CurrentUser,
   RequirePermissions,
@@ -61,10 +72,69 @@ export class PlatformController {
     return { success: true, data };
   }
 
+  @RequirePermissions(PERMISSIONS.PLATFORM_BILLING_MANAGE)
+  @Patch("organisations/:id/subscription")
+  async updateTenantSubscription(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateTenantSubscriptionSchema))
+    body: UpdateTenantSubscriptionInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateTenantSubscription(id, body, user.userId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_ENTITLEMENTS_MANAGE)
+  @Post("organisations/:id/entitlements")
+  async upsertEntitlementOverride(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(upsertEntitlementOverrideSchema))
+    body: UpsertEntitlementOverrideInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.upsertEntitlementOverride(id, body, user.userId);
+    return { success: true, data };
+  }
+
   @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
   @Get("plans")
   async listPlans() {
     const data = await this.platformService.listPlans();
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_PLANS_MANAGE)
+  @Post("plans")
+  async upsertPlan(
+    @Body(new ZodValidationPipe(upsertPlanSchema)) body: UpsertPlanInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.upsertPlan(body, user.userId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
+  @Get("addons")
+  async listAddons() {
+    const data = await this.platformService.listAddons();
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_SUPPORT_MANAGE)
+  @Get("support-tickets")
+  async listSupportTickets() {
+    const data = await this.platformService.listSupportTickets();
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_SUPPORT_MANAGE)
+  @Patch("support-tickets/:id")
+  async updateSupportTicket(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateSupportTicketSchema)) body: UpdateSupportTicketInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateSupportTicket(id, body, user.userId);
     return { success: true, data };
   }
 

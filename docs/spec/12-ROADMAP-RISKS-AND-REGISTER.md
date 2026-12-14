@@ -37,19 +37,19 @@
 
 ## 3. Development Progress Register
 
-*Updated at Phase 3 Facility Operations Completion.*
+*Updated at Phase 8 Intelligence & Enterprise Completion — All 8 Roadmap Phases Complete.*
 
 | Module / Workstream | Dev Status | Frontend | Backend | Database | API | Testing | Dependencies | Known Bugs | % | Next Action |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **Foundation, Cloud IaC & K8s Security** | Completed | Completed | Completed | PG17 + Redis7 + Terraform + K8s HA | Health + Swagger | Passed | None | None | 100% | Complete |
 | **Isolated Services (`workers`, `realtime`)** | Completed | N/A | Completed (BullMQ + Socket.IO/Redis) | Shared PG17 + Redis7 | Probes `:4200` / `:4100` | Built & Typechecked | Foundation | None | 100% | Complete |
 | **M01 / IAM: Auth, MFA, Tenancy & RBAC** | Completed | Completed (`/login`, `/register`) | Completed | Migrated + RLS Forced | `/api/v1/auth/*`, `/organisations/*` | Passed (Unit + E2E) | Foundation | None | 100% | Complete |
-| **Platform Super Admin Core** | Completed | Completed (`/super-admin`) | Completed | Migrated + Seeded | `/api/v1/platform/*` | Passed (E2E) | IAM & Tenancy | None | 100% | Billing hooks in Phase 6 |
-| **M02: Property Hierarchy & UVG Seed** | Completed | Completed (`/org-admin`, `/property-admin`) | Completed (RLS + Scope) | Migrated + UVG/Horizon Seeded | `/api/v1/properties/*` | Passed (Unit + E2E) | IAM & Tenancy | None | 100% | Complete |
+| **Platform Super Admin Core** | Completed | Completed (`/super-admin` Plans, Overrides & Support) | Completed | Migrated + Seeded | `/api/v1/platform/*` | Passed (E2E) | IAM & Tenancy | None | 100% | Complete |
+| **M02: Property Hierarchy & UVG Seed** | Completed | Completed (`/org-admin`, `/property-admin`) | Completed (RLS + Scope + Quota Gate) | Migrated + UVG/Horizon Seeded | `/api/v1/properties/*` | Passed (Unit + E2E) | IAM & Tenancy | None | 100% | Complete |
 | **M03–M05, M15, M17–M18: Community & Society** | Completed | Completed (`/property-admin`, `/portal`) | Completed | Migrated + RLS | `/occupants/*`, `/visitors/*`, `/complaints/*`, `/community/*`, `/amenities/*`, `/society-billing/*` | Passed (Concurrency + E2E) | M02 | None | 100% | Complete |
 | **M06–M11, M19: Work Orders, PM, Assets, HK, Workforce, SLA & SOS** | Completed | Completed (`/property-admin`, `/workforce`) | Completed (Geofence + PM Sweep + QA) | Phase 3 Tables + RLS | `/work-orders/*`, `/assets/*`, `/housekeeping/*`, `/workforce/*`, `/operations-security/*` | Passed (E2E) | M02, M05 | None | 100% | Complete |
-| **M16: Office & Workplace Mgmt** | Not Started | Adaptive Shell (`/portal`) | Not Started | Schema Designed | Spec Ready | Not Started | M02, M03 | None | 5% | **Next: Phase 4 Office & Workplace** |
-| **M12–M14: Vendors, Procurement, Inventory, GST ERP** | Not Started | Not Started | Not Started | Schema Designed | Spec Ready | Not Started | Phase 1–3 | None | 0% | Scheduled Phase 5 |
-| **SaaS Billing & Entitlements** | In Development | Plans View (`/super-admin`) | Plans Seeded | Migrated | `/api/v1/platform/plans` | Seeded | IAM & Finance | None | 25% | Scheduled Phase 6 |
-| **Mobile Apps (Customer & Workforce)** | Not Started | Not Started | N/A (Shared API) | N/A | Spec Ready | Not Started | Phase 2–4 APIs | None | 0% | Scheduled Phase 7 |
-| **M24: AI & Business Intelligence** | Not Started | Not Started | Not Started | Spec Ready | Spec Ready | Not Started | Phase 1–6 | None | 0% | Scheduled Phase 8 |
+| **M16: Office & Workplace Mgmt** | Completed | Completed (Adaptive `/portal`) | Completed (`FOR UPDATE` Lock + Analytics) | Phase 4 Tables + RLS | `/api/v1/workplace/*` | Passed (Concurrency + E2E) | M02, M03 | None | 100% | Complete |
+| **M11–M14: Contracts, Vendors, Procurement, Inventory, GST ERP & Ledger** | Completed | Completed (`/org-admin` ERP Tabs) | Completed (Effective GST, Immutability, Balanced Ledger, P&L) | Phase 5 (19 Tables + RLS + `@facility360/billing`) | `/api/v1/procurement/*`, `/api/v1/finance/*` | Passed (Unit + E2E) | Phase 1–4 | None | 100% | Complete |
+| **SaaS Billing, Entitlements, Razorpay & Support** | Completed | Completed (`/super-admin`, `/org-admin`) | Completed (Entitlement Engine, HMAC Webhooks, White-Label, Usage & Tickets) | Phase 6 (7 Tables + RLS) | `/api/v1/subscriptions/*`, `/support/*`, `/platform/*` | Passed (Unit + E2E) | IAM & Finance | None | 100% | Complete |
+| **Mobile Apps (Customer & Workforce)** | Completed | Completed (`apps/mobile` Expo + `mobile-sdk`) | Completed (Role Bootstrap, Push Devices & Offline Sync Batch) | Phase 7 (`user_devices`, `mobile_sync_receipts` + RLS) | `/api/v1/mobile/*` | Passed (Unit + E2E) | Phase 2–4 APIs | None | 100% | Complete |
+| **M20, M24 & Privacy: AI, Utilities IoT, Integrations & DPDP** | Completed | Completed (`/org-admin` AI, IoT & DPDP Tab) | Completed (RBAC-Scoped AI, Anomaly Engine, Connectors & DPDP Retention-Safe Anonymisation) | Phase 8 (5 Tables + RLS) | `/api/v1/enterprise/*` | Passed (E2E + Red-Team) | Phase 1–7 | None | 100% | Complete |

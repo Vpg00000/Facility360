@@ -3,11 +3,16 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Bot,
   Briefcase,
   Building2,
+  CreditCard,
+  FileText,
   Layers,
   LayoutDashboard,
+  Package,
   Plus,
+  Receipt,
   ScrollText,
   Shield,
   Users,
@@ -15,6 +20,9 @@ import {
 } from "lucide-react";
 import { PropertyCategoryCode, UnitType } from "@facility360/shared-types";
 import { DEFAULT_HIERARCHY_PRESETS } from "@facility360/tenancy";
+import { OrgErpTabs } from "../../components/OrgErpTabs";
+import { OrgIntelligenceTab } from "../../components/OrgIntelligenceTab";
+import { OrgSubscriptionTab } from "../../components/OrgSubscriptionTab";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
@@ -117,6 +125,11 @@ const NAV: NavItem[] = [
   { id: "dashboard", label: "Organisation Dashboard", icon: <LayoutDashboard size={16} /> },
   { id: "properties", label: "Properties & Hierarchy", icon: <Building2 size={16} /> },
   { id: "clients", label: "Clients", icon: <Briefcase size={16} /> },
+  { id: "contracts_vendors", label: "Contracts & Vendors", icon: <FileText size={16} /> },
+  { id: "procurement", label: "Procurement & Inventory", icon: <Package size={16} /> },
+  { id: "finance", label: "Finance, GST & P&L", icon: <Receipt size={16} /> },
+  { id: "subscription", label: "Subscription & Support", icon: <CreditCard size={16} /> },
+  { id: "intelligence", label: "AI, IoT & DPDP", icon: <Bot size={16} /> },
   { id: "members", label: "Members & Invites", icon: <Users size={16} /> },
   { id: "roles", label: "Roles & Permissions", icon: <Shield size={16} /> },
   { id: "services", label: "Service Categories", icon: <Wrench size={16} /> },
@@ -739,6 +752,34 @@ export default function OrgAdminPage() {
             </table>
           </div>
         </div>
+      )}
+      {(tab === "contracts_vendors" || tab === "procurement" || tab === "finance") && token && tenantId && (
+        <OrgErpTabs
+          token={token}
+          tenantId={tenantId}
+          tab={tab}
+          properties={properties}
+          clients={clients}
+          onNotice={(msg) => setNotice(msg || null)}
+          onError={(msg) => setError(msg || null)}
+        />
+      )}
+      {tab === "subscription" && token && tenantId && (
+        <OrgSubscriptionTab
+          token={token}
+          tenantId={tenantId}
+          onNotice={(msg) => setNotice(msg || null)}
+          onError={(msg) => setError(msg || null)}
+        />
+      )}
+      {tab === "intelligence" && token && tenantId && (
+        <OrgIntelligenceTab
+          token={token}
+          tenantId={tenantId}
+          properties={properties}
+          onNotice={(msg) => setNotice(msg || null)}
+          onError={(msg) => setError(msg || null)}
+        />
       )}
     </PortalShell>
   );

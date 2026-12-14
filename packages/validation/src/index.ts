@@ -382,3 +382,363 @@ export type AttendanceCheckInInput = z.infer<typeof attendanceCheckInSchema>;
 export type CreateSlaPolicyInput = z.infer<typeof createSlaPolicySchema>;
 export type CreatePatrolCheckpointInput = z.infer<typeof createPatrolCheckpointSchema>;
 export type CreateSosEventInput = z.infer<typeof createSosEventSchema>;
+
+// ==========================================
+// PHASE 4: OFFICE & WORKPLACE MANAGEMENT
+// ==========================================
+
+export const createDepartmentSchema = z.object({
+  propertyId: z.string().uuid(),
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(30),
+});
+
+export const createWorkstationSchema = z.object({
+  propertyId: z.string().uuid(),
+  floorId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  deskCode: z.string().min(2).max(40),
+  isHotDesk: z.boolean().default(true),
+  hasMonitor: z.boolean().default(true),
+});
+
+export const bookWorkstationSchema = z.object({
+  workstationId: z.string().uuid(),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+});
+
+export const createMeetingRoomSchema = z.object({
+  propertyId: z.string().uuid(),
+  floorId: z.string().uuid().optional(),
+  name: z.string().min(2).max(120),
+  roomCode: z.string().min(2).max(40),
+  capacity: z.number().int().min(1).max(500),
+  hasAv: z.boolean().default(true),
+  hasVideoConf: z.boolean().default(true),
+});
+
+export const bookMeetingRoomSchema = z.object({
+  meetingRoomId: z.string().uuid(),
+  title: z.string().min(2).max(160),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+  attendeeCount: z.number().int().min(1).max(500).default(2),
+});
+
+export const reserveParkingSchema = z.object({
+  parkingSpaceId: z.string().uuid(),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+  vehicleNumber: z.string().min(4).max(24),
+});
+
+export const createWorkplaceRequestSchema = z.object({
+  propertyId: z.string().uuid(),
+  requestType: z.enum(["PANTRY", "IT_SUPPORT", "HOUSEKEEPING", "OFFICE_EQUIPMENT", "SEATING"]),
+  title: z.string().min(3).max(160),
+  description: z.string().min(3).max(1000),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).default("MEDIUM"),
+});
+
+export const updateWorkplaceRequestSchema = z.object({
+  status: z.enum(["IN_PROGRESS", "FULFILLED", "CANCELLED"]),
+});
+
+export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
+export type CreateWorkstationInput = z.infer<typeof createWorkstationSchema>;
+export type BookWorkstationInput = z.infer<typeof bookWorkstationSchema>;
+export type CreateMeetingRoomInput = z.infer<typeof createMeetingRoomSchema>;
+export type BookMeetingRoomInput = z.infer<typeof bookMeetingRoomSchema>;
+export type ReserveParkingInput = z.infer<typeof reserveParkingSchema>;
+export type CreateWorkplaceRequestInput = z.infer<typeof createWorkplaceRequestSchema>;
+export type UpdateWorkplaceRequestInput = z.infer<typeof updateWorkplaceRequestSchema>;
+
+// ==========================================
+// PHASE 5: BUSINESS OPERATIONS ERP (PROCUREMENT, INVENTORY, GST, LEDGER)
+// ==========================================
+
+export const createContractSchema = z.object({
+  clientId: z.string().uuid(),
+  propertyId: z.string().uuid().optional(),
+  contractNumber: z.string().min(2).max(60),
+  title: z.string().min(3).max(160),
+  contractValueInr: z.number().positive(),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+});
+
+export const createVendorSchema = z.object({
+  name: z.string().min(2).max(160),
+  category: z.string().min(2).max(80),
+  gstin: z.string().max(20).optional(),
+  contactName: z.string().min(2).max(120),
+  contactEmail: z.string().email(),
+  contactPhone: z.string().min(7).max(20).optional(),
+});
+
+export const createStoreSchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40),
+});
+
+export const createInventoryItemSchema = z.object({
+  sku: z.string().min(2).max(60),
+  name: z.string().min(2).max(160),
+  category: z.string().min(2).max(60),
+  hsnCode: z.string().min(4).max(16),
+  uom: z.string().min(1).max(20).default("UNIT"),
+  reorderLevel: z.number().int().min(0).default(5),
+});
+
+export const stockIssueSchema = z.object({
+  storeId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  quantity: z.number().positive(),
+  referenceNote: z.string().max(200).optional(),
+});
+
+export const createPurchaseOrderSchema = z.object({
+  vendorId: z.string().uuid(),
+  storeId: z.string().uuid(),
+  propertyId: z.string().uuid().optional(),
+  items: z
+    .array(
+      z.object({
+        itemId: z.string().uuid(),
+        quantity: z.number().positive(),
+        unitPriceInr: z.number().positive(),
+      })
+    )
+    .min(1),
+});
+
+export const createTaxRuleSchema = z.object({
+  hsnSacCode: z.string().min(4).max(16),
+  description: z.string().min(2).max(160),
+  ratePercent: z.number().min(0).max(50),
+  effectiveFrom: z.string().datetime(),
+  effectiveTo: z.string().datetime().optional(),
+});
+
+export const erpLineInputSchema = z.object({
+  description: z.string().min(2).max(200),
+  hsnSacCode: z.string().min(4).max(16),
+  quantity: z.number().positive(),
+  unitPriceInr: z.number().positive(),
+});
+
+export const createQuotationSchema = z.object({
+  clientId: z.string().uuid().optional(),
+  propertyId: z.string().uuid().optional(),
+  customerName: z.string().min(2).max(160),
+  supplierState: z.string().min(2).max(80).default("Maharashtra"),
+  placeOfSupplyState: z.string().min(2).max(80).default("Maharashtra"),
+  validUntil: z.string().datetime(),
+  lines: z.array(erpLineInputSchema).min(1),
+});
+
+export const createErpInvoiceSchema = z.object({
+  clientId: z.string().uuid().optional(),
+  propertyId: z.string().uuid().optional(),
+  costCentreId: z.string().uuid().optional(),
+  customerName: z.string().min(2).max(160),
+  customerGstin: z.string().max(20).optional(),
+  supplierState: z.string().min(2).max(80).default("Maharashtra"),
+  placeOfSupplyState: z.string().min(2).max(80).default("Maharashtra"),
+  invoiceChannel: z.enum(["STANDARD", "POS"]).default("STANDARD"),
+  issueNow: z.boolean().default(true),
+  dueDate: z.string().datetime().optional(),
+  lines: z.array(erpLineInputSchema).min(1),
+});
+
+export const createCreditDebitNoteSchema = z.object({
+  invoiceId: z.string().uuid(),
+  noteType: z.enum(["CREDIT", "DEBIT"]),
+  reason: z.string().min(3).max(300),
+  amountInr: z.number().positive(),
+  taxInr: z.number().min(0).default(0),
+});
+
+export const createExpenseSchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  clientId: z.string().uuid().optional(),
+  costCentreId: z.string().uuid().optional(),
+  vendorId: z.string().uuid().optional(),
+  category: z.string().min(2).max(80),
+  description: z.string().min(2).max(300),
+  amountInr: z.number().positive(),
+  taxInr: z.number().min(0).default(0),
+  expenseDate: z.string().datetime(),
+});
+
+export type CreateContractInput = z.infer<typeof createContractSchema>;
+export type CreateVendorInput = z.infer<typeof createVendorSchema>;
+export type CreateStoreInput = z.infer<typeof createStoreSchema>;
+export type CreateInventoryItemInput = z.infer<typeof createInventoryItemSchema>;
+export type StockIssueInput = z.infer<typeof stockIssueSchema>;
+export type CreatePurchaseOrderInput = z.infer<typeof createPurchaseOrderSchema>;
+export type CreateTaxRuleInput = z.infer<typeof createTaxRuleSchema>;
+export type CreateQuotationInput = z.infer<typeof createQuotationSchema>;
+export type CreateErpInvoiceInput = z.infer<typeof createErpInvoiceSchema>;
+export type CreateCreditDebitNoteInput = z.infer<typeof createCreditDebitNoteSchema>;
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
+
+// ==========================================
+// PHASE 6: SAAS COMMERCIALISATION, BILLING, WHITE-LABEL & SUPPORT
+// ==========================================
+
+export const upsertPlanSchema = z.object({
+  code: z.string().min(2).max(40),
+  name: z.string().min(2).max(100),
+  description: z.string().max(400).optional(),
+  billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+  basePriceInr: z.number().min(0),
+  isPublic: z.boolean().default(true),
+  features: z
+    .array(
+      z.object({
+        featureKey: z.string().min(2).max(80),
+        isEnabled: z.boolean().default(true),
+        limitValue: z.number().int().min(0).nullable().default(null),
+      })
+    )
+    .default([]),
+});
+
+export const updateTenantSubscriptionSchema = z.object({
+  planId: z.string().uuid().optional(),
+  status: z.enum(["TRIAL", "ACTIVE", "PAST_DUE", "SUSPENDED_READONLY", "CANCELLED"]),
+  periodDays: z.number().int().min(1).max(730).default(30),
+});
+
+export const upsertEntitlementOverrideSchema = z.object({
+  featureKey: z.string().min(2).max(80),
+  isEnabled: z.boolean(),
+  limitValue: z.number().int().min(0).nullable().default(null),
+  effectiveTo: z.string().datetime().nullable().optional(),
+});
+
+export const createCheckoutSchema = z.object({
+  planId: z.string().uuid(),
+  billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+});
+
+export const verifyPaymentSchema = z.object({
+  gatewayOrderId: z.string().min(4).max(120),
+  gatewayPaymentId: z.string().min(4).max(120),
+  gatewaySignature: z.string().min(10).max(256),
+});
+
+export const activateAddonSchema = z.object({
+  addonCode: z.string().min(2).max(60),
+  quantity: z.number().int().min(1).max(100).default(1),
+});
+
+export const updateWhiteLabelSchema = z.object({
+  logoText: z.string().min(2).max(80),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  customDomain: z.string().max(120).optional(),
+  supportEmail: z.string().email().optional(),
+  hideFacility360PoweredBy: z.boolean().default(false),
+});
+
+export const createSupportTicketSchema = z.object({
+  subject: z.string().min(4).max(180),
+  category: z.enum(["BILLING", "TECHNICAL", "ONBOARDING", "ACCESS", "FEATURE_REQUEST"]).default("TECHNICAL"),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).default("MEDIUM"),
+  description: z.string().min(5).max(3000),
+});
+
+export const replySupportTicketSchema = z.object({
+  message: z.string().min(2).max(2000),
+});
+
+export const updateSupportTicketSchema = z.object({
+  status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]),
+  resolutionNotes: z.string().max(1000).optional(),
+});
+
+export type UpsertPlanInput = z.infer<typeof upsertPlanSchema>;
+export type UpdateTenantSubscriptionInput = z.infer<typeof updateTenantSubscriptionSchema>;
+export type UpsertEntitlementOverrideInput = z.infer<typeof upsertEntitlementOverrideSchema>;
+export type CreateCheckoutInput = z.infer<typeof createCheckoutSchema>;
+export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
+export type ActivateAddonInput = z.infer<typeof activateAddonSchema>;
+export type UpdateWhiteLabelInput = z.infer<typeof updateWhiteLabelSchema>;
+export type CreateSupportTicketInput = z.infer<typeof createSupportTicketSchema>;
+export type ReplySupportTicketInput = z.infer<typeof replySupportTicketSchema>;
+export type UpdateSupportTicketInput = z.infer<typeof updateSupportTicketSchema>;
+
+// ==========================================
+// PHASE 7: MOBILE DEVICE PUSH & OFFLINE SYNC
+// ==========================================
+
+export const registerMobileDeviceSchema = z.object({
+  platform: z.enum(["IOS", "ANDROID"]),
+  appVariant: z.enum(["CUSTOMER", "WORKFORCE"]),
+  pushToken: z.string().min(8).max(300),
+  deviceName: z.string().min(2).max(120).optional(),
+  biometricEnabled: z.boolean().default(false),
+});
+
+export const mobileSyncActionSchema = z.object({
+  idempotencyKey: z.string().min(8).max(120),
+  actionType: z.enum([
+    "WORK_ORDER_UPDATE",
+    "ATTENDANCE_CHECKIN",
+    "HOUSEKEEPING_LOG",
+    "PATROL_SCAN",
+  ]),
+  payload: z.record(z.unknown()),
+  clientTimestamp: z.string().datetime(),
+});
+
+export const mobileSyncBatchSchema = z.object({
+  mutations: z.array(mobileSyncActionSchema).min(1).max(50),
+});
+
+export type RegisterMobileDeviceInput = z.infer<typeof registerMobileDeviceSchema>;
+export type MobileSyncActionInput = z.infer<typeof mobileSyncActionSchema>;
+export type MobileSyncBatchInput = z.infer<typeof mobileSyncBatchSchema>;
+
+// ==========================================
+// PHASE 8: INTELLIGENCE, UTILITIES IOT, INTEGRATIONS & DPDP PRIVACY
+// ==========================================
+
+export const recordUtilityReadingSchema = z.object({
+  propertyId: z.string().uuid(),
+  meterCode: z.string().min(2).max(60),
+  utilityType: z.enum(["ELECTRICITY", "WATER", "DIESEL", "SOLAR"]),
+  readingValue: z.number().nonnegative(),
+  unit: z.enum(["KWH", "KL", "LITRES"]).default("KWH"),
+  source: z.enum(["MANUAL", "SMART_METER_IOT"]).default("MANUAL"),
+  recordedAt: z.string().datetime().optional(),
+});
+
+export const upsertIntegrationSchema = z.object({
+  providerKey: z.enum(["SMART_METER_MQTT", "RAZORPAY", "WHATSAPP_CLOUD", "BIOMETRIC_DEVICE"]),
+  displayName: z.string().min(2).max(120),
+  endpointUrl: z.string().url().optional(),
+  apiKeyHint: z.string().max(40).optional(),
+  isEnabled: z.boolean().default(true),
+  configJson: z.record(z.unknown()).optional(),
+});
+
+export const askAiSchema = z.object({
+  question: z.string().min(3).max(600),
+  propertyId: z.string().uuid().optional(),
+});
+
+export const dpdpAnonymiseSchema = z.object({
+  reason: z.string().min(4).max(300),
+});
+
+export type RecordUtilityReadingInput = z.infer<typeof recordUtilityReadingSchema>;
+export type UpsertIntegrationInput = z.infer<typeof upsertIntegrationSchema>;
+export type AskAiInput = z.infer<typeof askAiSchema>;
+export type DpdpAnonymiseInput = z.infer<typeof dpdpAnonymiseSchema>;
+
+
+

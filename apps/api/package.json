@@ -3,15 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "nest start --watch",
+    "dev": "nest start --watch --exec \"node -r ts-node/register/transpile-only\"",
     "build": "nest build",
-    "start": "node dist/main",
+    "start": "node -r ts-node/register/transpile-only dist/main",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand"
   },
   "dependencies": {
+    "@facility360/billing": "workspace:*",
     "@facility360/database": "workspace:*",
+    "@facility360/mobile-sdk": "workspace:*",
     "@facility360/permissions": "workspace:*",
     "@facility360/shared-types": "workspace:*",
     "@facility360/tenancy": "workspace:*",
@@ -43,6 +45,7 @@
     "jest": "^29.7.0",
     "supertest": "^7.0.0",
     "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
     "typescript": "^5.7.3"
   }
 }

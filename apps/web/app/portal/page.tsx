@@ -3,26 +3,41 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Briefcase,
   Calendar,
+  Car,
+  Coffee,
   CreditCard,
   Home,
+  Laptop,
   Megaphone,
   MessageSquareWarning,
   QrCode,
   ShieldAlert,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
-const NAV: NavItem[] = [
+const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
   { id: "visitors", label: "Visitor Passes", icon: <QrCode size={16} /> },
   { id: "complaints", label: "My Complaints", icon: <MessageSquareWarning size={16} /> },
   { id: "dues", label: "Dues & Receipts", icon: <CreditCard size={16} /> },
   { id: "amenities", label: "Amenities & Events", icon: <Calendar size={16} /> },
   { id: "notices", label: "Notices & Polls", icon: <Megaphone size={16} /> },
+];
+
+const OFFICE_NAV: NavItem[] = [
+  { id: "home", label: "My Workplace", icon: <Briefcase size={16} /> },
+  { id: "desks", label: "Desks & Meeting Rooms", icon: <Laptop size={16} /> },
+  { id: "parking-req", label: "Parking & Office Requests", icon: <Car size={16} /> },
+  { id: "directory", label: "Office Directory", icon: <Users size={16} /> },
+  { id: "visitors", label: "Guest Invites", icon: <QrCode size={16} /> },
+  { id: "complaints", label: "Facility Helpdesk", icon: <MessageSquareWarning size={16} /> },
+  { id: "notices", label: "Office Notices", icon: <Megaphone size={16} /> },
 ];
 
 export default function OccupantPortalPage() {
@@ -60,6 +75,17 @@ export default function OccupantPortalPage() {
   const [notices, setNotices] = useState<Array<{ id: string; title: string; body: string; category: string }>>([]);
   const [polls, setPolls] = useState<Array<{ id: string; question: string; options: Array<{ id: string; label: string; _count: { votes: number } }>; votes: Array<{ optionId: string }> }>>([]);
 
+  // Phase 4 Workplace State
+  const [workstations, setWorkstations] = useState<Array<{ id: string; deskCode: string; isHotDesk: boolean; hasMonitor: boolean }>>([]);
+  const [deskBookings, setDeskBookings] = useState<Array<{ id: string; startsAt: string; endsAt: string; workstation: { deskCode: string }; user: { profile: { fullName: string } | null } }>>([]);
+  const [meetingRooms, setMeetingRooms] = useState<Array<{ id: string; name: string; roomCode: string; capacity: number; hasVideoConf: boolean }>>([]);
+  const [roomBookings, setRoomBookings] = useState<Array<{ id: string; title: string; startsAt: string; endsAt: string; meetingRoom: { name: string } }>>([]);
+  const [parkingSpaces, setParkingSpaces] = useState<Array<{ id: string; slotCode: string; evEnabled: boolean }>>([]);
+  const [parkingReservations, setParkingReservations] = useState<Array<{ id: string; vehicleNumber: string; startsAt: string; parkingSpace: { slotCode: string } }>>([]);
+  const [workplaceRequests, setWorkplaceRequests] = useState<Array<{ id: string; requestType: string; title: string; status: string }>>([]);
+  const [directory, setDirectory] = useState<Array<{ id: string; unit: { unitNumber: string }; user: { email: string; profile: { fullName: string } | null } }>>([]);
+  const [wpAnalytics, setWpAnalytics] = useState<{ totalDesks: number; activeDeskBookings: number; totalRooms: number; activeRoomBookings: number; openRequests: number } | null>(null);
+
   // Forms
   const [visForm, setVisForm] = useState({ visitorName: "", visitorPhone: "", purpose: "Guest Visit" });
   const [cmpForm, setCmpForm] = useState({ title: "", description: "", priority: "MEDIUM" });
@@ -69,6 +95,10 @@ export default function OccupantPortalPage() {
     startHour: "17:00",
     endHour: "19:00",
   });
+  const [deskForm, setDeskForm] = useState({ workstationId: "", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
+  const [roomForm, setRoomForm] = useState({ meetingRoomId: "", title: "Team Standup", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), startHour: "10:00", endHour: "11:00", attendeeCount: 4 });
+  const [parkForm, setParkForm] = useState({ parkingSpaceId: "", vehicleNumber: "KA01AB1234", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
+  const [reqForm, setReqForm] = useState({ requestType: "PANTRY", title: "", description: "" });
 
   const activePropId = myUnits[0]?.property.id ?? "";
   const activeUnitId = myUnits[0]?.unit.id ?? "";
@@ -84,7 +114,24 @@ export default function OccupantPortalPage() {
       const propId = unitRes[0]?.property.id;
       const q = propId ? `?propertyId=${propId}` : "";
 
-      const [visRes, cmpRes, amRes, bkRes, evRes, notRes, pollRes] = await Promise.all([
+      const [
+        visRes,
+        cmpRes,
+        amRes,
+        bkRes,
+        evRes,
+        notRes,
+        pollRes,
+        wsRes,
+        wsBkRes,
+        mrRes,
+        mrBkRes,
+        pkRes,
+        pkBkRes,
+        reqRes,
+        dirRes,
+        anRes,
+      ] = await Promise.all([
         apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }).catch(() => []),
@@ -92,6 +139,15 @@ export default function OccupantPortalPage() {
         apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof polls>(`/community/polls${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof workstations>(`/workplace/workstations${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof deskBookings>("/workplace/workstations/bookings", { token, tenantId }).catch(() => []),
+        apiRequest<typeof meetingRooms>(`/workplace/meeting-rooms${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof roomBookings>("/workplace/meeting-rooms/bookings", { token, tenantId }).catch(() => []),
+        apiRequest<typeof parkingSpaces>(`/workplace/parking${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof parkingReservations>("/workplace/parking/reservations", { token, tenantId }).catch(() => []),
+        apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }).catch(() => null),
       ]);
 
       setVisitors(visRes);
@@ -102,6 +158,18 @@ export default function OccupantPortalPage() {
       setEvents(evRes);
       setNotices(notRes);
       setPolls(pollRes);
+      setWorkstations(wsRes);
+      if (wsRes[0]) setDeskForm((d) => ({ ...d, workstationId: d.workstationId || wsRes[0].id }));
+      setDeskBookings(wsBkRes);
+      setMeetingRooms(mrRes);
+      if (mrRes[0]) setRoomForm((r) => ({ ...r, meetingRoomId: r.meetingRoomId || mrRes[0].id }));
+      setRoomBookings(mrBkRes);
+      setParkingSpaces(pkRes);
+      if (pkRes[0]) setParkForm((p) => ({ ...p, parkingSpaceId: p.parkingSpaceId || pkRes[0].id }));
+      setParkingReservations(pkBkRes);
+      setWorkplaceRequests(reqRes);
+      setDirectory(dirRes);
+      setWpAnalytics(anRes);
 
       try {
         const billRes = await apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId });
@@ -122,7 +190,11 @@ export default function OccupantPortalPage() {
 
   if (loading || !me) return <main className="shell">Loading Occupant Portal...</main>;
 
-  const isOffice = me.roles.includes("OFFICE_EMPLOYEE") || me.roles.includes("OFFICE_ADMIN");
+  const isOffice =
+    me.roles.includes("OFFICE_EMPLOYEE") ||
+    me.roles.includes("OFFICE_ADMIN") ||
+    me.roles.includes("DEPT_HEAD");
+  const isOfficeAdmin = me.roles.includes("OFFICE_ADMIN");
 
   const runAction = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);
@@ -139,7 +211,7 @@ export default function OccupantPortalPage() {
   return (
     <PortalShell
       portalTitle={isOffice ? "Workplace & Employee App" : "Resident & Community App"}
-      navItems={NAV}
+      navItems={isOffice ? OFFICE_NAV : RESIDENTIAL_NAV}
       activeTab={tab}
       onTabChange={setTab}
     >
@@ -171,20 +243,39 @@ export default function OccupantPortalPage() {
               <div className="kpi-label">My Open Complaints</div>
               <div className="kpi-value">{complaints.filter((c) => c.status !== "CLOSED").length}</div>
             </div>
-            <div className="card">
-              <div className="kpi-label">Maintenance Dues</div>
-              <div className="kpi-value">
-                {duesDenied
-                  ? "Owner Only"
-                  : `₹${bills
-                      .reduce((s, b) => s + Math.max(0, Number(b.totalInr) - Number(b.paidInr)), 0)
-                      .toLocaleString("en-IN")}`}
-              </div>
-            </div>
-            <div className="card">
-              <div className="kpi-label">Upcoming Events</div>
-              <div className="kpi-value">{events.filter((e) => e.status === "PUBLISHED").length}</div>
-            </div>
+            {isOffice ? (
+              <>
+                <div className="card">
+                  <div className="kpi-label">Hot Desks (Booked / Total)</div>
+                  <div className="kpi-value">
+                    {wpAnalytics?.activeDeskBookings ?? 0} / {wpAnalytics?.totalDesks ?? 0}
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="kpi-label">Meeting Rooms Active</div>
+                  <div className="kpi-value">
+                    {wpAnalytics?.activeRoomBookings ?? 0} / {wpAnalytics?.totalRooms ?? 0}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="card">
+                  <div className="kpi-label">Maintenance Dues</div>
+                  <div className="kpi-value">
+                    {duesDenied
+                      ? "Owner Only"
+                      : `₹${bills
+                          .reduce((s, b) => s + Math.max(0, Number(b.totalInr) - Number(b.paidInr)), 0)
+                          .toLocaleString("en-IN")}`}
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="kpi-label">Upcoming Events</div>
+                  <div className="kpi-value">{events.filter((e) => e.status === "PUBLISHED").length}</div>
+                </div>
+              </>
+            )}
           </div>
 
           {myUnits[0] && myUnits[0].occupancyRole === "OWNER" && (
@@ -476,6 +567,198 @@ export default function OccupantPortalPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+      {tab === "desks" && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Reserve Hot Desk</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(async () => {
+                  await apiRequest("/workplace/workstations/book", {
+                    method: "POST",
+                    token,
+                    tenantId,
+                    body: {
+                      workstationId: deskForm.workstationId,
+                      startsAt: `${deskForm.date}T09:00:00.000Z`,
+                      endsAt: `${deskForm.date}T18:00:00.000Z`,
+                    },
+                  });
+                }, "Hot desk booked!");
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              <select className="select" value={deskForm.workstationId} onChange={(e) => setDeskForm({ ...deskForm, workstationId: e.target.value })}>
+                {workstations.map((w) => (
+                  <option key={w.id} value={w.id}>{w.deskCode} {w.hasMonitor ? "(Monitor)" : ""}</option>
+                ))}
+              </select>
+              <input className="input" type="date" value={deskForm.date} onChange={(e) => setDeskForm({ ...deskForm, date: e.target.value })} />
+              <button type="submit" className="btn btn-primary" disabled={!deskForm.workstationId}>Book Full-Day Desk</button>
+            </form>
+            <div style={{ marginTop: 14 }}>
+              <strong style={{ fontSize: 13 }}>Desk Bookings</strong>
+              {deskBookings.map((b) => (
+                <div key={b.id} style={{ fontSize: 12, marginTop: 6 }}>
+                  {b.workstation.deskCode} &bull; {new Date(b.startsAt).toLocaleDateString("en-IN")} ({b.user.profile?.fullName})
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Book Meeting / Conference Room</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(async () => {
+                  await apiRequest("/workplace/meeting-rooms/book", {
+                    method: "POST",
+                    token,
+                    tenantId,
+                    body: {
+                      meetingRoomId: roomForm.meetingRoomId,
+                      title: roomForm.title,
+                      startsAt: `${roomForm.date}T${roomForm.startHour}:00.000Z`,
+                      endsAt: `${roomForm.date}T${roomForm.endHour}:00.000Z`,
+                      attendeeCount: Number(roomForm.attendeeCount),
+                    },
+                  });
+                }, "Meeting room booked!");
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              <select className="select" value={roomForm.meetingRoomId} onChange={(e) => setRoomForm({ ...roomForm, meetingRoomId: e.target.value })}>
+                {meetingRooms.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name} (Cap: {m.capacity})</option>
+                ))}
+              </select>
+              <input className="input" placeholder="Meeting Title" required value={roomForm.title} onChange={(e) => setRoomForm({ ...roomForm, title: e.target.value })} />
+              <input className="input" type="date" value={roomForm.date} onChange={(e) => setRoomForm({ ...roomForm, date: e.target.value })} />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                <input className="input" type="time" value={roomForm.startHour} onChange={(e) => setRoomForm({ ...roomForm, startHour: e.target.value })} />
+                <input className="input" type="time" value={roomForm.endHour} onChange={(e) => setRoomForm({ ...roomForm, endHour: e.target.value })} />
+                <input className="input" type="number" value={roomForm.attendeeCount} onChange={(e) => setRoomForm({ ...roomForm, attendeeCount: Number(e.target.value) })} />
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={!roomForm.meetingRoomId}>Reserve Room</button>
+            </form>
+            <div style={{ marginTop: 14 }}>
+              <strong style={{ fontSize: 13 }}>Upcoming Meetings</strong>
+              {roomBookings.map((rb) => (
+                <div key={rb.id} style={{ fontSize: 12, marginTop: 6 }}>
+                  <strong>{rb.title}</strong> @ {rb.meetingRoom.name}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "parking-req" && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Office Parking Reservation</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(async () => {
+                  await apiRequest("/workplace/parking/reserve", {
+                    method: "POST",
+                    token,
+                    tenantId,
+                    body: {
+                      parkingSpaceId: parkForm.parkingSpaceId,
+                      vehicleNumber: parkForm.vehicleNumber,
+                      startsAt: `${parkForm.date}T08:00:00.000Z`,
+                      endsAt: `${parkForm.date}T20:00:00.000Z`,
+                    },
+                  });
+                }, "Parking slot reserved!");
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              <select className="select" value={parkForm.parkingSpaceId} onChange={(e) => setParkForm({ ...parkForm, parkingSpaceId: e.target.value })}>
+                {parkingSpaces.map((p) => (
+                  <option key={p.id} value={p.id}>{p.slotCode} {p.evEnabled ? "(EV)" : ""}</option>
+                ))}
+              </select>
+              <input className="input" placeholder="Vehicle Number" required value={parkForm.vehicleNumber} onChange={(e) => setParkForm({ ...parkForm, vehicleNumber: e.target.value })} />
+              <input className="input" type="date" value={parkForm.date} onChange={(e) => setParkForm({ ...parkForm, date: e.target.value })} />
+              <button type="submit" className="btn btn-primary" disabled={!parkForm.parkingSpaceId}>Reserve Parking</button>
+            </form>
+            <div style={{ marginTop: 12 }}>
+              {parkingReservations.map((pr) => (
+                <div key={pr.id} style={{ fontSize: 12, marginTop: 6 }}>
+                  {pr.parkingSpace.slotCode} &bull; {pr.vehicleNumber}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}><Coffee size={15} /> Pantry, IT &amp; Office Requests</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(async () => {
+                  await apiRequest("/workplace/requests", {
+                    method: "POST",
+                    token,
+                    tenantId,
+                    body: { propertyId: activePropId, ...reqForm },
+                  });
+                  setReqForm({ requestType: "PANTRY", title: "", description: "" });
+                }, "Office request submitted!");
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 8 }}
+            >
+              <select className="select" value={reqForm.requestType} onChange={(e) => setReqForm({ ...reqForm, requestType: e.target.value })}>
+                <option value="PANTRY">Pantry Refreshments</option>
+                <option value="IT_SUPPORT">IT Support</option>
+                <option value="OFFICE_EQUIPMENT">Office Equipment</option>
+                <option value="HOUSEKEEPING">Desk Housekeeping</option>
+              </select>
+              <input className="input" placeholder="Request Title" required value={reqForm.title} onChange={(e) => setReqForm({ ...reqForm, title: e.target.value })} />
+              <input className="input" placeholder="Details" required value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} />
+              <button type="submit" className="btn btn-primary" disabled={!activePropId}>Submit Request</button>
+            </form>
+            <div style={{ marginTop: 12 }}>
+              {workplaceRequests.map((r) => (
+                <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginTop: 8 }}>
+                  <span><strong>[{r.requestType}]</strong> {r.title}</span>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <span className="badge">{r.status}</span>
+                    {isOfficeAdmin && r.status !== "FULFILLED" && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/workplace/requests/${r.id}/status`, { method: "PATCH", token, tenantId, body: { status: "FULFILLED" } }), "Request fulfilled.")}>Fulfill</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "directory" && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Office Employee Directory</h3>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Suite / Unit</th></tr></thead>
+              <tbody>
+                {directory.map((d) => (
+                  <tr key={d.id}>
+                    <td><strong>{d.user.profile?.fullName ?? d.user.email}</strong></td>
+                    <td>{d.user.email}</td>
+                    <td>{d.unit.unitNumber}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

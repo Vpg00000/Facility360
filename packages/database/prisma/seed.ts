@@ -124,6 +124,21 @@ async function seedPlans() {
       ],
     },
     {
+      code: "BUSINESS",
+      name: "Business",
+      basePriceInr: 24999,
+      features: [
+        { featureKey: "mod_properties", isEnabled: true, limitValue: 100 },
+        { featureKey: "mod_helpdesk", isEnabled: true, limitValue: null },
+        { featureKey: "mod_visitors", isEnabled: true, limitValue: null },
+        { featureKey: "mod_pm", isEnabled: true, limitValue: null },
+        { featureKey: "mod_workplace", isEnabled: true, limitValue: null },
+        { featureKey: "mod_assets", isEnabled: true, limitValue: null },
+        { featureKey: "mod_finance_erp", isEnabled: true, limitValue: null },
+        { featureKey: "max_users", isEnabled: true, limitValue: 2000 },
+      ],
+    },
+    {
       code: "ENTERPRISE",
       name: "Enterprise",
       basePriceInr: 49999,
@@ -135,6 +150,7 @@ async function seedPlans() {
         { featureKey: "mod_workplace", isEnabled: true, limitValue: null },
         { featureKey: "mod_finance_erp", isEnabled: true, limitValue: null },
         { featureKey: "mod_ai_assistant", isEnabled: true, limitValue: null },
+        { featureKey: "mod_white_label", isEnabled: true, limitValue: null },
         { featureKey: "max_users", isEnabled: true, limitValue: 10000 },
       ],
     },
@@ -164,6 +180,48 @@ async function seedPlans() {
       });
     }
   }
+
+  const addons = [
+    {
+      code: "ADDON_WHITE_LABEL",
+      name: "White-Label Custom Branding & CNAME",
+      description: "Custom logo, brand palette, support email, and powered-by badge removal.",
+      featureKey: "mod_white_label",
+      limitBoost: null,
+      monthlyPriceInr: 7999,
+    },
+    {
+      code: "ADDON_EXTRA_PROPERTIES_10",
+      name: "10 Additional Properties Pack",
+      description: "Raises tenant active property cap by +10 properties.",
+      featureKey: "mod_properties",
+      limitBoost: 10,
+      monthlyPriceInr: 2999,
+    },
+    {
+      code: "ADDON_AI_PACK",
+      name: "FACILITY360 AI Operational Intelligence",
+      description: "Enable natural-language operational summaries and anomaly insights.",
+      featureKey: "mod_ai_assistant",
+      limitBoost: null,
+      monthlyPriceInr: 4999,
+    },
+  ];
+
+  for (const addon of addons) {
+    await prisma.subscriptionAddon.upsert({
+      where: { code: addon.code },
+      update: {
+        name: addon.name,
+        description: addon.description,
+        featureKey: addon.featureKey,
+        limitBoost: addon.limitBoost,
+        monthlyPriceInr: addon.monthlyPriceInr,
+      },
+      create: addon,
+    });
+  }
+
   return planMap;
 }
 
@@ -496,6 +554,27 @@ async function main() {
       scopeType: ScopeType.PROPERTY,
       scopeEntityId: uvgBusinessPark.id,
     },
+    {
+      email: "officeadmin@uvg.example",
+      fullName: "Neha Kapoor (Apex Office Admin)",
+      roleCode: "OFFICE_ADMIN",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgBusinessPark.id,
+    },
+    {
+      email: "finance@uvg.example",
+      fullName: "Raghav Iyer (UVG Finance Manager)",
+      roleCode: "ORG_FINANCE_MANAGER",
+      scopeType: ScopeType.ORGANISATION,
+      scopeEntityId: uvg.id,
+    },
+    {
+      email: "procurement@uvg.example",
+      fullName: "Ananya Verma (UVG Procurement Manager)",
+      roleCode: "ORG_PROCUREMENT_MANAGER",
+      scopeType: ScopeType.ORGANISATION,
+      scopeEntityId: uvg.id,
+    },
   ];
 
   const seededUsersByEmail = new Map<string, string>();
@@ -822,6 +901,278 @@ async function main() {
     });
   }
 
+  // Phase 4 UVG Seed: Corporate Workplace (Departments, Desks, Meeting Rooms, Parking)
+  const engDept = await prisma.officeDepartment.upsert({
+    where: {
+      tenantId_propertyId_code: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        code: "ENG-CLOUD",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      name: "Engineering & Cloud Operations",
+      code: "ENG-CLOUD",
+    },
+  });
+
+  for (const deskCode of ["BLR-F1-D01", "BLR-F1-D02", "BLR-F1-D03"]) {
+    await prisma.officeWorkstation.upsert({
+      where: {
+        tenantId_propertyId_deskCode: {
+          tenantId: uvg.id,
+          propertyId: uvgBusinessPark.id,
+          deskCode,
+        },
+      },
+      update: {},
+      create: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        floorId: apexFloor1.id,
+        departmentId: engDept.id,
+        deskCode,
+        isHotDesk: true,
+        hasMonitor: true,
+      },
+    });
+  }
+
+  await prisma.meetingRoom.upsert({
+    where: {
+      tenantId_propertyId_roomCode: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        roomCode: "MR-SAHYADRI",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      floorId: apexFloor1.id,
+      name: "Sahyadri Boardroom",
+      roomCode: "MR-SAHYADRI",
+      capacity: 12,
+      hasAv: true,
+      hasVideoConf: true,
+    },
+  });
+
+  await prisma.parkingSpace.upsert({
+    where: {
+      tenantId_propertyId_slotCode: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        slotCode: "P-B1-01",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      slotCode: "P-B1-01",
+      slotType: "FOUR_WHEELER",
+      evEnabled: true,
+    },
+  });
+
+  // Phase 5 UVG Seed: Contract, Vendor, Store, Spare Parts, Cost Centre & Effective-Dated GST Rules
+  await prisma.serviceContract.upsert({
+    where: {
+      tenantId_contractNumber: { tenantId: uvg.id, contractNumber: "UVG-CON-2026-01" },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      clientId: uvgCommercialClient.id,
+      propertyId: uvgBusinessPark.id,
+      contractNumber: "UVG-CON-2026-01",
+      title: "Apex Tech Park Integrated FM Annual Retainer",
+      contractValueInr: 4800000,
+      startsAt: new Date("2026-01-01T00:00:00.000Z"),
+      endsAt: new Date("2026-12-31T23:59:59.000Z"),
+      createdBy: orgOwnerId,
+    },
+  });
+
+  let uvgVendor = await prisma.vendor.findFirst({
+    where: { tenantId: uvg.id, contactEmail: "orders@kaverihvac.example" },
+  });
+  if (!uvgVendor) {
+    uvgVendor = await prisma.vendor.create({
+      data: {
+        tenantId: uvg.id,
+        name: "Kaveri HVAC & Electrical Supplies",
+        category: "HVAC_SPARES",
+        gstin: "29AAACK5566D1Z2",
+        contactName: "Manoj Shetty",
+        contactEmail: "orders@kaverihvac.example",
+        contactPhone: "+919845011223",
+      },
+    });
+  }
+
+  const apexStore = await prisma.inventoryStore.upsert({
+    where: { tenantId_code: { tenantId: uvg.id, code: "STORE-APEX-01" } },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      name: "Apex Tech Park Central Store",
+      code: "STORE-APEX-01",
+    },
+  });
+
+  const hvacFilterItem = await prisma.inventoryItem.upsert({
+    where: { tenantId_sku: { tenantId: uvg.id, sku: "SKU-HVAC-FIL-01" } },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      sku: "SKU-HVAC-FIL-01",
+      name: "MERV-13 Chiller Air Filter",
+      category: "HVAC",
+      hsnCode: "8415",
+      uom: "UNIT",
+      reorderLevel: 10,
+    },
+  });
+
+  await prisma.stockBalance.upsert({
+    where: {
+      tenantId_storeId_itemId: {
+        tenantId: uvg.id,
+        storeId: apexStore.id,
+        itemId: hvacFilterItem.id,
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      storeId: apexStore.id,
+      itemId: hvacFilterItem.id,
+      quantity: 25,
+    },
+  });
+
+  await prisma.costCentre.upsert({
+    where: { tenantId_code: { tenantId: uvg.id, code: "CC-APEX-IFM" } },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      code: "CC-APEX-IFM",
+      name: "Apex Park Operations Cost Centre",
+      budgetInr: 1500000,
+    },
+  });
+
+  const taxSeedRules = [
+    {
+      hsnSacCode: "998533",
+      description: "Integrated Facility Management & Housekeeping Services",
+      ratePercent: 18,
+      effectiveFrom: new Date("2024-01-01T00:00:00.000Z"),
+    },
+    {
+      hsnSacCode: "8415",
+      description: "Air Conditioning & HVAC Equipment Parts",
+      ratePercent: 28,
+      effectiveFrom: new Date("2024-01-01T00:00:00.000Z"),
+    },
+    {
+      hsnSacCode: "9963",
+      description: "Pantry & Workplace Hospitality Services",
+      ratePercent: 5,
+      effectiveFrom: new Date("2024-01-01T00:00:00.000Z"),
+    },
+  ];
+  for (const rule of taxSeedRules) {
+    const existingRule = await prisma.taxRule.findFirst({
+      where: {
+        tenantId: uvg.id,
+        hsnSacCode: rule.hsnSacCode,
+        effectiveFrom: rule.effectiveFrom,
+      },
+    });
+    if (!existingRule) {
+      await prisma.taxRule.create({
+        data: {
+          tenantId: uvg.id,
+          hsnSacCode: rule.hsnSacCode,
+          description: rule.description,
+          ratePercent: rule.ratePercent,
+          effectiveFrom: rule.effectiveFrom,
+        },
+      });
+    }
+  }
+
+  // Phase 8 UVG Seed: Smart Utility Meter Baseline & IoT Integration
+  const existingMeterCount = await prisma.utilityMeterReading.count({
+    where: { tenantId: uvg.id, propertyId: uvgBusinessPark.id },
+  });
+  if (existingMeterCount === 0) {
+    await prisma.utilityMeterReading.createMany({
+      data: [
+        {
+          tenantId: uvg.id,
+          propertyId: uvgBusinessPark.id,
+          meterCode: "MTR-APEX-ELEC-01",
+          utilityType: "ELECTRICITY",
+          readingValue: 4120.5,
+          unit: "KWH",
+          source: "SMART_METER_IOT",
+          isAnomaly: false,
+          recordedById: orgOwnerId,
+        },
+        {
+          tenantId: uvg.id,
+          propertyId: uvgBusinessPark.id,
+          meterCode: "MTR-APEX-ELEC-01",
+          utilityType: "ELECTRICITY",
+          readingValue: 4255.0,
+          unit: "KWH",
+          source: "SMART_METER_IOT",
+          isAnomaly: false,
+          recordedById: orgOwnerId,
+        },
+        {
+          tenantId: uvg.id,
+          propertyId: uvgBusinessPark.id,
+          meterCode: "MTR-APEX-WATER-01",
+          utilityType: "WATER",
+          readingValue: 310.2,
+          unit: "KL",
+          source: "MANUAL",
+          isAnomaly: false,
+          recordedById: orgOwnerId,
+        },
+      ],
+    });
+  }
+
+  await prisma.integrationConnection.upsert({
+    where: {
+      tenantId_providerKey: { tenantId: uvg.id, providerKey: "SMART_METER_MQTT" },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      providerKey: "SMART_METER_MQTT",
+      displayName: "Apex BMS Modbus/MQTT Smart Meter Gateway",
+      endpointUrl: "https://iot-gateway.uvg.example/v1/ingest",
+      apiKeyHint: "****91a2",
+      isEnabled: true,
+      status: "CONNECTED",
+      lastSyncedAt: new Date(),
+      updatedById: orgOwnerId,
+    },
+  });
+
   // 3. Second Independent Tenant (Horizon Realty Group) — proves strict isolation
   const horizon = await prisma.organisation.upsert({
     where: { slug: "horizon" },
@@ -884,6 +1235,21 @@ async function main() {
         assignmentId: hAssign.id,
         scopeType: ScopeType.ORGANISATION,
         scopeEntityId: horizon.id,
+      },
+    });
+  }
+
+  const existingHorizonSub = await prisma.organisationSubscription.findFirst({
+    where: { tenantId: horizon.id },
+  });
+  if (!existingHorizonSub) {
+    await prisma.organisationSubscription.create({
+      data: {
+        tenantId: horizon.id,
+        planId: planMap.get("STARTER")!,
+        status: SubscriptionStatus.ACTIVE,
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
     });
   }
