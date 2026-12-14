@@ -16,6 +16,7 @@ import {
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { assertPropertyAccess, requireTenantId } from "../../common/scope.helper";
+import { nextDocumentNumber } from "../../common/doc-number";
 
 @Injectable()
 export class ProcurementService {
@@ -356,7 +357,7 @@ export class ProcurementService {
         };
       });
       const subtotalInr = roundInr(computedLines.reduce((sum, l) => sum + l.lineTotalInr, 0));
-      const poNumber = `PO-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+      const poNumber = await nextDocumentNumber(tx, tenantId, "PO");
 
       const po = await tx.purchaseOrder.create({
         data: {
@@ -453,7 +454,7 @@ export class ProcurementService {
         );
       }
 
-      const grnNumber = `GRN-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+      const grnNumber = await nextDocumentNumber(tx, tenantId, "GRN");
       const grn = await tx.goodsReceipt.create({
         data: {
           tenantId,

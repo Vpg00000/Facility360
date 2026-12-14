@@ -10,18 +10,63 @@ import {
 
 describe("Phase 6 SaaS Commercialisation, Entitlements, Razorpay Webhooks & Support (e2e)", () => {
   let app: INestApplication;
+  let originalFetch: typeof fetch;
+  const razorpayOrders = new Map<string, number>(); // orderId -> amountPaise
+  let orderCounter = 0;
 
   beforeAll(async () => {
+    // Test-only Razorpay credentials — never used against the real gateway
+    process.env.RAZORPAY_KEY_ID = "rzp_test_e2e_key";
+    process.env.RAZORPAY_KEY_SECRET = "e2e_razorpay_secret";
+    process.env.RAZORPAY_WEBHOOK_SECRET = "e2e_webhook_secret";
+
+    // Mock the Razorpay Orders/Payments API so no real network calls occur
+    originalFetch = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://api.razorpay.com/v1/orders") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { amount: number; currency: string; receipt: string };
+        const id = `order_e2e_${++orderCounter}_${Date.now()}`;
+        razorpayOrders.set(id, body.amount);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id, amount: body.amount, currency: body.currency, status: "created" }),
+          text: async () => "",
+        } as Response;
+      }
+      const paymentMatch = url.match(/api\.razorpay\.com\/v1\/payments\/([^/?]+)/);
+      if (paymentMatch) {
+        const paymentId = decodeURIComponent(paymentMatch[1]);
+        const orderId = [...razorpayOrders.keys()].pop() ?? "";
+        const amount = razorpayOrders.get(orderId) ?? 0;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: paymentId,
+            order_id: orderId,
+            amount,
+            currency: "INR",
+            status: "captured",
+          }),
+          text: async () => "",
+        } as Response;
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.setGlobalPrefix("api/v1");
     await app.init();
   });
 
   afterAll(async () => {
+    global.fetch = originalFetch;
     await app.close();
   });
 

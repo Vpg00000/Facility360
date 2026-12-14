@@ -17,7 +17,9 @@ import {
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { requireTenantId } from "../../common/scope.helper";
+import { nextDocumentNumber } from "../../common/doc-number";
 import { EntitlementService } from "./entitlement.service";
+import { createRazorpayOrder, fetchRazorpayPayment } from "./razorpay.client";
 import {
   computeHmacSha256Hex,
   getRazorpayKeySecret,
@@ -110,7 +112,24 @@ export class SaasService {
     }
 
     const pricing = computeSubscriptionAmountInr(Number(plan.basePriceInr), dto.billingCycle);
-    const gatewayOrderId = `order_f360_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+    const amountPaise = Math.round(pricing.totalInr * 100);
+
+    // D08: create a genuine Razorpay order — never fabricate gateway IDs
+    const razorpayOrder = await createRazorpayOrder({
+      amountPaise,
+      currency: "INR",
+      receipt: `f360-${plan.code}-${Date.now()}`,
+    });
+    if (
+      razorpayOrder.currency !== "INR" ||
+      razorpayOrder.amount !== amountPaise
+    ) {
+      throw new BadRequestException({
+        code: "GATEWAY_AMOUNT_MISMATCH",
+        message: "Razorpay order amount/currency does not match the subscription invoice.",
+      });
+    }
+    const gatewayOrderId = razorpayOrder.id;
 
     const txRecord = await this.prisma.withTenant(tenantId, async (tx) => {
       const created = await tx.subscriptionPaymentTransaction.create({
@@ -160,10 +179,11 @@ export class SaasService {
       plan,
       pricing,
       razorpayOrder: {
-        id: gatewayOrderId,
-        currency: "INR",
-        amountPaise: Math.round(pricing.totalInr * 100),
+        id: razorpayOrder.id,
+        currency: razorpayOrder.currency,
+        amountPaise: razorpayOrder.amount,
       },
+      keyId: process.env.RAZORPAY_KEY_ID ?? undefined,
       ...(devPreviewPaymentId ? { devPreviewPaymentId, devPreviewSignature } : {}),
     };
   }
@@ -179,12 +199,35 @@ export class SaasService {
       });
     }
 
+    // Verify the payment entity server-side before touching the database
+    const razorpayPayment = await fetchRazorpayPayment(dto.gatewayPaymentId);
+    if (razorpayPayment.order_id !== dto.gatewayOrderId) {
+      throw new BadRequestException({
+        code: "PAYMENT_ORDER_MISMATCH",
+        message: "Payment does not belong to this order.",
+      });
+    }
+    if (razorpayPayment.status !== "captured") {
+      throw new BadRequestException({
+        code: "PAYMENT_NOT_CAPTURED",
+        message: `Payment status is ${razorpayPayment.status}, expected captured.`,
+      });
+    }
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const paymentTx = await tx.subscriptionPaymentTransaction.findFirst({
         where: { tenantId, gatewayOrderId: dto.gatewayOrderId },
       });
       if (!paymentTx) {
         throw new NotFoundException("Payment transaction order not found for tenant.");
+      }
+
+      const expectedPaise = Math.round(Number(paymentTx.amountInr) * 100);
+      if (razorpayPayment.amount !== expectedPaise || razorpayPayment.currency !== "INR") {
+        throw new BadRequestException({
+          code: "PAYMENT_AMOUNT_MISMATCH",
+          message: "Payment amount or currency does not match the subscription invoice.",
+        });
       }
 
       if (paymentTx.status === "CAPTURED") {
@@ -390,7 +433,15 @@ export class SaasService {
       id?: string;
       event?: string;
       payload?: {
-        payment?: { entity?: { id?: string; order_id?: string; error_description?: string } };
+        payment?: {
+          entity?: {
+            id?: string;
+            order_id?: string;
+            amount?: number;
+            currency?: string;
+            error_description?: string;
+          };
+        };
       };
     }
   ) {
@@ -430,43 +481,87 @@ export class SaasService {
         });
         if (orderTx) {
           resolvedTenantId = orderTx.tenantId;
-          if (eventType === "payment.captured" || eventType === "subscription.charged") {
-            await tx.subscriptionPaymentTransaction.update({
-              where: { id: orderTx.id },
+
+          // Verify the gateway-reported amount and currency against our records
+          const expectedPaise = Math.round(Number(orderTx.amountInr) * 100);
+          const amountMatches =
+            paymentEntity.amount === undefined ||
+            (paymentEntity.amount === expectedPaise &&
+              (paymentEntity.currency ?? "INR") === "INR");
+
+          if (!amountMatches) {
+            await tx.paymentWebhookEvent.create({
               data: {
-                gatewayPaymentId: paymentEntity.id ?? orderTx.gatewayPaymentId,
-                status: "CAPTURED",
-                paidAt: new Date(),
+                gateway: "RAZORPAY",
+                gatewayEventId,
+                eventType: `${eventType}:AMOUNT_MISMATCH`,
+                tenantId: orderTx.tenantId,
+                payloadJson: body as unknown as Prisma.InputJsonValue,
               },
             });
-            if (orderTx.planId) {
-              const days = orderTx.billingCycle === "ANNUAL" ? 365 : 30;
-              const now = new Date();
-              const periodEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-              const existingSub = await tx.organisationSubscription.findFirst({
-                where: { tenantId: orderTx.tenantId },
-                orderBy: { createdAt: "desc" },
+            return {
+              processed: true,
+              deduplicated: false,
+              gatewayEventId,
+              eventType,
+              warning: "Payment amount/currency mismatch — state unchanged.",
+            };
+          }
+
+          if (eventType === "payment.captured" || eventType === "subscription.charged") {
+            // Idempotent: only transition out of PENDING/FAILED states
+            if (orderTx.status !== "CAPTURED") {
+              await tx.subscriptionPaymentTransaction.update({
+                where: { id: orderTx.id },
+                data: {
+                  gatewayPaymentId: paymentEntity.id ?? orderTx.gatewayPaymentId,
+                  status: "CAPTURED",
+                  paidAt: new Date(),
+                },
               });
-              if (existingSub) {
-                await tx.organisationSubscription.update({
-                  where: { id: existingSub.id },
-                  data: {
-                    planId: orderTx.planId,
-                    status: SubscriptionStatus.ACTIVE,
-                    currentPeriodStart: now,
-                    currentPeriodEnd: periodEnd,
-                  },
+
+              if (orderTx.planId) {
+                const days = orderTx.billingCycle === "ANNUAL" ? 365 : 30;
+                const now = new Date();
+                const periodEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+                const existingSub = await tx.organisationSubscription.findFirst({
+                  where: { tenantId: orderTx.tenantId },
+                  orderBy: { createdAt: "desc" },
                 });
+                if (existingSub) {
+                  await tx.organisationSubscription.update({
+                    where: { id: existingSub.id },
+                    data: {
+                      planId: orderTx.planId,
+                      status: SubscriptionStatus.ACTIVE,
+                      currentPeriodStart: now,
+                      currentPeriodEnd: periodEnd,
+                    },
+                  });
+                } else {
+                  await tx.organisationSubscription.create({
+                    data: {
+                      tenantId: orderTx.tenantId,
+                      planId: orderTx.planId,
+                      status: SubscriptionStatus.ACTIVE,
+                      currentPeriodStart: now,
+                      currentPeriodEnd: periodEnd,
+                    },
+                  });
+                }
               }
             }
           } else if (eventType === "payment.failed" || eventType === "subscription.halted") {
-            await tx.subscriptionPaymentTransaction.update({
-              where: { id: orderTx.id },
-              data: {
-                status: "FAILED",
-                failureReason: paymentEntity.error_description ?? "Payment gateway declined transaction",
-              },
-            });
+            // Idempotent: never downgrade a CAPTURED transaction
+            if (orderTx.status !== "CAPTURED") {
+              await tx.subscriptionPaymentTransaction.update({
+                where: { id: orderTx.id },
+                data: {
+                  status: "FAILED",
+                  failureReason: paymentEntity.error_description ?? "Payment gateway declined transaction",
+                },
+              });
+            }
             const existingSub = await tx.organisationSubscription.findFirst({
               where: { tenantId: orderTx.tenantId },
               orderBy: { createdAt: "desc" },
@@ -510,7 +605,7 @@ export class SaasService {
   async createSupportTicket(ctx: ServerAuthContext, dto: CreateSupportTicketInput) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const ticketNumber = `SUP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+      const ticketNumber = await nextDocumentNumber(tx, tenantId, "SUP");
       const ticket = await tx.supportTicket.create({
         data: {
           tenantId,

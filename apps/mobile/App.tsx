@@ -19,8 +19,8 @@ interface BootstrapResponse {
 }
 
 export default function App() {
-  const [email, setEmail] = useState("tech@uvg.example");
-  const [password, setPassword] = useState("Facility360@Demo!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
@@ -46,15 +46,19 @@ export default function App() {
   const handleLogin = async () => {
     setError(null);
     try {
+      // Biometric is a convenience pre-check only — the password below is the
+      // actual authentication. A biometric error or cancellation must NEVER be
+      // treated as success; we surface it and fall back to password sign-in.
       const bioSupported = await LocalAuthentication.hasHardwareAsync().catch(() => false);
       if (bioSupported) {
         const bioResult = await LocalAuthentication.authenticateAsync({
           promptMessage: "Unlock FACILITY360",
           fallbackLabel: "Use Password",
-        }).catch(() => ({ success: true }));
-        if (!bioResult.success) {
-          setError("Biometric authentication cancelled.");
-          return;
+        }).catch(() => null);
+        if (bioResult === null) {
+          setError("Biometric check failed — continuing with password sign-in.");
+        } else if (!bioResult.success) {
+          setError("Biometric authentication was not completed — continuing with password sign-in.");
         }
       }
 
@@ -105,15 +109,8 @@ export default function App() {
             onChangeText={setPassword}
           />
           <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
-            <Text style={styles.btnText}>Sign In with Biometrics / Password</Text>
+            <Text style={styles.btnText}>Sign In</Text>
           </TouchableOpacity>
-          <View style={styles.quickRow}>
-            {["resident@uvg.example", "employee@uvg.example", "tech@uvg.example", "guard@uvg.example"].map((preset) => (
-              <TouchableOpacity key={preset} style={styles.presetChip} onPress={() => setEmail(preset)}>
-                <Text style={styles.chipText}>{preset.split("@")[0]}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
         </View>
       </SafeAreaView>
     );

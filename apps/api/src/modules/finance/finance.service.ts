@@ -21,6 +21,7 @@ import {
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { assertPropertyAccess, requireTenantId } from "../../common/scope.helper";
+import { nextDocumentNumber } from "../../common/doc-number";
 
 type ErpLineInput = CreateErpInvoiceInput["lines"][number];
 
@@ -36,8 +37,12 @@ interface JournalLinePayload {
 export class FinanceService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private docNumber(prefix: string): string {
-    return `${prefix}-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+  private docNumber(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    prefix: string
+  ): Promise<string> {
+    return nextDocumentNumber(tx, tenantId, prefix);
   }
 
   private async computeGstLines(
@@ -127,7 +132,7 @@ export class FinanceService {
     return tx.journalEntry.create({
       data: {
         tenantId,
-        entryNumber: this.docNumber("JE"),
+        entryNumber: await this.docNumber(tx, tenantId, "JE"),
         referenceType: params.referenceType,
         referenceId: params.referenceId,
         narration: params.narration,
@@ -251,7 +256,7 @@ export class FinanceService {
       const quotation = await tx.quotation.create({
         data: {
           tenantId,
-          quotationNumber: this.docNumber("QT"),
+          quotationNumber: await this.docNumber(tx, tenantId, "QT"),
           clientId: dto.clientId,
           propertyId: dto.propertyId,
           customerName: dto.customerName,
@@ -319,7 +324,7 @@ export class FinanceService {
       const invoice = await tx.invoice.create({
         data: {
           tenantId,
-          invoiceNumber: this.docNumber("INV"),
+          invoiceNumber: await this.docNumber(tx, tenantId, "INV"),
           clientId: qt.clientId,
           propertyId: qt.propertyId,
           customerName: qt.customerName,
@@ -423,7 +428,7 @@ export class FinanceService {
       const invoice = await tx.invoice.create({
         data: {
           tenantId,
-          invoiceNumber: this.docNumber(prefix),
+          invoiceNumber: await this.docNumber(tx, tenantId, prefix),
           clientId: dto.clientId,
           propertyId: dto.propertyId,
           costCentreId: dto.costCentreId,
@@ -657,7 +662,7 @@ export class FinanceService {
       const note = await tx.creditDebitNote.create({
         data: {
           tenantId,
-          noteNumber: this.docNumber(dto.noteType === "CREDIT" ? "CN" : "DN"),
+          noteNumber: await this.docNumber(tx, tenantId, dto.noteType === "CREDIT" ? "CN" : "DN"),
           invoiceId: invoice.id,
           noteType: dto.noteType,
           reason: dto.reason,

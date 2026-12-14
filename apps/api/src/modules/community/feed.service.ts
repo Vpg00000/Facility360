@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { Prisma } from "@facility360/database";
 import {
   AddCommentInput,
   BlockUserInput,
@@ -22,16 +23,20 @@ import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
 import {
   assertPropertyAccess,
-  propertyScopeWhere,
   requireTenantId,
 } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
 
-// New models added in the community_feed migration.
-// Prisma client types resolve after `prisma generate` runs against the migrated DB.
-// Until then we use typed wrappers to keep TS happy while the service logic is correct.
-type FeedPostStatusValue = "PENDING_APPROVAL" | "PUBLISHED" | "REJECTED" | "HIDDEN" | "REMOVED";
-type ModerationPolicyValue = "PRE_APPROVAL" | "POST_AND_REPORT";
+type Tx = Prisma.TransactionClient;
+type FeedPost = Prisma.CommunityFeedPostGetPayload<Record<string, never>>;
+
+interface ViewerScope {
+  unitIds: string[];
+  floorIds: string[];
+  buildingIds: string[];
+}
+
+const EMPTY_SCOPE: ViewerScope = { unitIds: [], floorIds: [], buildingIds: [] };
 
 @Injectable()
 export class FeedService {
@@ -49,11 +54,11 @@ export class FeedService {
     assertPropertyAccess(ctx, propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-            const settings = await db.propertyFeedSettings.findUnique({
+      const settings = await tx.propertyFeedSettings.findUnique({
         where: { tenantId_propertyId: { tenantId, propertyId } },
       });
-      return settings ?? this.defaultSettings(tenantId, propertyId);
+      if (settings) return settings;
+      return this.defaultSettings(tenantId, propertyId, await this.propertyCategory(tx, tenantId, propertyId));
     });
   }
 
@@ -61,11 +66,23 @@ export class FeedService {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, dto.propertyId);
 
-    const result = await this.prisma.withTenant(tenantId, (tx) => {
-      const db = tx as any;
-      return db.propertyFeedSettings.upsert({
+    const result = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.propertyFeedSettings.upsert({
         where: { tenantId_propertyId: { tenantId, propertyId: dto.propertyId } },
-        update: { ...dto, updatedBy: ctx.userId },
+        update: {
+          moderationPolicy: dto.moderationPolicy,
+          allowResidentPosts: dto.allowResidentPosts,
+          allowPhotoPosts: dto.allowPhotoPosts,
+          allowVideoPosts: dto.allowVideoPosts,
+          allowComments: dto.allowComments,
+          allowReactions: dto.allowReactions,
+          autoFlagReportCount: dto.autoFlagReportCount,
+          maxPostMediaCount: dto.maxPostMediaCount,
+          maxVideoMb: dto.maxVideoMb,
+          birthdayPostsEnabled: dto.birthdayPostsEnabled,
+          anniversaryPostsEnabled: dto.anniversaryPostsEnabled,
+          updatedBy: ctx.userId,
+        },
         create: {
           tenantId,
           propertyId: dto.propertyId,
@@ -82,15 +99,15 @@ export class FeedService {
           anniversaryPostsEnabled: dto.anniversaryPostsEnabled,
           createdBy: ctx.userId,
         },
-      });
-    });
+      })
+    );
 
     await this.auditService.record({
       tenantId,
       actorId: ctx.userId,
       action: "FEED_SETTINGS_UPDATED",
       entityType: "property_feed_settings",
-      entityId: (result as any).id,
+      entityId: result.id,
       metadata: { propertyId: dto.propertyId, moderationPolicy: dto.moderationPolicy },
     });
 
@@ -106,7 +123,6 @@ export class FeedService {
     assertPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
       const settings = await this.getOrCreateSettings(tx, tenantId, dto.propertyId, ctx.userId);
 
       // Enforce property-level media restrictions
@@ -130,22 +146,39 @@ export class FeedService {
         }
       }
 
-      if (!settings.allowResidentPosts && !this.isModerator(ctx)) {
+      if (!settings.allowResidentPosts && !this.isPropertyModerator(ctx, dto.propertyId)) {
         throw new ForbiddenException({
           code: "RESIDENT_POSTS_DISABLED",
           message: "Resident posts are currently disabled for this property.",
         });
       }
 
-      // Determine initial status based on moderation policy
-      const isMod = this.isModerator(ctx);
-      const isSystemPost = ["BIRTHDAY", "ANNIVERSARY", "SYSTEM_NOTICE"].includes(dto.postType);
-      let initialStatus: FeedPostStatusValue = "PUBLISHED";
+      // Resolve and validate the target building/floor against this property
+      let buildingId = dto.buildingId ?? null;
+      let floorId = dto.floorId ?? null;
+      if (floorId) {
+        const floor = await tx.floor.findFirst({
+          where: { id: floorId, deletedAt: null, building: { propertyId: dto.propertyId, deletedAt: null } },
+          select: { id: true, buildingId: true },
+        });
+        if (!floor) throw new NotFoundException("Floor not found in this property.");
+        if (!buildingId) buildingId = floor.buildingId;
+      }
+      if (buildingId) {
+        const building = await tx.building.findFirst({
+          where: { id: buildingId, propertyId: dto.propertyId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!building) throw new NotFoundException("Building not found in this property.");
+      }
 
-      if (!isMod && !isSystemPost) {
-        if (settings.moderationPolicy === "PRE_APPROVAL") {
-          initialStatus = "PENDING_APPROVAL";
-        }
+      // Determine initial status based on moderation policy
+      const isMod = this.isPropertyModerator(ctx, dto.propertyId);
+      const isSystemPost = ["BIRTHDAY", "ANNIVERSARY", "SYSTEM_NOTICE"].includes(dto.postType);
+      let initialStatus: "PENDING_APPROVAL" | "PUBLISHED" = "PUBLISHED";
+
+      if (!isMod && !isSystemPost && settings.moderationPolicy === "PRE_APPROVAL") {
+        initialStatus = "PENDING_APPROVAL";
       }
 
       // If event share, verify event belongs to same property
@@ -156,23 +189,31 @@ export class FeedService {
         if (!ev) throw new NotFoundException("Linked event not found in this property.");
       }
 
-      const post = await db.communityFeedPost.create({
+      // Recipients are only meaningful for PRIVATE posts; exclude the author.
+      const recipientIds =
+        dto.visibility === "PRIVATE"
+          ? Array.from(new Set(dto.recipientIds.filter((id) => id !== ctx.userId)))
+          : [];
+
+      const post = await tx.communityFeedPost.create({
         data: {
           tenantId,
           propertyId: dto.propertyId,
-          buildingId: dto.buildingId ?? null,
-          floorId: dto.floorId ?? null,
+          buildingId,
+          floorId,
           authorId: ctx.userId,
-          postType: dto.postType as any,
-          visibility: dto.visibility as any,
+          postType: dto.postType,
+          visibility: dto.visibility,
           status: initialStatus,
           content: dto.content ?? null,
-          mediaKeys: dto.mediaKeys as any,
-          thumbnailKeys: [] as any,
+          mediaKeys: dto.mediaKeys,
           linkedEventId: dto.linkedEventId ?? null,
           linkedPollId: dto.linkedPollId ?? null,
           allowComments: dto.allowComments && settings.allowComments,
           allowReactions: dto.allowReactions && settings.allowReactions,
+          ...(recipientIds.length > 0
+            ? { recipients: { create: recipientIds.map((userId) => ({ tenantId, userId })) } }
+            : {}),
         },
         include: {
           author: { include: { profile: true } },
@@ -185,7 +226,12 @@ export class FeedService {
         action: "FEED_POST_CREATED",
         entityType: "community_feed_posts",
         entityId: post.id,
-        metadata: { postType: dto.postType, status: initialStatus },
+        metadata: {
+          postType: dto.postType,
+          status: initialStatus,
+          visibility: dto.visibility,
+          recipientCount: recipientIds.length,
+        },
       });
 
       return { post, pendingApproval: initialStatus === "PENDING_APPROVAL" };
@@ -201,9 +247,11 @@ export class FeedService {
     assertPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      // Get IDs of users this viewer has blocked or who have blocked them
-      const blocks = await db.communityUserBlock.findMany({
+      const scope = await this.viewerScope(tx, tenantId, dto.propertyId, ctx.userId);
+      const isMod = this.isPropertyModerator(ctx, dto.propertyId);
+
+      // Users this viewer has blocked or who have blocked them
+      const blocks = await tx.communityUserBlock.findMany({
         where: {
           tenantId,
           propertyId: dto.propertyId,
@@ -211,30 +259,30 @@ export class FeedService {
         },
         select: { blockerId: true, blockedId: true },
       });
-      const hiddenAuthorIds = new Set(
-        blocks.flatMap((b: any) => [b.blockerId, b.blockedId]).filter((id: any) => id !== ctx.userId)
-      );
+      const hiddenAuthorIds = blocks
+        .flatMap((b) => [b.blockerId, b.blockedId])
+        .filter((id) => id !== ctx.userId);
 
-      // Determine which statuses this viewer can see
-      const isMod = this.isModerator(ctx);
-      const allowedStatuses = isMod
-        ? dto.status
-          ? [dto.status]
-          : ["PENDING_APPROVAL", "PUBLISHED"]
-        : ["PUBLISHED"];
+      const allowedStatuses: ("PENDING_APPROVAL" | "PUBLISHED" | "REJECTED" | "HIDDEN" | "REMOVED")[] =
+        isMod
+          ? dto.status
+            ? [dto.status]
+            : ["PENDING_APPROVAL", "PUBLISHED"]
+          : ["PUBLISHED"];
 
       const cursorWhere = dto.cursor
         ? { createdAt: { lt: new Date(dto.cursor) } }
         : {};
 
-      const posts = await db.communityFeedPost.findMany({
+      const posts = await tx.communityFeedPost.findMany({
         where: {
           tenantId,
           propertyId: dto.propertyId,
           deletedAt: null,
-          status: { in: allowedStatuses as any[] },
-          authorId: hiddenAuthorIds.size > 0 ? { notIn: Array.from(hiddenAuthorIds) } : undefined,
-          ...(dto.postType ? { postType: dto.postType as any } : {}),
+          status: { in: allowedStatuses },
+          AND: [this.visibilityWhere(ctx, scope, isMod)],
+          authorId: hiddenAuthorIds.length > 0 ? { notIn: hiddenAuthorIds } : undefined,
+          ...(dto.postType ? { postType: dto.postType } : {}),
           ...cursorWhere,
         },
         include: {
@@ -265,22 +313,27 @@ export class FeedService {
   async getPost(ctx: ServerAuthContext, postId: string) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const post = await db.communityFeedPost.findFirst({
+      const post = await tx.communityFeedPost.findFirst({
         where: { id: postId, tenantId, deletedAt: null },
         include: {
           author: { select: { id: true, profile: { select: { fullName: true, avatarKey: true } } } },
           reactions: { where: { userId: ctx.userId }, select: { reaction: true } },
+          recipients: { where: { userId: ctx.userId }, select: { userId: true } },
           _count: { select: { comments: true, reactions: true } },
         },
       });
       if (!post) throw new NotFoundException("Post not found.");
 
+      assertPropertyAccess(ctx, post.propertyId);
+      await this.assertCanViewPost(tx, ctx, post);
+
       // Increment view count non-blocking
-      db.communityFeedPost.update({
-        where: { id: postId },
-        data: { viewsCount: { increment: 1 } },
-      }).catch(() => {});
+      tx.communityFeedPost
+        .update({
+          where: { id: postId },
+          data: { viewsCount: { increment: 1 } },
+        })
+        .catch(() => {});
 
       return post;
     });
@@ -294,31 +347,30 @@ export class FeedService {
     const tenantId = requireTenantId(ctx);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const post = await this.requirePublishedPost(tx, postId, tenantId);
+      const post = await this.requireVisiblePost(tx, ctx, postId, tenantId);
       if (!post.allowReactions) {
         throw new ForbiddenException({ code: "REACTIONS_DISABLED", message: "Reactions are disabled on this post." });
       }
 
       // Upsert reaction (change reaction type if already reacted)
-      const existing = await db.feedPostReaction.findUnique({
+      const existing = await tx.feedPostReaction.findUnique({
         where: { postId_userId: { postId, userId: ctx.userId } },
       });
 
       if (existing) {
         if (existing.reaction === dto.reaction) {
           // Same reaction — treat as toggle off
-          await db.feedPostReaction.delete({ where: { postId_userId: { postId, userId: ctx.userId } } });
+          await tx.feedPostReaction.delete({ where: { postId_userId: { postId, userId: ctx.userId } } });
           await this.syncReactionSummary(tx, postId);
           return { toggled: "off", reaction: null };
         }
-        await db.feedPostReaction.update({
+        await tx.feedPostReaction.update({
           where: { postId_userId: { postId, userId: ctx.userId } },
-          data: { reaction: dto.reaction as any },
+          data: { reaction: dto.reaction },
         });
       } else {
-        await db.feedPostReaction.create({
-          data: { tenantId, postId, userId: ctx.userId, reaction: dto.reaction as any },
+        await tx.feedPostReaction.create({
+          data: { tenantId, postId, userId: ctx.userId, reaction: dto.reaction },
         });
       }
 
@@ -327,15 +379,15 @@ export class FeedService {
     });
   }
 
-  private async syncReactionSummary(tx: any, postId: string) {
-    const counts = await db.feedPostReaction.groupBy({
+  private async syncReactionSummary(tx: Tx, postId: string) {
+    const counts = await tx.feedPostReaction.groupBy({
       by: ["reaction"],
       where: { postId },
       _count: { reaction: true },
     });
     const summary: Record<string, number> = {};
     for (const row of counts) summary[row.reaction] = row._count.reaction;
-    await db.communityFeedPost.update({
+    await tx.communityFeedPost.update({
       where: { id: postId },
       data: { reactionsSummary: summary },
     });
@@ -349,21 +401,20 @@ export class FeedService {
     const tenantId = requireTenantId(ctx);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const post = await this.requirePublishedPost(tx, postId, tenantId);
+      const post = await this.requireVisiblePost(tx, ctx, postId, tenantId);
       if (!post.allowComments) {
         throw new ForbiddenException({ code: "COMMENTS_DISABLED", message: "Comments are disabled on this post." });
       }
 
       if (dto.parentId) {
-        const parent = await db.feedPostComment.findFirst({
+        const parent = await tx.feedPostComment.findFirst({
           where: { id: dto.parentId, postId, isDeleted: false },
         });
         if (!parent) throw new NotFoundException("Parent comment not found.");
         if (parent.parentId) throw new BadRequestException("Only one level of comment nesting is allowed.");
       }
 
-      const comment = await db.feedPostComment.create({
+      const comment = await tx.feedPostComment.create({
         data: {
           tenantId,
           postId,
@@ -376,7 +427,7 @@ export class FeedService {
         },
       });
 
-      await db.communityFeedPost.update({
+      await tx.communityFeedPost.update({
         where: { id: postId },
         data: { commentsCount: { increment: 1 } },
       });
@@ -388,11 +439,10 @@ export class FeedService {
   async listComments(ctx: ServerAuthContext, postId: string, cursor?: string, limit = 20) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      await this.requirePublishedPost(tx, postId, tenantId);
+      await this.requireVisiblePost(tx, ctx, postId, tenantId);
       const cursorWhere = cursor ? { createdAt: { gt: new Date(cursor) } } : {};
 
-      const comments = await db.feedPostComment.findMany({
+      const comments = await tx.feedPostComment.findMany({
         where: { postId, isDeleted: false, parentId: null, ...cursorWhere },
         include: {
           author: { select: { id: true, profile: { select: { fullName: true, avatarKey: true } } } },
@@ -418,20 +468,23 @@ export class FeedService {
   async deleteComment(ctx: ServerAuthContext, commentId: string) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const comment = await db.feedPostComment.findFirst({
+      const comment = await tx.feedPostComment.findFirst({
         where: { id: commentId, tenantId },
+        include: { post: { select: { propertyId: true } } },
       });
       if (!comment) throw new NotFoundException("Comment not found.");
-      if (comment.authorId !== ctx.userId && !this.isModerator(ctx)) {
+      if (
+        comment.authorId !== ctx.userId &&
+        !this.isPropertyModerator(ctx, comment.post.propertyId)
+      ) {
         throw new ForbiddenException({ code: "FORBIDDEN", message: "You can only delete your own comments." });
       }
 
-      await db.feedPostComment.update({
+      await tx.feedPostComment.update({
         where: { id: commentId },
         data: { isDeleted: true },
       });
-      await db.communityFeedPost.update({
+      await tx.communityFeedPost.update({
         where: { id: comment.postId },
         data: { commentsCount: { decrement: 1 } },
       });
@@ -447,35 +500,33 @@ export class FeedService {
     const tenantId = requireTenantId(ctx);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      await this.requirePublishedPost(tx, postId, tenantId);
+      const post = await this.requireVisiblePost(tx, ctx, postId, tenantId);
 
-      const existing = await db.feedPostReport.findUnique({
+      const existing = await tx.feedPostReport.findUnique({
         where: { postId_reporterId: { postId, reporterId: ctx.userId } },
       });
       if (existing) throw new ConflictException("You have already reported this post.");
 
-      const report = await db.feedPostReport.create({
+      const report = await tx.feedPostReport.create({
         data: {
           tenantId,
           postId,
           reporterId: ctx.userId,
-          reason: dto.reason as any,
+          reason: dto.reason,
           detail: dto.detail ?? null,
         },
       });
 
-      // Check auto-flag threshold
-      const settings = await db.propertyFeedSettings.findFirst({
-        where: { tenantId },
+      // Auto-flag threshold comes from the post's own property settings (D13)
+      const settings = await tx.propertyFeedSettings.findUnique({
+        where: { tenantId_propertyId: { tenantId, propertyId: post.propertyId } },
       });
       const threshold = settings?.autoFlagReportCount ?? 3;
-      const totalReports = await db.feedPostReport.count({ where: { postId } });
+      const totalReports = await tx.feedPostReport.count({ where: { postId } });
 
       if (totalReports >= threshold) {
-        const post = await db.communityFeedPost.findUnique({ where: { id: postId } });
-        if (post?.status === "PUBLISHED") {
-          await db.communityFeedPost.update({
+        if (post.status === "PUBLISHED") {
+          await tx.communityFeedPost.update({
             where: { id: postId },
             data: { status: "HIDDEN" },
           });
@@ -488,7 +539,7 @@ export class FeedService {
         action: "FEED_POST_REPORTED",
         entityType: "community_feed_posts",
         entityId: postId,
-        metadata: { reason: dto.reason, totalReports },
+        metadata: { reason: dto.reason, totalReports, propertyId: post.propertyId },
       });
 
       return report;
@@ -496,13 +547,13 @@ export class FeedService {
   }
 
   // ----------------------------------------------------------------
-  // Moderation (requires FEED_MODERATE permission)
+  // Moderation (requires FEED_MODERATE permission, scoped to the post's property)
   // ----------------------------------------------------------------
 
   async moderatePost(ctx: ServerAuthContext, postId: string, dto: ModeratePostInput) {
     const tenantId = requireTenantId(ctx);
 
-    const statusMap: Record<string, string> = {
+    const statusMap: Record<string, "PUBLISHED" | "REJECTED" | "HIDDEN" | "REMOVED"> = {
       APPROVE: "PUBLISHED",
       REJECT: "REJECTED",
       HIDE: "HIDDEN",
@@ -510,13 +561,21 @@ export class FeedService {
     };
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const post = await db.communityFeedPost.findFirst({
+      const post = await tx.communityFeedPost.findFirst({
         where: { id: postId, tenantId, deletedAt: null },
       });
       if (!post) throw new NotFoundException("Post not found.");
 
-      const updateData: any = {
+      // D03: moderators may only act on posts inside properties they can access
+      assertPropertyAccess(ctx, post.propertyId);
+      if (!this.isPropertyModerator(ctx, post.propertyId)) {
+        throw new ForbiddenException({
+          code: "MODERATION_SCOPE_DENIED",
+          message: "You do not have moderation rights for this property.",
+        });
+      }
+
+      const updateData: Prisma.CommunityFeedPostUpdateInput = {
         moderatedBy: ctx.userId,
         moderatedAt: new Date(),
         moderationNote: dto.note ?? null,
@@ -536,7 +595,7 @@ export class FeedService {
         }
       }
 
-      const updated = await db.communityFeedPost.update({
+      const updated = await tx.communityFeedPost.update({
         where: { id: postId },
         data: updateData,
         include: { author: { select: { id: true, profile: true } } },
@@ -559,16 +618,24 @@ export class FeedService {
     const tenantId = requireTenantId(ctx);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const report = await db.feedPostReport.findFirst({
+      const report = await tx.feedPostReport.findFirst({
         where: { id: reportId, tenantId },
+        include: { post: { select: { propertyId: true } } },
       });
       if (!report) throw new NotFoundException("Report not found.");
 
-      const updated = await db.feedPostReport.update({
+      assertPropertyAccess(ctx, report.post.propertyId);
+      if (!this.isPropertyModerator(ctx, report.post.propertyId)) {
+        throw new ForbiddenException({
+          code: "MODERATION_SCOPE_DENIED",
+          message: "You do not have moderation rights for this property.",
+        });
+      }
+
+      const updated = await tx.feedPostReport.update({
         where: { id: reportId },
         data: {
-          status: dto.action as any,
+          status: dto.action,
           reviewedBy: ctx.userId,
           reviewedAt: new Date(),
           reviewNote: dto.reviewNote ?? null,
@@ -581,7 +648,7 @@ export class FeedService {
         action: "FEED_REPORT_REVIEWED",
         entityType: "feed_post_reports",
         entityId: reportId,
-        metadata: { action: dto.action },
+        metadata: { action: dto.action, propertyId: report.post.propertyId },
       });
 
       return updated;
@@ -591,14 +658,21 @@ export class FeedService {
   async listReports(ctx: ServerAuthContext, propertyId: string, status?: string) {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, propertyId);
+    if (!this.isPropertyModerator(ctx, propertyId)) {
+      throw new ForbiddenException({
+        code: "MODERATION_SCOPE_DENIED",
+        message: "You do not have moderation rights for this property.",
+      });
+    }
 
-    return this.prisma.withTenant(tenantId, (tx) => {
-      const db = tx as any;
-      return db.feedPostReport.findMany({
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.feedPostReport.findMany({
         where: {
           tenantId,
           post: { propertyId },
-          ...(status ? { status: status as any } : { status: "PENDING" }),
+          ...(status
+            ? { status: status as "PENDING" | "REVIEWED" | "ACTION_TAKEN" | "DISMISSED" }
+            : { status: "PENDING" }),
         },
         include: {
           post: {
@@ -607,17 +681,22 @@ export class FeedService {
           reporter: { select: { id: true, profile: { select: { fullName: true } } } },
         },
         orderBy: { createdAt: "desc" },
-      });
-    });
+      })
+    );
   }
 
   async listPendingApprovals(ctx: ServerAuthContext, propertyId: string) {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, propertyId);
+    if (!this.isPropertyModerator(ctx, propertyId)) {
+      throw new ForbiddenException({
+        code: "MODERATION_SCOPE_DENIED",
+        message: "You do not have moderation rights for this property.",
+      });
+    }
 
-    return this.prisma.withTenant(tenantId, (tx) => {
-      const db = tx as any;
-      return db.communityFeedPost.findMany({
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.communityFeedPost.findMany({
         where: { tenantId, propertyId, status: "PENDING_APPROVAL", deletedAt: null },
         include: {
           author: { select: { id: true, profile: { select: { fullName: true } } } },
@@ -635,10 +714,10 @@ export class FeedService {
   async blockUser(ctx: ServerAuthContext, dto: BlockUserInput) {
     const tenantId = requireTenantId(ctx);
     if (dto.blockedUserId === ctx.userId) throw new BadRequestException("You cannot block yourself.");
+    assertPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const existing = await db.communityUserBlock.findUnique({
+      const existing = await tx.communityUserBlock.findUnique({
         where: {
           tenantId_propertyId_blockerId_blockedId: {
             tenantId,
@@ -650,7 +729,7 @@ export class FeedService {
       });
       if (existing) return { blocked: true, alreadyBlocked: true };
 
-      await db.communityUserBlock.create({
+      await tx.communityUserBlock.create({
         data: {
           tenantId,
           propertyId: dto.propertyId,
@@ -664,17 +743,17 @@ export class FeedService {
 
   async unblockUser(ctx: ServerAuthContext, dto: BlockUserInput) {
     const tenantId = requireTenantId(ctx);
-    return this.prisma.withTenant(tenantId, (tx) => {
-      const db = tx as any;
-      return db.communityUserBlock.deleteMany({
+    assertPropertyAccess(ctx, dto.propertyId);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.communityUserBlock.deleteMany({
         where: {
           tenantId,
           propertyId: dto.propertyId,
           blockerId: ctx.userId,
           blockedId: dto.blockedUserId,
         },
-      });
-    });
+      })
+    );
   }
 
   // ----------------------------------------------------------------
@@ -682,21 +761,37 @@ export class FeedService {
   // ----------------------------------------------------------------
 
   async updateBirthdayProfile(ctx: ServerAuthContext, dto: UpdateBirthdayProfileInput) {
-    const updateData: any = {};
+    const dateOfBirth =
+      dto.dateOfBirth !== undefined
+        ? dto.dateOfBirth
+          ? new Date(dto.dateOfBirth)
+          : null
+        : undefined;
+    const anniversaryDate =
+      dto.anniversaryDate !== undefined
+        ? dto.anniversaryDate
+          ? new Date(dto.anniversaryDate)
+          : null
+        : undefined;
+    const birthdayConsentAt = dto.birthdayConsentAccepted ? new Date() : undefined;
 
-    if (dto.dateOfBirth !== undefined) updateData.dateOfBirth = dto.dateOfBirth ? new Date(dto.dateOfBirth) : null;
-    if (dto.anniversaryDate !== undefined) updateData.anniversaryDate = dto.anniversaryDate ? new Date(dto.anniversaryDate) : null;
-    if (dto.showBirthdayOnFeed !== undefined) updateData.showBirthdayOnFeed = dto.showBirthdayOnFeed;
-    if (dto.showAnniversaryOnFeed !== undefined) updateData.showAnniversaryOnFeed = dto.showAnniversaryOnFeed;
-    if (dto.birthdayConsentAccepted) updateData.birthdayConsentAt = new Date();
-
-    const updated = await (this.prisma.client.userProfile as any).upsert({
+    const updated = await this.prisma.client.userProfile.upsert({
       where: { userId: ctx.userId },
-      update: updateData,
+      update: {
+        ...(dateOfBirth !== undefined ? { dateOfBirth } : {}),
+        ...(anniversaryDate !== undefined ? { anniversaryDate } : {}),
+        ...(dto.showBirthdayOnFeed !== undefined ? { showBirthdayOnFeed: dto.showBirthdayOnFeed } : {}),
+        ...(dto.showAnniversaryOnFeed !== undefined ? { showAnniversaryOnFeed: dto.showAnniversaryOnFeed } : {}),
+        ...(birthdayConsentAt ? { birthdayConsentAt } : {}),
+      },
       create: {
         userId: ctx.userId,
         fullName: ctx.email,
-        ...updateData,
+        dateOfBirth: dateOfBirth ?? null,
+        anniversaryDate: anniversaryDate ?? null,
+        showBirthdayOnFeed: dto.showBirthdayOnFeed ?? true,
+        showAnniversaryOnFeed: dto.showAnniversaryOnFeed ?? false,
+        birthdayConsentAt: birthdayConsentAt ?? null,
       },
     });
 
@@ -712,7 +807,7 @@ export class FeedService {
   }
 
   async getBirthdayProfile(ctx: ServerAuthContext) {
-    const profile = await (this.prisma.client.userProfile as any).findUnique({
+    const profile = await this.prisma.client.userProfile.findUnique({
       where: { userId: ctx.userId },
       select: {
         dateOfBirth: true,
@@ -721,7 +816,7 @@ export class FeedService {
         showAnniversaryOnFeed: true,
         birthdayConsentAt: true,
       },
-    }) as any;
+    });
     if (profile?.dateOfBirth) {
       return {
         ...profile,
@@ -738,15 +833,14 @@ export class FeedService {
   async deletePost(ctx: ServerAuthContext, postId: string) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const db = tx as any;
-      const post = await db.communityFeedPost.findFirst({
+      const post = await tx.communityFeedPost.findFirst({
         where: { id: postId, tenantId, deletedAt: null },
       });
       if (!post) throw new NotFoundException("Post not found.");
-      if (post.authorId !== ctx.userId && !this.isModerator(ctx)) {
+      if (post.authorId !== ctx.userId && !this.isPropertyModerator(ctx, post.propertyId)) {
         throw new ForbiddenException({ code: "FORBIDDEN", message: "You can only delete your own posts." });
       }
-      await db.communityFeedPost.update({
+      await tx.communityFeedPost.update({
         where: { id: postId },
         data: { deletedAt: new Date(), status: "REMOVED" },
       });
@@ -766,39 +860,194 @@ export class FeedService {
   // Internal helpers
   // ----------------------------------------------------------------
 
-  private isModerator(ctx: ServerAuthContext): boolean {
-    return (
+  /**
+   * Moderation rights are property-scoped: the caller must hold a feed
+   * moderation/admin permission AND have access to the target property.
+   */
+  private isPropertyModerator(ctx: ServerAuthContext, propertyId: string): boolean {
+    const hasPermission =
       ctx.permissions.includes(PERMISSIONS.FEED_MODERATE) ||
       ctx.permissions.includes(PERMISSIONS.FEED_ADMIN) ||
-      ctx.isPlatformUser
+      ctx.isPlatformUser;
+    if (!hasPermission) return false;
+    return (
+      ctx.allowedPropertyIds === null || ctx.allowedPropertyIds.includes(propertyId)
     );
   }
 
-  private async requirePublishedPost(tx: any, postId: string, tenantId: string) {
-    const post = await (tx as any).communityFeedPost.findFirst({
+  /**
+   * Derives the viewer's residential scope inside a property from their
+   * active occupancies (unit -> floor -> building).
+   */
+  private async viewerScope(
+    tx: Tx,
+    tenantId: string,
+    propertyId: string,
+    userId: string
+  ): Promise<ViewerScope> {
+    const occupancies = await tx.propertyOccupancy.findMany({
+      where: { tenantId, propertyId, userId, isActive: true, moveOutDate: null },
+      select: {
+        unit: {
+          select: {
+            id: true,
+            floorId: true,
+            floor: { select: { buildingId: true } },
+          },
+        },
+      },
+    });
+    if (occupancies.length === 0) return EMPTY_SCOPE;
+    return {
+      unitIds: occupancies.map((o) => o.unit.id),
+      floorIds: Array.from(new Set(occupancies.map((o) => o.unit.floorId))),
+      buildingIds: Array.from(
+        new Set(occupancies.map((o) => o.unit.floor.buildingId))
+      ),
+    };
+  }
+
+  /**
+   * Prisma `where` fragment enforcing BUILDING / FLOOR / PRIVATE visibility
+   * for feed listings. Property moderators additionally see all BUILDING and
+   * FLOOR posts in their property; PRIVATE posts stay author+recipient only.
+   */
+  private visibilityWhere(
+    ctx: ServerAuthContext,
+    scope: ViewerScope,
+    isMod: boolean
+  ): Prisma.CommunityFeedPostWhereInput {
+    const clauses: Prisma.CommunityFeedPostWhereInput[] = [
+      { visibility: "PROPERTY" },
+      {
+        visibility: "BUILDING",
+        buildingId: { in: scope.buildingIds },
+      },
+      {
+        visibility: "FLOOR",
+        floorId: { in: scope.floorIds },
+      },
+      {
+        visibility: "PRIVATE",
+        OR: [
+          { authorId: ctx.userId },
+          { recipients: { some: { userId: ctx.userId } } },
+        ],
+      },
+    ];
+    if (isMod) {
+      clauses.push({ visibility: { in: ["BUILDING", "FLOOR"] } });
+    }
+    return { OR: clauses };
+  }
+
+  /** Single-post visibility check used by getPost and all interactions. */
+  private async canViewPost(
+    tx: Tx,
+    ctx: ServerAuthContext,
+    post: FeedPost & { recipients?: { userId: string }[] }
+  ): Promise<boolean> {
+    switch (post.visibility) {
+      case "PROPERTY":
+        return true;
+      case "BUILDING": {
+        if (this.isPropertyModerator(ctx, post.propertyId)) return true;
+        if (!post.buildingId) return false;
+        const scope = await this.viewerScope(tx, post.tenantId, post.propertyId, ctx.userId);
+        return scope.buildingIds.includes(post.buildingId);
+      }
+      case "FLOOR": {
+        if (this.isPropertyModerator(ctx, post.propertyId)) return true;
+        if (!post.floorId) return false;
+        const scope = await this.viewerScope(tx, post.tenantId, post.propertyId, ctx.userId);
+        return scope.floorIds.includes(post.floorId);
+      }
+      case "PRIVATE": {
+        if (post.authorId === ctx.userId) return true;
+        if (post.recipients?.some((r) => r.userId === ctx.userId)) return true;
+        return false;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * getPost: published posts for ordinary users; moderators may additionally
+   * view PENDING_APPROVAL / HIDDEN posts inside their properties for review.
+   */
+  private async assertCanViewPost(
+    tx: Tx,
+    ctx: ServerAuthContext,
+    post: FeedPost & { recipients?: { userId: string }[] }
+  ) {
+    const isMod = this.isPropertyModerator(ctx, post.propertyId);
+    const statusAllowed =
+      post.status === "PUBLISHED" ||
+      (isMod && ["PENDING_APPROVAL", "HIDDEN", "REJECTED"].includes(post.status));
+    if (!statusAllowed || post.status === "REMOVED") {
+      throw new NotFoundException("Post not found.");
+    }
+    const visible = await this.canViewPost(tx, ctx, post);
+    if (!visible) throw new NotFoundException("Post not found.");
+  }
+
+  /**
+   * Interaction guard: reactions, comments and reports are only allowed on
+   * PUBLISHED posts the viewer is actually allowed to see.
+   */
+  private async requireVisiblePost(
+    tx: Tx,
+    ctx: ServerAuthContext,
+    postId: string,
+    tenantId: string
+  ): Promise<FeedPost> {
+    const post = await tx.communityFeedPost.findFirst({
       where: { id: postId, tenantId, deletedAt: null },
+      include: { recipients: { where: { userId: ctx.userId }, select: { userId: true } } },
     });
     if (!post) throw new NotFoundException("Post not found.");
-    if (post.status === "REMOVED" || post.status === "REJECTED") {
-      throw new ForbiddenException({ code: "POST_UNAVAILABLE", message: "This post is no longer available." });
+    assertPropertyAccess(ctx, post.propertyId);
+    if (post.status !== "PUBLISHED") {
+      throw new ForbiddenException({
+        code: "POST_UNAVAILABLE",
+        message: "This post is not open for interaction.",
+      });
     }
+    const visible = await this.canViewPost(tx, ctx, post);
+    if (!visible) throw new NotFoundException("Post not found.");
     return post;
   }
 
-  private async getOrCreateSettings(tx: any, tenantId: string, propertyId: string, userId: string) {
-    return (
-      (await (tx as any).propertyFeedSettings.findUnique({
-        where: { tenantId_propertyId: { tenantId, propertyId } },
-      })) ??
-      this.defaultSettings(tenantId, propertyId)
+  private async propertyCategory(tx: Tx, tenantId: string, propertyId: string) {
+    const property = await tx.property.findFirst({
+      where: { id: propertyId, tenantId },
+      select: { category: true },
+    });
+    return property?.category ?? null;
+  }
+
+  private async getOrCreateSettings(tx: Tx, tenantId: string, propertyId: string, _userId: string) {
+    const existing = await tx.propertyFeedSettings.findUnique({
+      where: { tenantId_propertyId: { tenantId, propertyId } },
+    });
+    if (existing) return existing;
+    return this.defaultSettings(
+      tenantId,
+      propertyId,
+      await this.propertyCategory(tx, tenantId, propertyId)
     );
   }
 
-  private defaultSettings(tenantId: string, propertyId: string) {
+  /**
+   * Defaults follow the property type: residential societies start with
+   * PRE_APPROVAL moderation; commercial/other properties use POST_AND_REPORT.
+   */
+  private defaultSettings(tenantId: string, propertyId: string, category: string | null) {
     return {
       tenantId,
       propertyId,
-      moderationPolicy: "POST_AND_REPORT" as ModerationPolicyValue,
+      moderationPolicy: category === "RESIDENTIAL" ? "PRE_APPROVAL" : "POST_AND_REPORT",
       allowResidentPosts: true,
       allowPhotoPosts: true,
       allowVideoPosts: true,

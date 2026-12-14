@@ -506,6 +506,13 @@ async function main() {
       scopeEntityId: uvgBusinessPark.id,
     },
     {
+      email: "societyadmin@uvg.example",
+      fullName: "Sunita Kulkarni (Emerald Society Admin)",
+      roleCode: "SOCIETY_ADMIN",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgSociety.id,
+    },
+    {
       email: "resident@uvg.example",
       fullName: "Priya Sharma (Emerald Resident)",
       roleCode: "PROPERTY_OWNER",

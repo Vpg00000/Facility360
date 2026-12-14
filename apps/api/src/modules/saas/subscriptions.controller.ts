@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Patch, Post, Req } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Request } from "express";
 import { PERMISSIONS } from "@facility360/permissions";
@@ -110,11 +110,23 @@ export class SubscriptionsController {
       id?: string;
       event?: string;
       payload?: {
-        payment?: { entity?: { id?: string; order_id?: string; error_description?: string } };
+        payment?: {
+          entity?: {
+            id?: string;
+            order_id?: string;
+            amount?: number;
+            currency?: string;
+            error_description?: string;
+          };
+        };
       };
     }
   ) {
-    const rawPayload = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(body);
+    // D09: signature verification requires the exact raw request bytes.
+    if (!req.rawBody) {
+      throw new BadRequestException("Raw request body is required for webhook verification.");
+    }
+    const rawPayload = req.rawBody.toString("utf8");
     const data = await this.saasService.handleRazorpayWebhook(
       rawPayload,
       signatureHeader,

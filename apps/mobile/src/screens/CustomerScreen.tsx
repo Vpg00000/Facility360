@@ -21,6 +21,7 @@ export function CustomerScreen({
   isOfficeUser: boolean;
 }) {
   const [visitorName, setVisitorName] = useState("");
+  const [visitorPhone, setVisitorPhone] = useState("");
   const [complaintTitle, setComplaintTitle] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [visitors, setVisitors] = useState<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>([]);
@@ -63,7 +64,10 @@ export function CustomerScreen({
   }, [property.id, isOfficeUser]);
 
   const inviteVisitor = async () => {
-    if (!visitorName.trim()) return;
+    if (!visitorName.trim() || visitorPhone.trim().length < 7) {
+      setStatusMsg("Visitor name and a valid phone number (min 7 digits) are required.");
+      return;
+    }
     try {
       const res = await mobileRequest<{ qrToken: string }>("/visitors", {
         method: "POST",
@@ -72,12 +76,14 @@ export function CustomerScreen({
         body: {
           propertyId: property.id,
           visitorName: visitorName.trim(),
+          visitorPhone: visitorPhone.trim(),
           purpose: isOfficeUser ? "Corporate Meeting" : "Family Guest",
           validFrom: new Date().toISOString(),
-          validUntil: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+          validTo: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
         },
       });
       setVisitorName("");
+      setVisitorPhone("");
       setStatusMsg(`QR Pass generated: ${res.qrToken}`);
       await loadData();
     } catch (err) {
@@ -94,7 +100,6 @@ export function CustomerScreen({
         tenantId,
         body: {
           propertyId: property.id,
-          category: "TECHNICAL",
           priority: "MEDIUM",
           title: complaintTitle.trim(),
           description: "Submitted via FACILITY360 Mobile App",
@@ -162,6 +167,14 @@ export function CustomerScreen({
           placeholderTextColor="#64748b"
           value={visitorName}
           onChangeText={setVisitorName}
+        />
+        <TextInput
+          style={styles.input}
+          placeholder="Visitor Phone"
+          placeholderTextColor="#64748b"
+          keyboardType="phone-pad"
+          value={visitorPhone}
+          onChangeText={setVisitorPhone}
         />
         <TouchableOpacity style={styles.primaryBtn} onPress={inviteVisitor}>
           <Text style={styles.btnText}>Generate Visitor QR Pass</Text>

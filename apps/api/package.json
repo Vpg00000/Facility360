@@ -11,6 +11,8 @@
     "test": "jest --runInBand"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.888.0",
+    "@aws-sdk/s3-request-presigner": "3.888.0",
     "@facility360/billing": "workspace:*",
     "@facility360/database": "workspace:*",
     "@facility360/mobile-sdk": "workspace:*",

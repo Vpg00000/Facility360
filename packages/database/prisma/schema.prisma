@@ -134,6 +134,7 @@ model User {
   feedComments         FeedPostComment[]    @relation("FeedCommentAuthor")
   feedReactions        FeedPostReaction[]   @relation("FeedReactionUser")
   feedReports          FeedPostReport[]     @relation("FeedReporter")
+  feedRecipients       FeedPostRecipient[]  @relation("FeedRecipientUser")
   blockedByUsers       CommunityUserBlock[] @relation("BlockedUser")
   blockedUsers         CommunityUserBlock[] @relation("BlockerUser")
   uploadedMedia        MediaAttachment[]    @relation("MediaUploader")
@@ -593,7 +594,7 @@ model Property {
   invoices            Invoice[]
   expenses            Expense[]
   utilityReadings     UtilityMeterReading[]
-  feedSettings        PropertyFeedSettings?
+  feedSettings        PropertyFeedSettings[]
 
   @@unique([tenantId, code])
   @@index([tenantId, category])
@@ -2554,6 +2555,7 @@ model CommunityFeedPost {
   comments     FeedPostComment[]
   reactions    FeedPostReaction[]
   reports      FeedPostReport[]
+  recipients   FeedPostRecipient[]
 
   @@index([tenantId, propertyId, createdAt(sort: Desc)])
   @@index([tenantId, status, createdAt(sort: Desc)])
@@ -2618,6 +2620,21 @@ model FeedPostReport {
   @@map("feed_post_reports")
 }
 
+model FeedPostRecipient {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post CommunityFeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User              @relation("FeedRecipientUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([tenantId, userId])
+  @@map("feed_post_recipients")
+}
+
 model CommunityUserBlock {
   id         String   @id @default(uuid()) @db.Uuid
   tenantId   String   @map("tenant_id") @db.Uuid
@@ -2670,6 +2687,7 @@ model UploadToken {
   expiresAt    DateTime      @map("expires_at")
   isUsed       Boolean       @default(false) @map("is_used")
   category     MediaCategory
+  mimeType     String?       @map("mime_type") @db.VarChar(120)
   maxSizeBytes BigInt        @map("max_size_bytes")
   createdAt    DateTime      @default(now()) @map("created_at")
 

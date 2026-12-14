@@ -51,13 +51,23 @@ export function WorkforceScreen({
 
   const checkInGeoAttendance = async () => {
     try {
-      let geoLat = 12.9279;
-      let geoLng = 77.6762;
-      const perm = await Location.requestForegroundPermissionsAsync().catch(() => ({ status: "denied" }));
+      // Never fabricate coordinates: geo fields are only sent when the device
+      // actually produced a position fix. Otherwise the check-in is recorded
+      // as MANUAL so supervisors know it was not location-verified.
+      let geoLat: number | undefined;
+      let geoLng: number | undefined;
+      let verificationMethod: "GEO" | "MANUAL" = "MANUAL";
+
+      const perm = await Location.requestForegroundPermissionsAsync().catch(() => ({ status: "denied" as const }));
       if (perm.status === "granted") {
-        const pos = await Location.getCurrentPositionAsync({});
-        geoLat = pos.coords.latitude;
-        geoLng = pos.coords.longitude;
+        try {
+          const pos = await Location.getCurrentPositionAsync({});
+          geoLat = pos.coords.latitude;
+          geoLng = pos.coords.longitude;
+          verificationMethod = "GEO";
+        } catch {
+          // Position unavailable — fall through to MANUAL check-in
+        }
       }
 
       const res = await enqueueOrSyncAction({
@@ -67,16 +77,19 @@ export function WorkforceScreen({
         forceOffline: offlineSim,
         payload: {
           propertyId: property.id,
-          geoLat,
-          geoLng,
-          verificationMethod: "GEO",
+          ...(geoLat !== undefined ? { geoLat, geoLng } : {}),
+          verificationMethod,
         },
       });
       await onQueueChanged();
       setStatusMsg(
         res.queuedOffline
-          ? "Offline mode: Geo-attendance check-in queued for background sync."
-          : "Geo-attendance check-in synced to server."
+          ? verificationMethod === "GEO"
+            ? "Offline mode: Geo-attendance check-in queued for background sync."
+            : "Offline mode: Manual attendance check-in queued for background sync."
+          : verificationMethod === "GEO"
+            ? "Geo-attendance check-in synced to server."
+            : "Manual attendance check-in synced to server (location permission not granted)."
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Attendance check-in failed");
@@ -171,7 +184,7 @@ export function WorkforceScreen({
         <Text style={styles.title}>Location-Aware Shift Attendance</Text>
         <Text style={styles.subtitle}>{property.name} ({experience})</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={checkInGeoAttendance}>
-          <Text style={styles.btnText}>Capture Geo Check-In</Text>
+          <Text style={styles.btnText}>Capture Attendance Check-In</Text>
         </TouchableOpacity>
       </View>
 

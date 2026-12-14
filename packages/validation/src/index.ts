@@ -807,12 +807,23 @@ export const createFeedPostSchema = z.object({
     "BIRTHDAY", "ANNIVERSARY", "SYSTEM_NOTICE", "ACHIEVEMENT", "POLL_SHARE",
   ]).default("TEXT"),
   visibility: z.enum(["PROPERTY", "BUILDING", "FLOOR", "PRIVATE"]).default("PROPERTY"),
+  recipientIds: z.array(z.string().uuid()).max(50).default([]),
   content: z.string().min(1).max(5000).optional(),
   mediaKeys: z.array(z.string().min(5).max(300)).max(10).default([]),
   linkedEventId: z.string().uuid().optional(),
   linkedPollId: z.string().uuid().optional(),
   allowComments: z.boolean().default(true),
   allowReactions: z.boolean().default(true),
+}).superRefine((v, ctx) => {
+  if (v.visibility === "BUILDING" && !v.buildingId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "buildingId is required for BUILDING visibility", path: ["buildingId"] });
+  }
+  if (v.visibility === "FLOOR" && !v.floorId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "floorId is required for FLOOR visibility", path: ["floorId"] });
+  }
+  if (v.visibility !== "PRIVATE" && v.recipientIds.length > 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "recipientIds are only valid for PRIVATE visibility", path: ["recipientIds"] });
+  }
 }).refine(
   (v) => v.content || v.mediaKeys.length > 0 || v.linkedEventId || v.linkedPollId,
   { message: "Post must have content, media, or a linked event/poll" }
