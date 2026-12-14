@@ -105,18 +105,18 @@ export function WorkforceScreen({
         forceOffline: offlineSim,
         payload: {
           workOrderId,
-          status: "COMPLETED",
+          status: "PENDING_VERIFICATION",
           completionNotes: signatureName
-            ? `Completed on mobile. Digital Sign-off: ${signatureName}`
-            : "Completed via Workforce Mobile",
+            ? `Work completed on mobile. Digital Sign-off: ${signatureName}`
+            : "Work completed via Workforce Mobile — pending supervisor verification",
         },
       });
       await onQueueChanged();
       if (!res.queuedOffline) await loadTasks();
       setStatusMsg(
         res.queuedOffline
-          ? "Work order completion queued offline."
-          : "Work order completion & digital signature synced."
+          ? "Work order submission queued offline."
+          : "Work order submitted for supervisor verification."
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Work order update failed");
@@ -217,7 +217,7 @@ export function WorkforceScreen({
               <Text style={styles.rowText}>{wo.woNumber}: {wo.title} [{wo.status}]</Text>
               {wo.status !== "COMPLETED" && (
                 <TouchableOpacity style={styles.smallBtn} onPress={() => completeWorkOrder(wo.id)}>
-                  <Text style={styles.btnText}>Complete</Text>
+                  <Text style={styles.btnText}>Submit for Verification</Text>
                 </TouchableOpacity>
               )}
             </View>
