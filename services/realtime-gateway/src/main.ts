@@ -3,6 +3,16 @@ import jwt from "jsonwebtoken";
 import Redis from "ioredis";
 import { Server } from "socket.io";
 
+// Load repo-root .env when running locally (no dotenv dep; Node >=20.12).
+for (const envPath of [".env", "../../.env", "../../../.env"]) {
+  try {
+    process.loadEnvFile?.(envPath);
+    break;
+  } catch {
+    // try next candidate
+  }
+}
+
 const port = Number(process.env.REALTIME_PORT ?? 4100);
 const redisHost = process.env.REDIS_HOST ?? "localhost";
 const redisPort = Number(process.env.REDIS_PORT ?? 6379);
