@@ -603,7 +603,11 @@ export default function PropertyAdminPage() {
                   key: "verify", label: "Verify",
                   render: (wo) =>
                     wo.status === "PENDING_VERIFICATION" ? (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & closed.")}>Approve Completion</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                        const notes = window.prompt("Verification notes (required):", "");
+                        if (!notes?.trim()) { setError("Verification notes are required."); return; }
+                        void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & closed.");
+                      }}>Approve Completion</button>
                     ) : null,
                 },
               ]}
@@ -688,7 +692,12 @@ export default function PropertyAdminPage() {
                   </div>
                 </div>
                 {latest?.status === "COMPLETED" && (
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: 96, notes: "Supervisor QA passed" } }), "Housekeeping QA verified.")}>Verify QA (96%)</button>
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                    const raw = window.prompt("Quality score 1–100:", "90");
+                    const score = raw ? Number.parseInt(raw, 10) : NaN;
+                    if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
+                    void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: score, notes: "Supervisor QA inspection" } }), "Housekeeping QA verified.");
+                  }}>Verify QA</button>
                 )}
               </div>
             );

@@ -148,9 +148,9 @@ export function CommunityManager({
     }, "Event submitted for approval.");
   };
 
-  const setEventStatus = (id: string, status: string) =>
+  const setEventStatus = (id: string, status: string, reason?: string) =>
     void run(
-      () => apiRequest(`/community/events/${id}/status`, { method: "PATCH", ...auth, body: { status } }),
+      () => apiRequest(`/community/events/${id}/status`, { method: "PATCH", ...auth, body: { status, ...(reason !== undefined ? { reason } : {}) } }),
       `Event marked ${status}.`
     );
 
@@ -245,15 +245,30 @@ export function CommunityManager({
               <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
                 {ev.status === "PENDING_APPROVAL" && (
                   <>
-                    <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setEventStatus(ev.id, "PUBLISHED")}>Approve &amp; Publish</button>
-                    <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setEventStatus(ev.id, "CANCELLED")}>Reject</button>
+                    <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setEventStatus(ev.id, "APPROVED", "")}>Approve</button>
+                    <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
+                      const reason = window.prompt("Rejection reason (shown to the organiser):") ?? "";
+                      setEventStatus(ev.id, "REJECTED", reason);
+                    }}>Reject</button>
                   </>
                 )}
-                {ev.status === "PUBLISHED" && (
-                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEventStatus(ev.id, "COMPLETED")}>Mark Completed</button>
+                {ev.status === "APPROVED" && (
+                  <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setEventStatus(ev.id, "PUBLISHED", "")}>Publish</button>
                 )}
-                {["DRAFT", "APPROVED", "PUBLISHED"].includes(ev.status) && (
-                  <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setEventStatus(ev.id, "CANCELLED")}>Cancel Event</button>
+                {ev.status === "PUBLISHED" && (
+                  <>
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEventStatus(ev.id, "COMPLETED", "")}>Mark Completed</button>
+                    <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
+                      const reason = window.prompt("Cancellation reason:") ?? "";
+                      setEventStatus(ev.id, "CANCELLED", reason);
+                    }}>Cancel Event</button>
+                  </>
+                )}
+                {ev.status === "DRAFT" && (
+                  <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
+                    const reason = window.prompt("Cancellation reason:") ?? "";
+                    setEventStatus(ev.id, "CANCELLED", reason);
+                  }}>Cancel Draft</button>
                 )}
               </div>
             </div>

@@ -113,9 +113,49 @@ export default function WorkforcePage() {
                 Active Site: {properties[0]?.name ?? "Assigned Site"} &bull; Shift: {shifts[0]?.name ?? "Standard"}
               </div>
             </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
               className="btn btn-primary"
+              disabled={!activePropId}
+              onClick={() =>
+                void (async () => {
+                  const coords = await new Promise<{ lat: number; lng: number } | null>((resolve) => {
+                    if (!("geolocation" in navigator)) return resolve(null);
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                      () => resolve(null),
+                      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+                    );
+                  });
+                  if (coords) {
+                    void runAction(
+                      () =>
+                        apiRequest("/workforce/attendance/check-in", {
+                          method: "POST",
+                          token,
+                          tenantId,
+                          body: {
+                            propertyId: activePropId,
+                            shiftId: shifts[0]?.id,
+                            geoLat: coords.lat,
+                            geoLng: coords.lng,
+                            verificationMethod: "GEO",
+                          },
+                        }),
+                      "Geofenced shift check-in recorded."
+                    );
+                  } else {
+                    setError("Location unavailable or permission denied — use supervisor-assisted check-in instead.");
+                  }
+                })()
+              }
+            >
+              <Clock size={15} /> Geo Check-In Now
+            </button>
+            <button
+              type="button"
+              className="btn"
               disabled={!activePropId}
               onClick={() =>
                 void runAction(
@@ -127,17 +167,16 @@ export default function WorkforcePage() {
                       body: {
                         propertyId: activePropId,
                         shiftId: shifts[0]?.id,
-                        geoLat: 12.9279,
-                        geoLng: 77.6762,
-                        verificationMethod: "GEO",
+                        verificationMethod: "MANUAL",
                       },
                     }),
-                  "Shift attendance checked in (Geofence verified)."
+                  "Manual check-in recorded (not geofence-verified)."
                 )
               }
             >
-              <Clock size={15} /> Geo Check-In Now
+              Manual Check-In
             </button>
+            </div>
           </div>
 
           <div className="card">

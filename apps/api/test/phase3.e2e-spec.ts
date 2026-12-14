@@ -89,7 +89,7 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
     await request(app.getHttpServer())
       .patch(`/api/v1/work-orders/${woId}`)
       .set("Authorization", `Bearer ${tech.accessToken}`)
-      .send({ status: "PENDING_VERIFICATION", labourMinutes: 60, materialCostInr: 450 })
+      .send({ status: "PENDING_VERIFICATION", labourMinutes: 60, materialCostInr: 450, completionNotes: "Replaced actuator and calibrated." })
       .expect(200);
 
     const completed = await request(app.getHttpServer())
@@ -169,13 +169,17 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       .set("Authorization", `Bearer ${hk.accessToken}`)
       .expect(200);
     const zoneId = zones.body.data[0].id;
+    const template = (zones.body.data[0].checklistTemplateJson ?? zones.body.data[0].checklistTemplate ?? []) as string[];
+    const checklistResults = template.length
+      ? template.map((task) => ({ task, completed: true }))
+      : [{ task: "Mop granite floor", completed: true }];
 
     const logRes = await request(app.getHttpServer())
       .post("/api/v1/housekeeping/logs")
       .set("Authorization", `Bearer ${hk.accessToken}`)
       .send({
         zoneId,
-        checklistResults: [{ task: "Mop granite floor", completed: true }],
+        checklistResults,
       })
       .expect(201);
 
@@ -193,6 +197,14 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       .expect(200);
     const shiftId = shifts.body.data[0].id;
 
+    // Clear any stale open attendance for this technician (left by prior runs).
+    await prisma.withPlatform(async (tx) => {
+      const emp = await tx.employee.findFirst({ where: { userId: tech.user.id } });
+      if (emp) {
+        await tx.attendanceRecord.deleteMany({ where: { employeeId: emp.id, checkOutAt: null } });
+      }
+    });
+
     // Inside Bellandur geofence -> CHECKED_IN
     const attIn = await request(app.getHttpServer())
       .post("/api/v1/workforce/attendance/check-in")
@@ -201,6 +213,12 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       .expect(201);
     expect(attIn.body.data.withinGeofence).toBe(true);
     expect(attIn.body.data.status).toBe("CHECKED_IN");
+
+    // Check out before the second check-in — open shifts are unique per employee.
+    await request(app.getHttpServer())
+      .post(`/api/v1/workforce/attendance/${attIn.body.data.id}/check-out`)
+      .set("Authorization", `Bearer ${tech.accessToken}`)
+      .expect(201);
 
     // Outside geofence -> FLAGGED
     const attOutFence = await request(app.getHttpServer())

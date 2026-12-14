@@ -186,6 +186,34 @@ export class WorkOrdersService {
         }
       }
 
+      // Enforced status machine — no arbitrary jumps (e.g. OPEN→COMPLETED,
+      // COMPLETED→OPEN). Terminal states cannot be reopened.
+      const WO_TRANSITIONS: Record<WorkOrderStatus, WorkOrderStatus[]> = {
+        [WorkOrderStatus.OPEN]: [WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.CANCELLED],
+        [WorkOrderStatus.ASSIGNED]: [WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.OPEN, WorkOrderStatus.CANCELLED],
+        [WorkOrderStatus.IN_PROGRESS]: [WorkOrderStatus.PENDING_VERIFICATION, WorkOrderStatus.CANCELLED],
+        [WorkOrderStatus.PENDING_VERIFICATION]: [WorkOrderStatus.COMPLETED, WorkOrderStatus.IN_PROGRESS],
+        [WorkOrderStatus.COMPLETED]: [],
+        [WorkOrderStatus.CANCELLED]: [],
+      };
+      if (nextStatus !== wo.status && !(WO_TRANSITIONS[wo.status] ?? []).includes(nextStatus)) {
+        throw new BadRequestException({
+          code: "INVALID_WO_TRANSITION",
+          message: `Cannot move work order from ${wo.status} to ${nextStatus}`,
+        });
+      }
+
+      // Submitting for verification / completing requires technician notes.
+      if (
+        (nextStatus === WorkOrderStatus.PENDING_VERIFICATION || nextStatus === WorkOrderStatus.COMPLETED) &&
+        !input.completionNotes?.trim()
+      ) {
+        throw new BadRequestException({
+          code: "WO_COMPLETION_NOTES_REQUIRED",
+          message: "Completion notes are required when submitting or completing a work order",
+        });
+      }
+
       const result = await tx.workOrder.update({
         where: { id },
         data: {

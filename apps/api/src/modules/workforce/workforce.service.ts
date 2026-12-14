@@ -184,19 +184,43 @@ export class WorkforceService {
         });
       }
 
-      let withinGeofence = true;
-      if (input.shiftId && input.geoLat !== undefined && input.geoLng !== undefined) {
-        const shift = await tx.shift.findFirst({ where: { id: input.shiftId, tenantId } });
-        if (shift?.geofenceLat && shift?.geofenceLng) {
-          const dist = haversineMeters(
-            Number(shift.geofenceLat),
-            Number(shift.geofenceLng),
-            input.geoLat,
-            input.geoLng
-          );
-          withinGeofence = dist <= shift.geofenceRadiusMeters;
-        }
+      const open = await tx.attendanceRecord.findFirst({
+        where: { tenantId, employeeId: employee.id, checkOutAt: null, status: { in: [AttendanceStatus.CHECKED_IN, AttendanceStatus.FLAGGED] } },
+        orderBy: { checkInAt: "desc" },
+      });
+      if (open) {
+        throw new ConflictException({
+          code: "ATTENDANCE_ALREADY_OPEN",
+          message: "Already checked in — check out before starting a new shift",
+        });
       }
+
+      // Honest verification: GEO requires real device coordinates, and only a
+      // shift with a configured geofence can produce a verified check-in.
+      // MANUAL/QR are legitimate non-geo methods and are never geo-verified.
+      const wantsGeo = input.verificationMethod === "GEO";
+      if (wantsGeo && (input.geoLat === undefined || input.geoLng === undefined)) {
+        throw new BadRequestException({
+          code: "GEO_COORDINATES_REQUIRED",
+          message: "GEO check-in requires device coordinates — use MANUAL or QR check-in otherwise",
+        });
+      }
+      const shift = input.shiftId
+        ? await tx.shift.findFirst({ where: { id: input.shiftId, tenantId, propertyId: input.propertyId } })
+        : null;
+      if (input.shiftId && !shift) throw new NotFoundException({ code: "SHIFT_NOT_FOUND", message: "Shift not found for this property" });
+
+      let withinGeofence = false;
+      if (wantsGeo && shift?.geofenceLat != null && shift?.geofenceLng != null && shift.geofenceRadiusMeters > 0) {
+        const dist = haversineMeters(
+          Number(shift.geofenceLat),
+          Number(shift.geofenceLng),
+          input.geoLat!,
+          input.geoLng!
+        );
+        withinGeofence = dist <= shift.geofenceRadiusMeters;
+      }
+      const status = wantsGeo && !withinGeofence ? AttendanceStatus.FLAGGED : AttendanceStatus.CHECKED_IN;
 
       return tx.attendanceRecord.create({
         data: {
@@ -208,7 +232,7 @@ export class WorkforceService {
           geoLng: input.geoLng ?? null,
           verificationMethod: input.verificationMethod,
           withinGeofence,
-          status: withinGeofence ? AttendanceStatus.CHECKED_IN : AttendanceStatus.FLAGGED,
+          status,
         },
       });
     });

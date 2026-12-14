@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { HousekeepingStatus, Prisma } from "@facility360/database";
 import {
   CreateHousekeepingZoneInput,
@@ -68,13 +68,29 @@ export class HousekeepingService {
       if (!zone) {
         throw new NotFoundException({ code: "ZONE_NOT_FOUND", message: "Housekeeping zone not found" });
       }
+
+      // Every checklist template task must be reported; incomplete work is
+      // recorded as PENDING for supervisor follow-up, never as COMPLETED.
+      const template = Array.isArray(zone.checklistTemplateJson)
+        ? (zone.checklistTemplateJson as unknown as string[])
+        : [];
+      const answered = new Set(input.checklistResults.map((r) => r.task));
+      const missing = template.filter((t) => !answered.has(t));
+      if (missing.length > 0) {
+        throw new BadRequestException({
+          code: "HK_CHECKLIST_INCOMPLETE",
+          message: `Checklist missing ${missing.length} required item(s): ${missing.slice(0, 5).join(", ")}`,
+        });
+      }
+      const allDone = input.checklistResults.every((r) => r.completed);
+
       return tx.housekeepingLog.create({
         data: {
           tenantId,
           zoneId: zone.id,
           staffId: ctx.userId,
           checklistResultsJson: input.checklistResults as unknown as Prisma.InputJsonValue,
-          status: HousekeepingStatus.COMPLETED,
+          status: allDone ? HousekeepingStatus.COMPLETED : HousekeepingStatus.PENDING,
         },
       });
     });
