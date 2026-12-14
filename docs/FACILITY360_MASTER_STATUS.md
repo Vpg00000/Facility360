@@ -154,3 +154,18 @@ MediaPicker is ready (`components/MediaPicker.tsx`). To wire WO evidence:
 FIXED in 19315f8: prompts for real labourMinutes + completionNotes on
 submit; verification notes on close. MediaPicker evidence wired in
 workforce WO queue (IN_PROGRESS rows) — attaches to work_orders entity.
+
+## Phase 3 — evidence/attachment chain COMPLETE (end-to-end)
+
+- `MediaPicker` (upload, entity-bound) + `MediaGallery` (signed-URL
+  thumbnails via GET /storage/media) shipped.
+- Wired: workforce WO queue (tech evidence), portal complaints
+  (resident attach + gallery), property-admin complaints desk
+  (attach + gallery + real resolution notes), property-admin WO table
+  (gallery for supervisor verification).
+- Fake-data sweep found & fixed: WO proof (45min/hardcoded notes),
+  WO verify (missing notes → 400 regression), HK QA 95 & 96 hardcoded,
+  complaint CSAT 5★/"Satisfied", complaint resolutionNotes
+  "Resolved by site team". All now prompt for real input.
+- Commits: 9b803e9, 3b35c9b (+ earlier ac524b1, f8f736c, 4a70661,
+  3a91f67, 7c2f154, 19315f8).
