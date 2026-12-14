@@ -101,3 +101,13 @@ into a shared predicate). Do NOT bypass with a flat tenantId filter.
    (work_orders/complaints) attachment exists in seed data.
 3. Then: portal gap-fill, mobile expansion, UX redesign, perf, regression.
 4. Non-superuser DB role still awaiting user authorisation for prod.
+
+## Phase 3 corrected — upload plumbing ALREADY EXISTS
+
+`apps/web/lib/media.ts` is a complete upload helper: `uploadMedia()`
+does presign→XHR PUT (with progress)→confirm, `getMediaUrl()` for
+signed reads. Categories already include `WORK_ORDER_EVIDENCE`,
+`COMPLAINT_ATTACHMENT`, `DOCUMENT`, `VENDOR_DOCUMENT`,
+`EMPLOYEE_DOCUMENT`. `CommunityFeed.tsx` is the reference consumer.
+Remaining work is ONLY per-module UI wiring: WO evidence picker,
+complaint attachment picker, then `GET /storage/media` for display.
