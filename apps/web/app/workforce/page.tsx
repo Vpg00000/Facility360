@@ -293,20 +293,24 @@ export default function WorkforcePage() {
                       <button
                         type="button"
                         className="btn btn-sm"
-                        onClick={() =>
+                        onClick={() => {
+                          const raw = window.prompt("Quality score 1–100:", "90");
+                          const score = raw ? Number.parseInt(raw, 10) : NaN;
+                          if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
+                          const notes = window.prompt("Inspection notes:", "") ?? "";
                           void runAction(
                             () =>
                               apiRequest(`/housekeeping/logs/${latestLog.id}/verify`, {
                                 method: "PATCH",
                                 token,
                                 tenantId,
-                                body: { qualityScore: 95, notes: "Clean & inspected" },
+                                body: { qualityScore: score, notes: notes || undefined },
                               }),
-                            "Zone QA verified (95/100)."
-                          )
-                        }
+                            `Zone QA verified (${score}/100).`
+                          );
+                        }}
                       >
-                        Verify QA (95%)
+                        Verify QA
                       </button>
                     )}
                   </div>
