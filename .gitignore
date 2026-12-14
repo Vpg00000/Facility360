@@ -16,6 +16,7 @@ out/
 build/
 coverage/
 *.tsbuildinfo
+.expo/
 
 # Logs & OS
 logs/

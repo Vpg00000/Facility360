@@ -1,0 +1,60 @@
+name: FACILITY360 CI & Security Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: facility360
+          POSTGRES_PASSWORD: facility360_ci_password
+          POSTGRES_DB: facility360
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @facility360/database db:generate
+      - run: pnpm --filter @facility360/database db:migrate
+        env:
+          DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+      - run: pnpm --filter @facility360/database db:seed
+        env:
+          DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+      - run: pnpm typecheck
+      - run: pnpm --filter @facility360/api build
+      - run: NODE_ENV=production pnpm --filter @facility360/web build
+      - run: pnpm --filter @facility360/realtime-gateway build
+      - run: pnpm --filter @facility360/background-workers build
+      - run: pnpm --filter @facility360/api test
+        env:
+          DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci_only_ephemeral_access_secret_32_chars_min
+          JWT_REFRESH_SECRET: ci_only_ephemeral_refresh_secret_32_chars_min
+          MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          RAZORPAY_KEY_SECRET: ci_ephemeral_razorpay_secret
+          RAZORPAY_WEBHOOK_SECRET: ci_ephemeral_webhook_secret

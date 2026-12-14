@@ -46,10 +46,15 @@ jobs:
           DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
       - run: pnpm typecheck
       - run: pnpm --filter @facility360/api build
-      - run: pnpm --filter @facility360/web build
+      - run: NODE_ENV=production pnpm --filter @facility360/web build
+      - run: pnpm --filter @facility360/realtime-gateway build
+      - run: pnpm --filter @facility360/background-workers build
       - run: pnpm --filter @facility360/api test
         env:
           DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+          REDIS_URL: redis://localhost:6379
           JWT_ACCESS_SECRET: ci_only_ephemeral_access_secret_32_chars_min
           JWT_REFRESH_SECRET: ci_only_ephemeral_refresh_secret_32_chars_min
           MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          RAZORPAY_KEY_SECRET: ci_ephemeral_razorpay_secret
+          RAZORPAY_WEBHOOK_SECRET: ci_ephemeral_webhook_secret
