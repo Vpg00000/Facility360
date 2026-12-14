@@ -522,6 +522,40 @@ export class StorageService {
     return { url, expiresIn: 900 }; // 15 min
   }
 
+  /**
+   * List confirmed media attachments for an entity, filtered through the same
+   * per-record authorisation used for signed URLs. Rows the caller cannot
+   * view are silently excluded rather than failing the whole list.
+   */
+  async listMedia(ctx: ServerAuthContext, entityType: string, entityId?: string) {
+    const tenantId = requireTenantId(ctx);
+
+    const rows = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.mediaAttachment.findMany({
+        where: {
+          tenantId,
+          entityType,
+          deletedAt: null,
+          isConfirmed: true,
+          ...(entityId ? { entityId } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      })
+    );
+
+    const viewable = [];
+    for (const row of rows) {
+      try {
+        await this.assertCanViewAttachment(ctx, tenantId, row);
+        viewable.push(row);
+      } catch {
+        // Not authorised for this record — exclude from the list.
+      }
+    }
+    return viewable;
+  }
+
   // ----------------------------------------------------------------
   // Storage usage helpers
   // ----------------------------------------------------------------

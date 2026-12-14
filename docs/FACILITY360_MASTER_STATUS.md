@@ -78,3 +78,16 @@ A `GET /storage/media?entityType=&entityId=` endpoint must reuse this
 same per-type logic — simplest correct design: fetch attachments for the
 entity, then run `assertCanViewAttachment` per row (or factor the switch
 into a shared predicate). Do NOT bypass with a flat tenantId filter.
+
+## Phase 3 — media list API (DONE, typecheck green)
+
+- `GET /api/v1/storage/media?entityType=&entityId=` added
+  (`storage.controller.ts` + `storage.service.ts listMedia`).
+- Returns confirmed, non-deleted attachments, max 200, newest first.
+- Per-row `assertCanViewAttachment` — unauthorized rows excluded, never
+  leaked; MEDIA_READ permission required.
+- Unblocks: WO evidence photos, complaint attachments, event images,
+  KYC docs — all share entityType/entityId binding already supported by
+  presign→confirm→attach flow.
+- Still needed for full M21: upload widget in web UI + per-module wiring
+  + document categories/folders/retention.

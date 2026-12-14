@@ -46,6 +46,20 @@ export class StorageController {
   }
 
   @RequirePermissions(PERMISSIONS.MEDIA_READ)
+  @Get("media")
+  async listMedia(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("entityType") entityType: string,
+    @Query("entityId") entityId?: string
+  ) {
+    if (!entityType) {
+      return { success: false, error: { code: "ENTITY_TYPE_REQUIRED", message: "entityType query param is required" } };
+    }
+    const data = await this.storageService.listMedia(user, entityType, entityId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.MEDIA_READ)
   @Get("url")
   async getSignedUrl(
     @CurrentUser() user: ServerAuthContext,
