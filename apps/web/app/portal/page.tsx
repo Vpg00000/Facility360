@@ -18,11 +18,13 @@ import {
   Users,
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
+import { CommunityFeed } from "../../components/CommunityFeed";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
 const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
+  { id: "feed", label: "Community Feed", icon: <Sparkles size={16} /> },
   { id: "visitors", label: "Visitor Passes", icon: <QrCode size={16} /> },
   { id: "complaints", label: "My Complaints", icon: <MessageSquareWarning size={16} /> },
   { id: "dues", label: "Dues & Receipts", icon: <CreditCard size={16} /> },
@@ -32,6 +34,7 @@ const RESIDENTIAL_NAV: NavItem[] = [
 
 const OFFICE_NAV: NavItem[] = [
   { id: "home", label: "My Workplace", icon: <Briefcase size={16} /> },
+  { id: "feed", label: "Community Feed", icon: <Sparkles size={16} /> },
   { id: "desks", label: "Desks & Meeting Rooms", icon: <Laptop size={16} /> },
   { id: "parking-req", label: "Parking & Office Requests", icon: <Car size={16} /> },
   { id: "directory", label: "Office Directory", icon: <Users size={16} /> },
@@ -217,6 +220,17 @@ export default function OccupantPortalPage() {
     >
       {error && <div className="error-box">{error}</div>}
       {notice && <div className="success-box">{notice}</div>}
+
+      {tab === "feed" && token && tenantId && activePropId && (
+        <CommunityFeed
+          token={token}
+          tenantId={tenantId}
+          propertyId={activePropId}
+          currentUserId={me.user.id}
+          canPost={me.permissions?.includes("comm:feed:create") ?? true}
+          canModerate={me.permissions?.includes("comm:feed:moderate") ?? false}
+        />
+      )}
 
       {tab === "home" && (
         <>

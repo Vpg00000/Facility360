@@ -54,6 +54,12 @@ import { MobileController } from "./modules/mobile/mobile.controller";
 import { MobileService } from "./modules/mobile/mobile.service";
 import { EnterpriseController } from "./modules/enterprise/enterprise.controller";
 import { EnterpriseService } from "./modules/enterprise/enterprise.service";
+import { NotificationsController } from "./modules/notifications/notifications.controller";
+import { NotificationsService } from "./modules/notifications/notifications.service";
+import { FeedController } from "./modules/community/feed.controller";
+import { FeedService } from "./modules/community/feed.service";
+import { StorageController } from "./modules/storage/storage.controller";
+import { StorageService } from "./modules/storage/storage.service";
 
 @Module({
   imports: [
@@ -91,6 +97,9 @@ import { EnterpriseService } from "./modules/enterprise/enterprise.service";
     SupportController,
     MobileController,
     EnterpriseController,
+    NotificationsController,
+    FeedController,
+    StorageController,
   ],
   providers: [
     PrismaService,
@@ -117,6 +126,9 @@ import { EnterpriseService } from "./modules/enterprise/enterprise.service";
     SaasService,
     MobileService,
     EnterpriseService,
+    NotificationsService,
+    FeedService,
+    StorageService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

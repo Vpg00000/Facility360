@@ -99,6 +99,17 @@ export const PERMISSIONS = {
   PROCUREMENT_APPROVE: "proc:orders:approve",
   INVENTORY_READ: "inv:stock:read",
   INVENTORY_MANAGE: "inv:stock:manage",
+
+  // Community Feed & Moderation
+  FEED_READ: "comm:feed:read",
+  FEED_POST: "comm:feed:create",
+  FEED_MODERATE: "comm:feed:moderate",
+  FEED_ADMIN: "comm:feed:manage",
+
+  // Media & Storage
+  MEDIA_UPLOAD: "media:uploads:create",
+  MEDIA_READ: "media:uploads:read",
+  STORAGE_ADMIN: "media:storage:manage",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -379,6 +390,13 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.WORKPLACE_READ,
       PERMISSIONS.WORKPLACE_BOOK,
       PERMISSIONS.WORKPLACE_MANAGE,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.FEED_MODERATE,
+      PERMISSIONS.FEED_ADMIN,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
+      PERMISSIONS.STORAGE_ADMIN,
     ],
   },
   {
@@ -499,6 +517,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.NOTICE_READ,
       PERMISSIONS.AMENITY_READ,
       PERMISSIONS.AMENITY_BOOK,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
@@ -517,6 +539,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.NOTICE_READ,
       PERMISSIONS.AMENITY_READ,
       PERMISSIONS.AMENITY_BOOK,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
@@ -535,6 +561,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.NOTICE_READ,
       PERMISSIONS.AMENITY_READ,
       PERMISSIONS.AMENITY_BOOK,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
@@ -555,6 +585,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.AMENITY_BOOK,
       PERMISSIONS.WORKPLACE_READ,
       PERMISSIONS.WORKPLACE_BOOK,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {

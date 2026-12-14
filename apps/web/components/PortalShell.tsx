@@ -1,15 +1,26 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut, Moon, Sun, ShieldCheck, Building2 } from "lucide-react";
+import { Bell, Building2, CheckCheck, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { apiRequest } from "../lib/api";
+import { formatIstDate } from "../lib/i18n";
 import { useSession } from "../lib/session";
 
 export interface NavItem {
   id: string;
   label: string;
   icon: React.ReactNode;
+}
+
+interface NotificationRow {
+  id: string;
+  category: string;
+  title: string;
+  body: string;
+  isRead: boolean;
+  createdAt: string;
 }
 
 export function PortalShell({
@@ -26,7 +37,48 @@ export function PortalShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { me, tenantId, switchTenant, theme, toggleTheme, logout } = useSession();
+  const { token, me, tenantId, switchTenant, theme, toggleTheme, locale, setLocale, t, logout } =
+    useSession();
+
+  const [bellOpen, setBellOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = async () => {
+    if (!token) return;
+    try {
+      const res = await apiRequest<{ items: NotificationRow[]; unreadCount: number }>(
+        "/notifications",
+        { token, tenantId }
+      );
+      setNotifications(res.items);
+      setUnreadCount(res.unreadCount);
+    } catch {
+      // ignore background notification poll failures cleanly
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      void loadNotifications();
+    }
+  }, [token, tenantId]);
+
+  const handleMarkAllRead = async () => {
+    if (!token) return;
+    await apiRequest("/notifications/read-all", { method: "POST", token, tenantId }).catch(
+      () => undefined
+    );
+    await loadNotifications();
+  };
+
+  const handleMarkOneRead = async (id: string) => {
+    if (!token) return;
+    await apiRequest(`/notifications/${id}/read`, { method: "PATCH", token, tenantId }).catch(
+      () => undefined
+    );
+    await loadNotifications();
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -62,11 +114,11 @@ export function PortalShell({
             {me?.user.fullName}
           </div>
           <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 8px 10px" }}>
-            {me?.roles.join(", ") || "Authenticated"}
+            {me?.roles.join(", ") || t("authenticated")}
           </div>
           <button type="button" className="nav-item" onClick={handleLogout}>
             <LogOut size={15} />
-            <span>Sign Out</span>
+            <span>{t("signOut")}</span>
           </button>
         </div>
       </aside>
@@ -77,7 +129,7 @@ export function PortalShell({
             {me?.user.isPlatformUser ? (
               <span className="badge badge-trial" style={{ gap: 6 }}>
                 <ShieldCheck size={13} />
-                Facility360 Platform Control
+                {t("platformControl")}
               </span>
             ) : me?.organisations && me.organisations.length > 0 ? (
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -99,7 +151,30 @@ export function PortalShell({
             ) : null}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setBellOpen((o) => !o);
+                if (!bellOpen) void loadNotifications();
+              }}
+              title={t("notifications")}
+            >
+              <Bell size={14} />
+              <span>{unreadCount > 0 ? `(${unreadCount})` : ""}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setLocale(locale === "en-IN" ? "hi-IN" : "en-IN")}
+              title="Switch Language (English / Hindi)"
+            >
+              <Languages size={14} />
+              <span>{locale === "en-IN" ? "EN" : "हिं"}</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-sm"
@@ -107,8 +182,61 @@ export function PortalShell({
               title="Toggle Light / Dark Theme"
             >
               {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-              <span>{theme === "dark" ? "Light" : "Dark"}</span>
+              <span>{theme === "dark" ? t("light") : t("dark")}</span>
             </button>
+
+            {bellOpen && (
+              <div
+                className="card"
+                style={{
+                  position: "absolute",
+                  top: "42px",
+                  right: 0,
+                  width: 340,
+                  maxHeight: 380,
+                  overflowY: "auto",
+                  zIndex: 50,
+                  boxShadow: "0 12px 30px rgba(0,0,0,0.35)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <strong style={{ fontSize: 13 }}>{t("notifications")}</strong>
+                  {unreadCount > 0 && (
+                    <button type="button" className="btn btn-sm" onClick={handleMarkAllRead}>
+                      <CheckCheck size={12} /> {t("markAllRead")}
+                    </button>
+                  )}
+                </div>
+                {notifications.length === 0 ? (
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("noNotifications")}</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        style={{
+                          padding: 8,
+                          borderRadius: 8,
+                          background: n.isRead ? "transparent" : "var(--bg)",
+                          border: "1px solid var(--border)",
+                          cursor: "pointer",
+                        }}
+                        onClick={() => {
+                          if (!n.isRead) void handleMarkOneRead(n.id);
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                          <span className="badge">{n.category}</span>
+                          <span style={{ color: "var(--text-muted)" }}>{formatIstDate(n.createdAt)}</span>
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>{n.title}</div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{n.body}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </header>
 

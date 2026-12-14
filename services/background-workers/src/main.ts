@@ -67,15 +67,153 @@ async function runPmSweep() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Birthday & Anniversary Worker
+// Runs daily at 01:30 UTC (07:00 IST) and creates system feed posts
+// for users who have opted in and given consent.
+// ---------------------------------------------------------------------------
+
+async function runBirthdaySweep() {
+  const today = new Date();
+  const mm = String(today.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(today.getUTCDate()).padStart(2, "0");
+
+  return withPlatformContext(async (tx) => {
+    // Cast to any because Prisma client needs regeneration after schema migration.
+    // These fields exist in the new migration; types will resolve after `prisma generate`.
+    const txAny = tx as any;
+
+    // Fetch profiles with DOB that have opted in and given consent
+    const profiles = await txAny.userProfile.findMany({
+      where: {
+        dateOfBirth: { not: null },
+        showBirthdayOnFeed: true,
+        birthdayConsentAt: { not: null },
+      },
+      include: {
+        user: {
+          include: {
+            memberships: { where: { status: "ACTIVE" } },
+          },
+        },
+      },
+    });
+
+    let created = 0;
+
+    for (const profile of profiles as any[]) {
+      if (!profile.dateOfBirth) continue;
+
+      const dob = new Date(profile.dateOfBirth);
+      const dobMm = String(dob.getUTCMonth() + 1).padStart(2, "0");
+      const dobDd = String(dob.getUTCDate()).padStart(2, "0");
+
+      if (dobMm !== mm || dobDd !== dd) continue;
+
+      for (const membership of profile.user.memberships as any[]) {
+        const tenantId = membership.tenantId;
+
+        const occupancies = await txAny.propertyOccupancy.findMany({
+          where: { userId: profile.userId, tenantId, isActive: true },
+          select: { propertyId: true },
+        });
+
+        for (const occ of occupancies as any[]) {
+          const settings = await txAny.propertyFeedSettings.findUnique({
+            where: {
+              tenantId_propertyId: { tenantId, propertyId: occ.propertyId },
+            },
+          });
+          if (settings && !settings.birthdayPostsEnabled) continue;
+
+          // Idempotent — don't create duplicate posts for today
+          const existing = await txAny.communityFeedPost.findFirst({
+            where: {
+              tenantId,
+              propertyId: occ.propertyId,
+              authorId: profile.userId,
+              postType: "BIRTHDAY",
+              createdAt: {
+                gte: new Date(`${today.getUTCFullYear()}-${mm}-${dd}T00:00:00Z`),
+                lt: new Date(`${today.getUTCFullYear()}-${mm}-${dd}T23:59:59Z`),
+              },
+            },
+          });
+          if (existing) continue;
+
+          await txAny.communityFeedPost.create({
+            data: {
+              tenantId,
+              propertyId: occ.propertyId,
+              authorId: profile.userId,
+              postType: "BIRTHDAY",
+              visibility: "PROPERTY",
+              status: "PUBLISHED",
+              content: `🎂 Wishing ${profile.fullName} a very Happy Birthday! 🥳`,
+              mediaKeys: [],
+              thumbnailKeys: [],
+              allowComments: true,
+              allowReactions: true,
+            },
+          });
+
+          const propertyMembers = await txAny.propertyOccupancy.findMany({
+            where: { tenantId, propertyId: occ.propertyId, isActive: true },
+            select: { userId: true },
+          });
+
+          for (const member of (propertyMembers as any[]).slice(0, 200)) {
+            if (member.userId === profile.userId) continue;
+            await txAny.notification.create({
+              data: {
+                tenantId,
+                userId: member.userId,
+                channel: "IN_APP",
+                category: "EVENT",
+                title: `🎂 Happy Birthday, ${profile.fullName}!`,
+                body: `Today is ${profile.fullName}'s birthday. Wish them well!`,
+                entityType: "community_feed_posts",
+                dedupeKey: `bday_${profile.userId}_${tenantId}_${occ.propertyId}_${today.getUTCFullYear()}${mm}${dd}`,
+                deliveryStatus: "DELIVERED",
+              },
+            }).catch(() => {});
+          }
+
+          created++;
+        }
+      }
+    }
+
+    return created;
+  });
+}
+
 async function bootstrap() {
   const pmQueue = new Queue("facility360-pm-sweep", { connection: redisConnection });
   await pmQueue.upsertJobScheduler("pm-sweep-15m", { every: 15 * 60 * 1000 }, { name: "sweep" });
 
-  const worker = new Worker(
+  const pmWorker = new Worker(
     "facility360-pm-sweep",
     async () => {
       const count = await runPmSweep();
       console.log(`[workers] PM sweep generated ${count} work orders`);
+    },
+    { connection: redisConnection }
+  );
+
+  // Birthday queue — runs daily at 01:30 UTC (07:00 IST)
+  const birthdayQueue = new Queue("facility360-birthday", { connection: redisConnection });
+  await birthdayQueue.upsertJobScheduler(
+    "birthday-daily-0130utc",
+    { pattern: "30 1 * * *" }, // cron: 01:30 UTC every day
+    { name: "birthday-check" }
+  );
+
+  const birthdayWorker = new Worker(
+    "facility360-birthday",
+    async () => {
+      const count = await runBirthdaySweep();
+      console.log(`[workers] Birthday sweep created ${count} feed posts`);
     },
     { connection: redisConnection }
   );
@@ -88,8 +226,10 @@ async function bootstrap() {
   healthServer.listen(Number(process.env.WORKERS_PORT ?? 4200));
 
   const shutdown = async () => {
-    await worker.close();
+    await pmWorker.close();
     await pmQueue.close();
+    await birthdayWorker.close();
+    await birthdayQueue.close();
     healthServer.close();
     process.exit(0);
   };

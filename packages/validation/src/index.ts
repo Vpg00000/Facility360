@@ -740,5 +740,167 @@ export type UpsertIntegrationInput = z.infer<typeof upsertIntegrationSchema>;
 export type AskAiInput = z.infer<typeof askAiSchema>;
 export type DpdpAnonymiseInput = z.infer<typeof dpdpAnonymiseSchema>;
 
+// ==========================================
+// PHASE 10: CENTRAL NOTIFICATIONS & MULTI-LANGUAGE LOCALE
+// ==========================================
+
+export const sendNotificationSchema = z.object({
+  targetUserId: z.string().uuid().optional(),
+  channel: z.enum(["IN_APP", "EMAIL", "SMS", "WHATSAPP", "PUSH"]).default("IN_APP"),
+  category: z.enum(["COMPLAINT", "WORK_ORDER", "SLA", "VISITOR", "PAYMENT", "EVENT", "EMERGENCY"]).default("WORK_ORDER"),
+  title: z.string().min(2).max(160),
+  body: z.string().min(2).max(1000),
+  entityType: z.string().max(60).optional(),
+  entityId: z.string().uuid().optional(),
+  dedupeKey: z.string().min(4).max(120).optional(),
+});
+
+export const updateNotificationPrefsSchema = z.object({
+  inAppEnabled: z.boolean().default(true),
+  emailEnabled: z.boolean().default(true),
+  smsEnabled: z.boolean().default(false),
+  whatsappEnabled: z.boolean().default(false),
+  pushEnabled: z.boolean().default(true),
+});
+
+export const updateLocaleSchema = z.object({
+  preferredLocale: z.enum(["en-IN", "hi-IN"]),
+});
+
+export type SendNotificationInput = z.infer<typeof sendNotificationSchema>;
+export type UpdateNotificationPrefsInput = z.infer<typeof updateNotificationPrefsSchema>;
+export type UpdateLocaleInput = z.infer<typeof updateLocaleSchema>;
+
+// ==========================================
+// COMMUNITY FEED, MODERATION & STORAGE
+// ==========================================
+
+export const updateBirthdayProfileSchema = z.object({
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional().nullable(),
+  anniversaryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  showBirthdayOnFeed: z.boolean().optional(),
+  showAnniversaryOnFeed: z.boolean().optional(),
+  birthdayConsentAccepted: z.boolean().optional(),
+});
+
+export const upsertFeedSettingsSchema = z.object({
+  propertyId: z.string().uuid(),
+  moderationPolicy: z.enum(["PRE_APPROVAL", "POST_AND_REPORT"]),
+  allowResidentPosts: z.boolean().default(true),
+  allowPhotoPosts: z.boolean().default(true),
+  allowVideoPosts: z.boolean().default(true),
+  allowComments: z.boolean().default(true),
+  allowReactions: z.boolean().default(true),
+  autoFlagReportCount: z.number().int().min(1).max(20).default(3),
+  maxPostMediaCount: z.number().int().min(1).max(20).default(10),
+  maxVideoMb: z.number().int().min(10).max(500).default(100),
+  birthdayPostsEnabled: z.boolean().default(true),
+  anniversaryPostsEnabled: z.boolean().default(false),
+});
+
+export const createFeedPostSchema = z.object({
+  propertyId: z.string().uuid(),
+  buildingId: z.string().uuid().optional(),
+  floorId: z.string().uuid().optional(),
+  postType: z.enum([
+    "TEXT", "PHOTO", "VIDEO", "EVENT_SHARE",
+    "BIRTHDAY", "ANNIVERSARY", "SYSTEM_NOTICE", "ACHIEVEMENT", "POLL_SHARE",
+  ]).default("TEXT"),
+  visibility: z.enum(["PROPERTY", "BUILDING", "FLOOR", "PRIVATE"]).default("PROPERTY"),
+  content: z.string().min(1).max(5000).optional(),
+  mediaKeys: z.array(z.string().min(5).max(300)).max(10).default([]),
+  linkedEventId: z.string().uuid().optional(),
+  linkedPollId: z.string().uuid().optional(),
+  allowComments: z.boolean().default(true),
+  allowReactions: z.boolean().default(true),
+}).refine(
+  (v) => v.content || v.mediaKeys.length > 0 || v.linkedEventId || v.linkedPollId,
+  { message: "Post must have content, media, or a linked event/poll" }
+);
+
+export const listFeedPostsSchema = z.object({
+  propertyId: z.string().uuid(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  postType: z.enum([
+    "TEXT", "PHOTO", "VIDEO", "EVENT_SHARE",
+    "BIRTHDAY", "ANNIVERSARY", "SYSTEM_NOTICE", "ACHIEVEMENT", "POLL_SHARE",
+  ]).optional(),
+  status: z.enum(["PENDING_APPROVAL", "PUBLISHED", "REJECTED", "HIDDEN", "REMOVED"]).optional(),
+});
+
+export const reactToPostSchema = z.object({
+  reaction: z.enum(["LIKE", "HEART", "CLAP", "CELEBRATE", "SUPPORT"]),
+});
+
+export const addCommentSchema = z.object({
+  content: z.string().min(1).max(2000),
+  parentId: z.string().uuid().optional(),
+});
+
+export const reportPostSchema = z.object({
+  reason: z.enum([
+    "SPAM", "OFFENSIVE", "MISINFORMATION",
+    "PRIVACY_VIOLATION", "INAPPROPRIATE_MEDIA", "OTHER",
+  ]),
+  detail: z.string().max(500).optional(),
+});
+
+export const moderatePostSchema = z.object({
+  action: z.enum(["APPROVE", "REJECT", "HIDE", "REMOVE", "PIN", "UNPIN"]),
+  note: z.string().max(500).optional(),
+});
+
+export const reviewReportSchema = z.object({
+  action: z.enum(["ACTION_TAKEN", "DISMISSED"]),
+  reviewNote: z.string().max(500).optional(),
+});
+
+export const blockUserSchema = z.object({
+  propertyId: z.string().uuid(),
+  blockedUserId: z.string().uuid(),
+});
+
+export const presignUploadSchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  category: z.enum([
+    "FEED_IMAGE", "FEED_VIDEO", "COMPLAINT_ATTACHMENT",
+    "WORK_ORDER_EVIDENCE", "DOCUMENT", "PROFILE_AVATAR",
+    "EMPLOYEE_DOCUMENT", "VENDOR_DOCUMENT",
+  ]),
+  fileName: z.string().min(1).max(200),
+  mimeType: z.string().min(3).max(80),
+  sizeBytes: z.number().int().positive().max(500 * 1024 * 1024), // 500 MB hard cap
+});
+
+export const confirmUploadSchema = z.object({
+  objectKey: z.string().min(5).max(300),
+  entityType: z.string().min(2).max(60),
+  entityId: z.string().uuid().optional(),
+  widthPx: z.number().int().positive().optional(),
+  heightPx: z.number().int().positive().optional(),
+  durationSecs: z.number().int().positive().optional(),
+});
+
+export const setStorageQuotaSchema = z.object({
+  tenantId: z.string().uuid(),
+  quotaBytes: z.number().int().positive(),
+});
+
+export type UpdateBirthdayProfileInput = z.infer<typeof updateBirthdayProfileSchema>;
+export type UpsertFeedSettingsInput = z.infer<typeof upsertFeedSettingsSchema>;
+export type CreateFeedPostInput = z.infer<typeof createFeedPostSchema>;
+export type ListFeedPostsInput = z.infer<typeof listFeedPostsSchema>;
+export type ReactToPostInput = z.infer<typeof reactToPostSchema>;
+export type AddCommentInput = z.infer<typeof addCommentSchema>;
+export type ReportPostInput = z.infer<typeof reportPostSchema>;
+export type ModeratePostInput = z.infer<typeof moderatePostSchema>;
+export type ReviewReportInput = z.infer<typeof reviewReportSchema>;
+export type BlockUserInput = z.infer<typeof blockUserSchema>;
+export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
+export type ConfirmUploadInput = z.infer<typeof confirmUploadSchema>;
+export type SetStorageQuotaInput = z.infer<typeof setStorageQuotaSchema>;
+
+
 
 

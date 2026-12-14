@@ -130,19 +130,32 @@ model User {
   parkingReservations  ParkingReservation[]
   workplaceRequests    WorkplaceRequest[]
   devices              UserDevice[]
+  feedPosts            CommunityFeedPost[]  @relation("FeedPostAuthor")
+  feedComments         FeedPostComment[]    @relation("FeedCommentAuthor")
+  feedReactions        FeedPostReaction[]   @relation("FeedReactionUser")
+  feedReports          FeedPostReport[]     @relation("FeedReporter")
+  blockedByUsers       CommunityUserBlock[] @relation("BlockedUser")
+  blockedUsers         CommunityUserBlock[] @relation("BlockerUser")
+  uploadedMedia        MediaAttachment[]    @relation("MediaUploader")
 
   @@map("users")
 }
 
 model UserProfile {
-  id              String   @id @default(uuid()) @db.Uuid
-  userId          String   @unique @map("user_id") @db.Uuid
-  fullName        String   @map("full_name") @db.VarChar(150)
-  preferredLocale String   @default("en-IN") @map("preferred_locale") @db.VarChar(16)
-  timezone        String   @default("Asia/Kolkata") @map("timezone") @db.VarChar(64)
-  avatarKey       String?  @map("avatar_key")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @unique @map("user_id") @db.Uuid
+  fullName              String    @map("full_name") @db.VarChar(150)
+  preferredLocale       String    @default("en-IN") @map("preferred_locale") @db.VarChar(16)
+  timezone              String    @default("Asia/Kolkata") @map("timezone") @db.VarChar(64)
+  avatarKey             String?   @map("avatar_key")
+  dateOfBirth           DateTime? @map("date_of_birth") @db.Date
+  anniversaryDate       DateTime? @map("anniversary_date") @db.Date
+  showBirthdayOnFeed    Boolean   @default(true) @map("show_birthday_on_feed")
+  showAnniversaryOnFeed Boolean   @default(false) @map("show_anniversary_on_feed")
+  birthdayConsentAt     DateTime? @map("birthday_consent_at")
+  moveInDate            DateTime? @map("move_in_date") @db.Date
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -247,6 +260,13 @@ model Organisation {
   integrationLogs     IntegrationLog[]
   aiInsightLogs       AiInsightLog[]
   dpdpRequests        DpdpPrivacyRequest[]
+  notifications       Notification[]
+  feedSettings        PropertyFeedSettings[]
+  feedPosts           CommunityFeedPost[]
+  mediaAttachments    MediaAttachment[]
+  uploadTokens        UploadToken[]
+  storageUsage        TenantStorageUsage?
+  storageAlertLogs    StorageAlertLog[]
 
   @@index([status])
   @@map("organisations")
@@ -573,6 +593,7 @@ model Property {
   invoices            Invoice[]
   expenses            Expense[]
   utilityReadings     UtilityMeterReading[]
+  feedSettings        PropertyFeedSettings?
 
   @@unique([tenantId, code])
   @@index([tenantId, category])
@@ -2349,6 +2370,352 @@ model DpdpPrivacyRequest {
   @@index([tenantId, subjectUserId, createdAt])
   @@map("dpdp_privacy_requests")
 }
+
+// ==========================================
+// PHASE 10: CENTRAL NOTIFICATIONS & PREFERENCES
+// ==========================================
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  channel        String    @default("IN_APP") @db.VarChar(20)
+  category       String    @db.VarChar(40)
+  title          String    @db.VarChar(160)
+  body           String
+  entityType     String?   @map("entity_type") @db.VarChar(60)
+  entityId       String?   @map("entity_id") @db.Uuid
+  dedupeKey      String?   @map("dedupe_key") @db.VarChar(120)
+  deliveryStatus String    @default("DELIVERED") @map("delivery_status") @db.VarChar(24)
+  isRead         Boolean   @default(false) @map("is_read")
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, dedupeKey])
+  @@index([tenantId, userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  inAppEnabled    Boolean  @default(true) @map("in_app_enabled")
+  emailEnabled    Boolean  @default(true) @map("email_enabled")
+  smsEnabled      Boolean  @default(false) @map("sms_enabled")
+  whatsappEnabled Boolean  @default(false) @map("whatsapp_enabled")
+  pushEnabled     Boolean  @default(true) @map("push_enabled")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, userId])
+  @@map("notification_preferences")
+}
+
+// ==========================================
+// COMMUNITY FEED, MODERATION & STORAGE
+// ==========================================
+
+enum FeedPostType {
+  TEXT
+  PHOTO
+  VIDEO
+  EVENT_SHARE
+  BIRTHDAY
+  ANNIVERSARY
+  SYSTEM_NOTICE
+  ACHIEVEMENT
+  POLL_SHARE
+}
+
+enum FeedPostVisibility {
+  PROPERTY
+  BUILDING
+  FLOOR
+  PRIVATE
+}
+
+enum FeedPostStatus {
+  PENDING_APPROVAL
+  PUBLISHED
+  REJECTED
+  HIDDEN
+  REMOVED
+}
+
+enum FeedReactionType {
+  LIKE
+  HEART
+  CLAP
+  CELEBRATE
+  SUPPORT
+}
+
+enum FeedReportReason {
+  SPAM
+  OFFENSIVE
+  MISINFORMATION
+  PRIVACY_VIOLATION
+  INAPPROPRIATE_MEDIA
+  OTHER
+}
+
+enum FeedReportStatus {
+  PENDING
+  REVIEWED
+  ACTION_TAKEN
+  DISMISSED
+}
+
+enum ModerationPolicy {
+  PRE_APPROVAL
+  POST_AND_REPORT
+}
+
+enum MediaCategory {
+  FEED_IMAGE
+  FEED_VIDEO
+  FEED_THUMBNAIL
+  COMPLAINT_ATTACHMENT
+  WORK_ORDER_EVIDENCE
+  DOCUMENT
+  PROFILE_AVATAR
+  EMPLOYEE_DOCUMENT
+  VENDOR_DOCUMENT
+}
+
+enum StorageAlertLevel {
+  WARN_75
+  WARN_90
+  CRITICAL_100
+}
+
+model PropertyFeedSettings {
+  id                      String           @id @default(uuid()) @db.Uuid
+  tenantId                String           @map("tenant_id") @db.Uuid
+  propertyId              String           @map("property_id") @db.Uuid
+  moderationPolicy        ModerationPolicy @default(POST_AND_REPORT) @map("moderation_policy")
+  allowResidentPosts      Boolean          @default(true) @map("allow_resident_posts")
+  allowPhotoPosts         Boolean          @default(true) @map("allow_photo_posts")
+  allowVideoPosts         Boolean          @default(true) @map("allow_video_posts")
+  allowComments           Boolean          @default(true) @map("allow_comments")
+  allowReactions          Boolean          @default(true) @map("allow_reactions")
+  autoFlagReportCount     Int              @default(3) @map("auto_flag_report_count")
+  maxPostMediaCount       Int              @default(10) @map("max_post_media_count")
+  maxVideoMb              Int              @default(100) @map("max_video_mb")
+  birthdayPostsEnabled    Boolean          @default(true) @map("birthday_posts_enabled")
+  anniversaryPostsEnabled Boolean          @default(false) @map("anniversary_posts_enabled")
+  createdBy               String           @map("created_by") @db.Uuid
+  updatedBy               String?          @map("updated_by") @db.Uuid
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, propertyId])
+  @@map("property_feed_settings")
+}
+
+model CommunityFeedPost {
+  id               String             @id @default(uuid()) @db.Uuid
+  tenantId         String             @map("tenant_id") @db.Uuid
+  propertyId       String             @map("property_id") @db.Uuid
+  buildingId       String?            @map("building_id") @db.Uuid
+  floorId          String?            @map("floor_id") @db.Uuid
+  authorId         String             @map("author_id") @db.Uuid
+  postType         FeedPostType       @default(TEXT) @map("post_type")
+  visibility       FeedPostVisibility @default(PROPERTY)
+  status           FeedPostStatus     @default(PUBLISHED)
+  content          String?
+  mediaKeys        Json               @default("[]") @map("media_keys")
+  thumbnailKeys    Json               @default("[]") @map("thumbnail_keys")
+  linkedEventId    String?            @map("linked_event_id") @db.Uuid
+  linkedPollId     String?            @map("linked_poll_id") @db.Uuid
+  isPinned         Boolean            @default(false) @map("is_pinned")
+  allowComments    Boolean            @default(true) @map("allow_comments")
+  allowReactions   Boolean            @default(true) @map("allow_reactions")
+  reactionsSummary Json               @default("{}") @map("reactions_summary")
+  commentsCount    Int                @default(0) @map("comments_count")
+  viewsCount       Int                @default(0) @map("views_count")
+  moderatedBy      String?            @map("moderated_by") @db.Uuid
+  moderatedAt      DateTime?          @map("moderated_at")
+  moderationNote   String?            @map("moderation_note")
+  approvedBy       String?            @map("approved_by") @db.Uuid
+  approvedAt       DateTime?          @map("approved_at")
+  rejectionReason  String?            @map("rejection_reason")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  deletedAt        DateTime?          @map("deleted_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author       User         @relation("FeedPostAuthor", fields: [authorId], references: [id])
+  comments     FeedPostComment[]
+  reactions    FeedPostReaction[]
+  reports      FeedPostReport[]
+
+  @@index([tenantId, propertyId, createdAt(sort: Desc)])
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@index([authorId])
+  @@map("community_feed_posts")
+}
+
+model FeedPostComment {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  postId    String    @map("post_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  content   String
+  parentId  String?   @map("parent_id") @db.Uuid
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  post    CommunityFeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author  User              @relation("FeedCommentAuthor", fields: [authorId], references: [id])
+  parent  FeedPostComment?  @relation("CommentThread", fields: [parentId], references: [id])
+  replies FeedPostComment[] @relation("CommentThread")
+
+  @@index([postId, createdAt])
+  @@map("feed_post_comments")
+}
+
+model FeedPostReaction {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  postId    String           @map("post_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  reaction  FeedReactionType
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  post CommunityFeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User              @relation("FeedReactionUser", fields: [userId], references: [id])
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@map("feed_post_reactions")
+}
+
+model FeedPostReport {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  postId      String           @map("post_id") @db.Uuid
+  reporterId  String           @map("reporter_id") @db.Uuid
+  reason      FeedReportReason @default(OTHER)
+  detail      String?
+  status      FeedReportStatus @default(PENDING)
+  reviewedBy  String?          @map("reviewed_by") @db.Uuid
+  reviewedAt  DateTime?        @map("reviewed_at")
+  reviewNote  String?          @map("review_note")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  post     CommunityFeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reporter User              @relation("FeedReporter", fields: [reporterId], references: [id])
+
+  @@unique([postId, reporterId])
+  @@index([postId, status])
+  @@map("feed_post_reports")
+}
+
+model CommunityUserBlock {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  blockerId  String   @map("blocker_id") @db.Uuid
+  blockedId  String   @map("blocked_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("BlockerUser", fields: [blockerId], references: [id])
+  blocked User @relation("BlockedUser", fields: [blockedId], references: [id])
+
+  @@unique([tenantId, propertyId, blockerId, blockedId])
+  @@map("community_user_blocks")
+}
+
+model MediaAttachment {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  uploadedBy   String        @map("uploaded_by") @db.Uuid
+  entityType   String        @map("entity_type")
+  entityId     String?       @map("entity_id") @db.Uuid
+  category     MediaCategory @default(FEED_IMAGE)
+  originalKey  String        @map("original_key")
+  thumbnailKey String?       @map("thumbnail_key")
+  fileName     String        @map("file_name")
+  mimeType     String        @map("mime_type")
+  sizeBytes    BigInt        @map("size_bytes")
+  widthPx      Int?          @map("width_px")
+  heightPx     Int?          @map("height_px")
+  durationSecs Int?          @map("duration_secs")
+  isConfirmed  Boolean       @default(false) @map("is_confirmed")
+  confirmedAt  DateTime?     @map("confirmed_at")
+  deletedAt    DateTime?     @map("deleted_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploader     User         @relation("MediaUploader", fields: [uploadedBy], references: [id])
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, uploadedBy])
+  @@map("media_attachments")
+}
+
+model UploadToken {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  requestedBy  String        @map("requested_by") @db.Uuid
+  objectKey    String        @unique @map("object_key")
+  presignedUrl String        @map("presigned_url")
+  expiresAt    DateTime      @map("expires_at")
+  isUsed       Boolean       @default(false) @map("is_used")
+  category     MediaCategory
+  maxSizeBytes BigInt        @map("max_size_bytes")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("upload_tokens")
+}
+
+model TenantStorageUsage {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @unique @map("tenant_id") @db.Uuid
+  usedBytes      BigInt             @default(0) @map("used_bytes")
+  quotaBytes     BigInt             @default(1073741824) @map("quota_bytes")
+  lastAlertLevel StorageAlertLevel? @map("last_alert_level")
+  lastAlertAt    DateTime?          @map("last_alert_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_storage_usage")
+}
+
+model StorageAlertLog {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @map("tenant_id") @db.Uuid
+  alertLevel  StorageAlertLevel @map("alert_level")
+  usedBytes   BigInt            @map("used_bytes")
+  quotaBytes  BigInt            @map("quota_bytes")
+  notifiedAt  DateTime          @default(now()) @map("notified_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, notifiedAt])
+  @@map("storage_alert_logs")
+}
+
+model DocNumberSequence {
+  tenantId   String @map("tenant_id") @db.Uuid
+  prefix     String @db.VarChar(16)
+  fiscalYear Int    @map("fiscal_year") @db.SmallInt
+  lastSeq    BigInt @default(0) @map("last_seq")
+
+  @@id([tenantId, prefix, fiscalYear])
+  @@map("doc_number_sequences")
+}
+
 
 
 

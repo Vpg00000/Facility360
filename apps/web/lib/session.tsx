@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { apiRequest } from "./api";
+import { SupportedLocale, translateUi } from "./i18n";
 
 export interface SessionOrg {
   id: string;
@@ -34,7 +35,10 @@ interface SessionContextValue {
   me: MePayload | null;
   loading: boolean;
   theme: "dark" | "light";
+  locale: SupportedLocale;
   toggleTheme: () => void;
+  setLocale: (next: SupportedLocale) => void;
+  t: (key: string) => string;
   setSessionTokens: (accessToken: string, refreshToken: string, tenantId?: string | null) => void;
   switchTenant: (tenantId: string) => void;
   logout: () => Promise<void>;
@@ -50,13 +54,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<MePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [locale, setLocaleState] = useState<SupportedLocale>("en-IN");
 
   useEffect(() => {
     const savedToken = localStorage.getItem("f360_access_token");
     const savedRefresh = localStorage.getItem("f360_refresh_token");
     const savedTenant = localStorage.getItem("f360_tenant_id");
     const savedTheme = (localStorage.getItem("f360_theme") as "dark" | "light") || "dark";
+    const savedLocale = (localStorage.getItem("f360_locale") as SupportedLocale) || "en-IN";
     setTheme(savedTheme);
+    setLocaleState(savedLocale);
     document.documentElement.setAttribute("data-theme", savedTheme);
 
     if (savedToken) {
@@ -134,6 +141,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute("data-theme", next);
   };
 
+  const setLocale = (next: SupportedLocale) => {
+    setLocaleState(next);
+    localStorage.setItem("f360_locale", next);
+    if (token) {
+      void apiRequest("/notifications/locale", {
+        method: "PATCH",
+        token,
+        tenantId,
+        body: { preferredLocale: next },
+      }).catch(() => undefined);
+    }
+  };
+
+  const t = (key: string) => translateUi(locale, key);
+
   const logout = async () => {
     if (token && refreshToken) {
       await apiRequest("/auth/logout", {
@@ -160,7 +182,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         me,
         loading,
         theme,
+        locale,
         toggleTheme,
+        setLocale,
+        t,
         setSessionTokens,
         switchTenant,
         logout,

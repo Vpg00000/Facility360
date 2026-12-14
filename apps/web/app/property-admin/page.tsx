@@ -18,6 +18,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
+import { FeedModerationPanel } from "../../components/FeedModerationPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
@@ -33,6 +34,7 @@ const NAV: NavItem[] = [
   { id: "sos", label: "SLA, Patrols & SOS", icon: <ShieldAlert size={16} /> },
   { id: "billing", label: "Maintenance Billing", icon: <CreditCard size={16} /> },
   { id: "community", label: "Events, Amenities & Notices", icon: <Calendar size={16} /> },
+  { id: "feed-moderation", label: "Feed Moderation", icon: <Megaphone size={16} /> },
 ];
 
 export default function PropertyAdminPage() {
@@ -657,6 +659,14 @@ export default function PropertyAdminPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {tab === "feed-moderation" && token && tenantId && selectedPropId && (
+        <FeedModerationPanel
+          token={token}
+          tenantId={tenantId}
+          propertyId={selectedPropId}
+        />
       )}
     </PortalShell>
   );
