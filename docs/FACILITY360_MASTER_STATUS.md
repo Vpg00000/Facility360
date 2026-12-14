@@ -91,3 +91,13 @@ into a shared predicate). Do NOT bypass with a flat tenantId filter.
   presign→confirm→attach flow.
 - Still needed for full M21: upload widget in web UI + per-module wiring
   + document categories/folders/retention.
+
+## Next-session starting point
+
+1. Web upload widget: presign→PUT→confirm flow exists in
+   `apps/api/test/storage.e2e-spec.ts` as reference; needs a reusable
+   `<MediaUpload>` component + per-module wiring (WO evidence first).
+2. `GET /storage/media` needs an e2e test once a real entityType
+   (work_orders/complaints) attachment exists in seed data.
+3. Then: portal gap-fill, mobile expansion, UX redesign, perf, regression.
+4. Non-superuser DB role still awaiting user authorisation for prod.
