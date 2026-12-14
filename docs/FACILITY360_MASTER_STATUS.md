@@ -111,3 +111,11 @@ signed reads. Categories already include `WORK_ORDER_EVIDENCE`,
 `EMPLOYEE_DOCUMENT`. `CommunityFeed.tsx` is the reference consumer.
 Remaining work is ONLY per-module UI wiring: WO evidence picker,
 complaint attachment picker, then `GET /storage/media` for display.
+
+## Phase 3 — exact WO-evidence wiring recipe (verified)
+
+Backend chain is COMPLETE — no API changes needed:
+- `uploadMedia(file, auth, { category: "WORK_ORDER_EVIDENCE", entityType: "work_orders", entityId: woId })` in `lib/media.ts` handles presign→PUT→confirm.
+- `confirmUploadSchema` accepts entityType+entityId; `assertCanAttach` already authorises `work_orders` and `complaints` entityTypes.
+- Display: `GET /storage/media?entityType=work_orders&entityId=<woId>` then `getMediaUrl(key)` per row.
+- UI work remaining: file input on WO detail/action in `property-admin/page.tsx` + thumbnail list; same pattern for complaints (`COMPLAINT_ATTACHMENT`).
