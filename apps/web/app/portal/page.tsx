@@ -25,6 +25,7 @@ import { zonedDateKey } from "../../lib/dates";
 import { useSession } from "../../lib/session";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 import { TaskCentre } from "../../components/TaskCentre";
+import { MediaPicker } from "../../components/MediaPicker";
 
 const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
@@ -465,10 +466,22 @@ export default function OccupantPortalPage() {
                 { key: "priority", label: "Priority", render: (c) => c.priority },
                 { key: "status", label: "Status", render: (c) => <span className="badge badge-trial">{c.status}</span> },
                 {
+                  key: "attach", label: "Attach",
+                  render: (c) => c.status !== "CLOSED" ? (
+                    <MediaPicker auth={{ token, tenantId }} category="COMPLAINT_ATTACHMENT" entityType="complaints" entityId={c.id} maxFiles={3} />
+                  ) : null,
+                },
+                {
                   key: "confirm", label: "Confirm",
                   render: (c) =>
                     c.status === "RESOLVED" ? (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "CLOSED", rating: 5, feedback: "Satisfied" } }), "Ticket closed with 5★ rating.")}>Confirm &amp; Close</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                        const ratingRaw = window.prompt("Satisfaction rating 1–5:", "5");
+                        const rating = ratingRaw ? Number.parseInt(ratingRaw, 10) : NaN;
+                        if (!Number.isInteger(rating) || rating < 1 || rating > 5) { setError("Enter a rating between 1 and 5."); return; }
+                        const feedback = window.prompt("Feedback (optional):", "") ?? "";
+                        void runAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "CLOSED", rating, feedback: feedback || undefined } }), "Ticket closed.");
+                      }}>Confirm &amp; Close</button>
                     ) : null,
                 },
               ]}
