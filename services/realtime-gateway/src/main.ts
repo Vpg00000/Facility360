@@ -1,0 +1,62 @@
+import http from "http";
+import jwt from "jsonwebtoken";
+import Redis from "ioredis";
+import { Server } from "socket.io";
+
+const port = Number(process.env.REALTIME_PORT ?? 4100);
+const redisHost = process.env.REDIS_HOST ?? "localhost";
+const redisPort = Number(process.env.REDIS_PORT ?? 6379);
+
+const server = http.createServer((req, res) => {
+  if (req.url === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: "ok", service: "facility360-realtime" }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+const io = new Server(server, {
+  cors: { origin: process.env.WEB_ORIGIN ?? "http://localhost:3000", credentials: true },
+});
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token as string | undefined;
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (!token || !secret) {
+    return next(new Error("UNAUTHORIZED"));
+  }
+  try {
+    const payload = jwt.verify(token, secret) as { sub: string; email: string };
+    socket.data.userId = payload.sub;
+    return next();
+  } catch {
+    return next(new Error("INVALID_TOKEN"));
+  }
+});
+
+const sub = new Redis({ host: redisHost, port: redisPort });
+sub.subscribe("facility360:sos", "facility360:gate");
+sub.on("message", (channel, message) => {
+  try {
+    const evt = JSON.parse(message) as { tenantId?: string; propertyId?: string };
+    if (evt.tenantId && evt.propertyId) {
+      io.to(`tenant:${evt.tenantId}:property:${evt.propertyId}`).emit(channel, evt);
+    }
+  } catch {
+    // ignore malformed events
+  }
+});
+
+io.on("connection", (socket) => {
+  socket.on("subscribe:property", (payload: { tenantId: string; propertyId: string }) => {
+    if (payload?.tenantId && payload?.propertyId) {
+      socket.join(`tenant:${payload.tenantId}:property:${payload.propertyId}`);
+    }
+  });
+});
+
+server.listen(port, () => {
+  console.log(`[realtime] Socket.IO gateway listening on ${port}`);
+});

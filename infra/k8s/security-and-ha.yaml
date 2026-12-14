@@ -1,0 +1,196 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: facility360-prod
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Zero-Trust Default-Deny NetworkPolicy
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: facility360-prod
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow DNS resolution for all pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: facility360-prod
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Isolated BullMQ Workers Deployment (Reporting, Notifications, PM Schedules, Webhooks)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facility360-workers
+  namespace: facility360-prod
+  labels:
+    app: facility360-workers
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: facility360-workers
+  template:
+    metadata:
+      labels:
+        app: facility360-workers
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: workers
+          image: facility360/workers:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+---
+# Isolated Realtime Gateway (Visitor Gate Alerts, SOS, Guard Patrols)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facility360-realtime
+  namespace: facility360-prod
+  labels:
+    app: facility360-realtime
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: facility360-realtime
+  template:
+    metadata:
+      labels:
+        app: facility360-realtime
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: realtime
+          image: facility360/realtime:latest
+          ports:
+            - containerPort: 4100
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+---
+# Horizontal Pod Autoscalers
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: facility360-api-hpa
+  namespace: facility360-prod
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: facility360-api
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: facility360-workers-hpa
+  namespace: facility360-prod
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: facility360-workers
+  minReplicas: 2
+  maxReplicas: 15
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# Production TLS + WAF Edge Ingress
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facility360-edge
+  namespace: facility360-prod
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: app.facility360.in
+      http:
+        paths:
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: facility360-api
+                port:
+                  number: 4000
+          - path: /socket.io/
+            pathType: Prefix
+            backend:
+              service:
+                name: facility360-realtime
+                port:
+                  number: 4100
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: facility360-web
+                port:
+                  number: 3000

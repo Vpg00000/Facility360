@@ -9,15 +9,37 @@ import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
 import { TenantPermissionGuard } from "./common/guards/tenant-permission.guard";
 import { PrismaService } from "./common/prisma.service";
 import { HealthController } from "./health.controller";
+import { AmenitiesController } from "./modules/amenities/amenities.controller";
+import { AmenitiesService } from "./modules/amenities/amenities.service";
+import { AssetsController } from "./modules/assets/assets.controller";
+import { AssetsService } from "./modules/assets/assets.service";
 import { AuditService } from "./modules/audit/audit.service";
 import { AuthController } from "./modules/auth/auth.controller";
 import { AuthService } from "./modules/auth/auth.service";
+import { CommunityController } from "./modules/community/community.controller";
+import { CommunityService } from "./modules/community/community.service";
+import { ComplaintsController } from "./modules/complaints/complaints.controller";
+import { ComplaintsService } from "./modules/complaints/complaints.service";
+import { HousekeepingController } from "./modules/housekeeping/housekeeping.controller";
+import { HousekeepingService } from "./modules/housekeeping/housekeeping.service";
+import { OccupantsController } from "./modules/occupants/occupants.controller";
+import { OccupantsService } from "./modules/occupants/occupants.service";
+import { OperationsSecurityController } from "./modules/operations-security/operations-security.controller";
+import { OperationsSecurityService } from "./modules/operations-security/operations-security.service";
 import { OrganisationsController } from "./modules/organisations/organisations.controller";
 import { OrganisationsService } from "./modules/organisations/organisations.service";
 import { PlatformController } from "./modules/platform/platform.controller";
 import { PlatformService } from "./modules/platform/platform.service";
 import { PropertiesController } from "./modules/properties/properties.controller";
 import { PropertiesService } from "./modules/properties/properties.service";
+import { SocietyBillingController } from "./modules/society-billing/society-billing.controller";
+import { SocietyBillingService } from "./modules/society-billing/society-billing.service";
+import { VisitorsController } from "./modules/visitors/visitors.controller";
+import { VisitorsService } from "./modules/visitors/visitors.service";
+import { WorkOrdersController } from "./modules/work-orders/work-orders.controller";
+import { WorkOrdersService } from "./modules/work-orders/work-orders.service";
+import { WorkforceController } from "./modules/workforce/workforce.controller";
+import { WorkforceService } from "./modules/workforce/workforce.service";
 
 @Module({
   imports: [
@@ -37,6 +59,17 @@ import { PropertiesService } from "./modules/properties/properties.service";
     PlatformController,
     OrganisationsController,
     PropertiesController,
+    OccupantsController,
+    VisitorsController,
+    ComplaintsController,
+    CommunityController,
+    AmenitiesController,
+    SocietyBillingController,
+    AssetsController,
+    WorkOrdersController,
+    HousekeepingController,
+    WorkforceController,
+    OperationsSecurityController,
   ],
   providers: [
     PrismaService,
@@ -45,6 +78,17 @@ import { PropertiesService } from "./modules/properties/properties.service";
     PlatformService,
     OrganisationsService,
     PropertiesService,
+    OccupantsService,
+    VisitorsService,
+    ComplaintsService,
+    CommunityService,
+    AmenitiesService,
+    SocietyBillingService,
+    AssetsService,
+    WorkOrdersService,
+    HousekeepingService,
+    WorkforceService,
+    OperationsSecurityService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

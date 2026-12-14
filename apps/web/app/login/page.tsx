@@ -23,7 +23,12 @@ const DEMO_ACCOUNTS = [
   { label: "Platform Super Admin", email: "superadmin@facility360.in" },
   { label: "UVG Org Owner", email: "owner@uvg.example" },
   { label: "UVG Property Manager", email: "pm@uvg.example" },
-  { label: "UVG Resident", email: "resident@uvg.example" },
+  { label: "UVG Site Supervisor", email: "supervisor@uvg.example" },
+  { label: "UVG Technician", email: "tech@uvg.example" },
+  { label: "UVG Housekeeping", email: "hk@uvg.example" },
+  { label: "UVG Security Guard", email: "guard@uvg.example" },
+  { label: "UVG Resident (Owner)", email: "resident@uvg.example" },
+  { label: "UVG Family Member", email: "family@uvg.example" },
   { label: "UVG Office Employee", email: "employee@uvg.example" },
   { label: "Horizon Owner (Tenant 2)", email: "owner@horizon.example" },
 ];
@@ -74,9 +79,13 @@ export default function LoginPage() {
       ) {
         router.push("/org-admin");
       } else if (
-        me.roles.some((r) => ["PROPERTY_MANAGER", "FACILITY_MANAGER", "SITE_SUPERVISOR"].includes(r))
+        me.roles.some((r) => ["PROPERTY_MANAGER", "FACILITY_MANAGER", "SOCIETY_ADMIN"].includes(r))
       ) {
         router.push("/property-admin");
+      } else if (
+        me.roles.some((r) => ["TECHNICIAN", "HOUSEKEEPING_STAFF", "SECURITY_GUARD", "SITE_SUPERVISOR"].includes(r))
+      ) {
+        router.push("/workforce");
       } else {
         router.push("/portal");
       }

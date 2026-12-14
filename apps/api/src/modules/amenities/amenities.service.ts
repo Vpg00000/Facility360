@@ -1,0 +1,182 @@
+import crypto from "crypto";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { AmenityBookingStatus } from "@facility360/database";
+import { BookAmenityInput, CreateAmenityInput } from "@facility360/validation";
+import { PrismaService } from "../../common/prisma.service";
+import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import {
+  assertPropertyAccess,
+  propertyScopeWhere,
+  requireTenantId,
+} from "../../common/scope.helper";
+import { AuditService } from "../audit/audit.service";
+
+@Injectable()
+export class AmenitiesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService
+  ) {}
+
+  async listAmenities(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.amenity.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        include: {
+          property: { select: { id: true, name: true } },
+        },
+        orderBy: { name: "asc" },
+      })
+    );
+  }
+
+  async createAmenity(ctx: ServerAuthContext, input: CreateAmenityInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.amenity.create({
+        data: {
+          tenantId,
+          propertyId: input.propertyId,
+          name: input.name,
+          category: input.category,
+          capacity: input.capacity,
+          feePerSlotInr: input.feePerSlotInr,
+          requiresApproval: input.requiresApproval,
+        },
+      })
+    );
+  }
+
+  async listBookings(ctx: ServerAuthContext, amenityId?: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.amenityBooking.findMany({
+        where: {
+          tenantId,
+          ...propertyScopeWhere(ctx),
+          ...(amenityId ? { amenityId } : {}),
+        },
+        include: {
+          amenity: { select: { id: true, name: true, category: true } },
+          user: { select: { id: true, profile: { select: { fullName: true } } } },
+        },
+        orderBy: { startsAt: "asc" },
+      })
+    );
+  }
+
+  /**
+   * Conflict-free slot reservation using PostgreSQL row-level locking (`FOR UPDATE` on amenity)
+   * inside a tenant-scoped transaction so concurrent requests cannot double-book overlapping slots.
+   */
+  async bookSlot(ctx: ServerAuthContext, input: BookAmenityInput) {
+    const tenantId = requireTenantId(ctx);
+    const startsAt = new Date(input.startsAt);
+    const endsAt = new Date(input.endsAt);
+
+    if (endsAt <= startsAt) {
+      throw new BadRequestException({
+        code: "INVALID_BOOKING_WINDOW",
+        message: "endsAt must be after startsAt",
+      });
+    }
+
+    const booking = await this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT id FROM amenities WHERE id = ${input.amenityId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
+      const amenity = await tx.amenity.findFirst({
+        where: { id: input.amenityId, tenantId, isActive: true },
+      });
+      if (!amenity) {
+        throw new NotFoundException({ code: "AMENITY_NOT_FOUND", message: "Amenity not found" });
+      }
+      assertPropertyAccess(ctx, amenity.propertyId);
+
+      const overlapping = await tx.amenityBooking.findFirst({
+        where: {
+          tenantId,
+          amenityId: amenity.id,
+          status: {
+            in: [
+              AmenityBookingStatus.CONFIRMED,
+              AmenityBookingStatus.PENDING_APPROVAL,
+              AmenityBookingStatus.CHECKED_IN,
+            ],
+          },
+          startsAt: { lt: endsAt },
+          endsAt: { gt: startsAt },
+        },
+      });
+
+      if (overlapping) {
+        throw new ConflictException({
+          code: "SLOT_CONFLICT",
+          message: "Requested time slot overlaps an existing reservation",
+        });
+      }
+
+      const qrToken = `F360-AMN-${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
+
+      return tx.amenityBooking.create({
+        data: {
+          tenantId,
+          amenityId: amenity.id,
+          propertyId: amenity.propertyId,
+          userId: ctx.userId,
+          startsAt,
+          endsAt,
+          purpose: input.purpose ?? null,
+          feeInr: amenity.feePerSlotInr,
+          qrToken,
+          status: amenity.requiresApproval
+            ? AmenityBookingStatus.PENDING_APPROVAL
+            : AmenityBookingStatus.CONFIRMED,
+        },
+        include: {
+          amenity: { select: { id: true, name: true } },
+        },
+      });
+    });
+
+    await this.auditService.record({
+      tenantId,
+      actorId: ctx.userId,
+      action: "AMENITY_BOOKED",
+      entityType: "AmenityBooking",
+      entityId: booking.id,
+      metadata: { amenityId: input.amenityId, startsAt, endsAt },
+    });
+
+    return booking;
+  }
+
+  async cancelBooking(ctx: ServerAuthContext, bookingId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const booking = await tx.amenityBooking.findFirst({
+        where: { id: bookingId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!booking) {
+        throw new NotFoundException({ code: "BOOKING_NOT_FOUND", message: "Booking not found" });
+      }
+      return tx.amenityBooking.update({
+        where: { id: bookingId },
+        data: { status: AmenityBookingStatus.CANCELLED },
+      });
+    });
+  }
+}

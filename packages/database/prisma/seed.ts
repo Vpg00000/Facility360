@@ -341,7 +341,7 @@ async function main() {
     },
   });
 
-  await prisma.unit.upsert({
+  const apexSuite101 = await prisma.unit.upsert({
     where: {
       tenantId_floorId_unitNumber: {
         tenantId: uvg.id,
@@ -412,7 +412,7 @@ async function main() {
     },
   });
 
-  await prisma.unit.upsert({
+  const emeraldUnit501 = await prisma.unit.upsert({
     where: {
       tenantId_floorId_unitNumber: {
         tenantId: uvg.id,
@@ -455,20 +455,58 @@ async function main() {
       scopeEntityId: uvgSociety.id,
     },
     {
+      email: "family@uvg.example",
+      fullName: "Kabir Sharma (Emerald Family Member)",
+      roleCode: "FAMILY_MEMBER",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgSociety.id,
+    },
+    {
       email: "employee@uvg.example",
       fullName: "Rohan Verma (Apex Office Employee)",
       roleCode: "OFFICE_EMPLOYEE",
       scopeType: ScopeType.PROPERTY,
       scopeEntityId: uvgBusinessPark.id,
     },
+    {
+      email: "guard@uvg.example",
+      fullName: "Suresh Patil (Emerald Security Guard)",
+      roleCode: "SECURITY_GUARD",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgSociety.id,
+    },
+    {
+      email: "tech@uvg.example",
+      fullName: "Deepak Yadav (UVG HVAC Technician)",
+      roleCode: "TECHNICIAN",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgBusinessPark.id,
+    },
+    {
+      email: "hk@uvg.example",
+      fullName: "Lakshmi Devi (UVG Housekeeping Staff)",
+      roleCode: "HOUSEKEEPING_STAFF",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgBusinessPark.id,
+    },
+    {
+      email: "supervisor@uvg.example",
+      fullName: "Karan Mehta (UVG Site Supervisor)",
+      roleCode: "SITE_SUPERVISOR",
+      scopeType: ScopeType.PROPERTY,
+      scopeEntityId: uvgBusinessPark.id,
+    },
   ];
 
+  const seededUsersByEmail = new Map<string, string>();
   for (const u of uvgUsers) {
     const user = await upsertUser({
       email: u.email,
       fullName: u.fullName,
       passwordHash: demoPasswordHash,
     });
+    seededUsersByEmail.set(u.email, user.id);
+
     await prisma.organisationMember.upsert({
       where: { tenantId_userId: { tenantId: uvg.id, userId: user.id } },
       update: {},
@@ -495,6 +533,293 @@ async function main() {
         },
       });
     }
+  }
+
+  // Phase 2 UVG Seed: Occupancies, Notice, Poll, Amenity, Event, Maintenance Bill
+  const residentId = seededUsersByEmail.get("resident@uvg.example")!;
+  const familyId = seededUsersByEmail.get("family@uvg.example")!;
+  const employeeId = seededUsersByEmail.get("employee@uvg.example")!;
+  const orgOwnerId = seededUsersByEmail.get("owner@uvg.example")!;
+
+  await prisma.propertyOccupancy.upsert({
+    where: {
+      tenantId_unitId_userId_isActive: {
+        tenantId: uvg.id,
+        unitId: emeraldUnit501.id,
+        userId: residentId,
+        isActive: true,
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgSociety.id,
+      unitId: emeraldUnit501.id,
+      userId: residentId,
+      occupancyRole: "OWNER",
+      delegatedPermissions: { canViewDues: true, canPayMaintenance: true, canApproveVisitors: true },
+    },
+  });
+
+  await prisma.propertyOccupancy.upsert({
+    where: {
+      tenantId_unitId_userId_isActive: {
+        tenantId: uvg.id,
+        unitId: emeraldUnit501.id,
+        userId: familyId,
+        isActive: true,
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgSociety.id,
+      unitId: emeraldUnit501.id,
+      userId: familyId,
+      occupancyRole: "FAMILY_MEMBER",
+      delegatedPermissions: { canViewDues: false, canPayMaintenance: false, canApproveVisitors: true },
+    },
+  });
+
+  await prisma.propertyOccupancy.upsert({
+    where: {
+      tenantId_unitId_userId_isActive: {
+        tenantId: uvg.id,
+        unitId: apexSuite101.id,
+        userId: employeeId,
+        isActive: true,
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgBusinessPark.id,
+      unitId: apexSuite101.id,
+      userId: employeeId,
+      occupancyRole: "OFFICE_EMPLOYEE",
+    },
+  });
+
+  const existingAmenity = await prisma.amenity.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgSociety.id, name: "Emerald Clubhouse Banquet" },
+  });
+  if (!existingAmenity) {
+    await prisma.amenity.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgSociety.id,
+        name: "Emerald Clubhouse Banquet",
+        category: "CLUBHOUSE",
+        capacity: 80,
+        feePerSlotInr: 2500,
+        requiresApproval: false,
+      },
+    });
+  }
+
+  const existingNotice = await prisma.announcementPost.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgSociety.id },
+  });
+  if (!existingNotice) {
+    await prisma.announcementPost.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgSociety.id,
+        authorId: orgOwnerId,
+        title: "Annual Fire Safety & DG Mock Drill — Saturday 10:00 AM",
+        body: "All Emerald Wing A residents are requested to note the scheduled fire safety drill conducted by UVG Technical Services.",
+        category: "MAINTENANCE",
+        isPinned: true,
+      },
+    });
+  }
+
+  const existingEvent = await prisma.communityEvent.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgSociety.id },
+  });
+  if (!existingEvent) {
+    await prisma.communityEvent.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgSociety.id,
+        organiserId: residentId,
+        title: "Emerald Winter Cultural Evening",
+        description: "Music, kids activities, and community dinner at the Clubhouse Lawn.",
+        category: "CULTURAL",
+        location: "Emerald Clubhouse Lawn",
+        startsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        endsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
+        maxCapacity: 100,
+        registrationFeeInr: 0,
+        status: "PUBLISHED",
+        approvedById: orgOwnerId,
+      },
+    });
+  }
+
+  await prisma.maintenanceBill.upsert({
+    where: {
+      tenantId_unitId_billingMonth: {
+        tenantId: uvg.id,
+        unitId: emeraldUnit501.id,
+        billingMonth: "2026-12",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      propertyId: uvgSociety.id,
+      unitId: emeraldUnit501.id,
+      billNumber: "BILL-UVG-202612-A501",
+      billingMonth: "2026-12",
+      amountInr: 4500,
+      taxInr: 810,
+      lateFeeInr: 0,
+      totalInr: 5310,
+      dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+    },
+  });
+
+  // Phase 3 UVG Seed: Employees, Shifts, Assets, PM Schedule, Housekeeping Zone, SLA, Patrol Checkpoint
+  const techId = seededUsersByEmail.get("tech@uvg.example")!;
+  const hkId = seededUsersByEmail.get("hk@uvg.example")!;
+  const supervisorId = seededUsersByEmail.get("supervisor@uvg.example")!;
+  const guardId = seededUsersByEmail.get("guard@uvg.example")!;
+
+  const phase3Employees = [
+    { userId: techId, code: "UVG-EMP-101", dept: "Technical Maintenance", desig: "Senior HVAC Technician", propId: uvgBusinessPark.id },
+    { userId: hkId, code: "UVG-EMP-102", dept: "Housekeeping", desig: "Housekeeping Executive", propId: uvgBusinessPark.id },
+    { userId: supervisorId, code: "UVG-EMP-103", dept: "Site Operations", desig: "Site Supervisor", propId: uvgBusinessPark.id },
+    { userId: guardId, code: "UVG-EMP-104", dept: "Security", desig: "Security Guard", propId: uvgSociety.id },
+  ];
+
+  for (const emp of phase3Employees) {
+    await prisma.employee.upsert({
+      where: { userId: emp.userId },
+      update: {},
+      create: {
+        tenantId: uvg.id,
+        userId: emp.userId,
+        employeeCode: emp.code,
+        department: emp.dept,
+        designation: emp.desig,
+        primaryPropertyId: emp.propId,
+      },
+    });
+  }
+
+  const existingShift = await prisma.shift.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgBusinessPark.id, name: "Morning Shift (08:00-17:00)" },
+  });
+  if (!existingShift) {
+    await prisma.shift.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        name: "Morning Shift (08:00-17:00)",
+        startTime: "08:00",
+        endTime: "17:00",
+        geofenceLat: 12.9279,
+        geofenceLng: 77.6762,
+        geofenceRadiusMeters: 300,
+      },
+    });
+  }
+
+  let chillerAsset = await prisma.asset.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgBusinessPark.id, qrToken: "F360-AST-HVAC01" },
+  });
+  if (!chillerAsset) {
+    chillerAsset = await prisma.asset.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        name: "Main Chiller Unit HVAC-01",
+        category: "HVAC",
+        serialNumber: "TRN-CH-88412",
+        qrToken: "F360-AST-HVAC01",
+        locationLabel: "Apex Tower A — Rooftop Plant",
+        amcVendorName: "CoolTech HVAC Services",
+        purchaseCostInr: 1850000,
+      },
+    });
+  }
+
+  const existingPm = await prisma.maintenanceSchedule.findFirst({
+    where: { tenantId: uvg.id, assetId: chillerAsset.id },
+  });
+  if (!existingPm) {
+    await prisma.maintenanceSchedule.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        assetId: chillerAsset.id,
+        title: "Monthly Chiller Filter & Refrigerant Inspection",
+        frequency: "MONTHLY",
+        checklistTemplateJson: [
+          "Inspect suction & discharge pressure gauges",
+          "Clean condenser coils and air filters",
+          "Verify amperage draw and compressor vibration",
+        ] as unknown as Prisma.InputJsonValue,
+        nextDueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+      },
+    });
+  }
+
+  const existingHkZone = await prisma.housekeepingZone.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgBusinessPark.id, qrToken: "F360-HK-LOBBY-A" },
+  });
+  if (!existingHkZone) {
+    await prisma.housekeepingZone.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgBusinessPark.id,
+        name: "Tower A Main Lobby & Reception",
+        floorLabel: "Ground Floor",
+        frequency: "TWICE_DAILY",
+        qrToken: "F360-HK-LOBBY-A",
+        checklistTemplateJson: [
+          "Mop granite floor with disinfectant",
+          "Sanitize glass doors and reception desk",
+          "Empty waste bins and replace liners",
+        ] as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  await prisma.slaPolicy.upsert({
+    where: {
+      tenantId_targetType_priority: {
+        tenantId: uvg.id,
+        targetType: "WORK_ORDER",
+        priority: "URGENT",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      name: "Urgent Technical Response SLA",
+      targetType: "WORK_ORDER",
+      priority: "URGENT",
+      responseMinutes: 30,
+      resolutionMinutes: 240,
+      escalationRoleCode: "PROPERTY_MANAGER",
+    },
+  });
+
+  const existingPatrol = await prisma.patrolCheckpoint.findFirst({
+    where: { tenantId: uvg.id, propertyId: uvgSociety.id, qrToken: "F360-PTL-GATE1" },
+  });
+  if (!existingPatrol) {
+    await prisma.patrolCheckpoint.create({
+      data: {
+        tenantId: uvg.id,
+        propertyId: uvgSociety.id,
+        name: "Emerald Main Gate Checkpoint",
+        locationLabel: "Main Entry Boom Barrier",
+        qrToken: "F360-PTL-GATE1",
+      },
+    });
   }
 
   // 3. Second Independent Tenant (Horizon Realty Group) — proves strict isolation

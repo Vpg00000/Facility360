@@ -1,0 +1,267 @@
+import argon2 from "argon2";
+import crypto from "crypto";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { AttendanceStatus, ScopeType, UserStatus } from "@facility360/database";
+import { PERMISSIONS, hasAnyPermission } from "@facility360/permissions";
+import {
+  AttendanceCheckInInput,
+  CreateEmployeeInput,
+  CreateShiftInput,
+} from "@facility360/validation";
+import { PrismaService } from "../../common/prisma.service";
+import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import {
+  assertPropertyAccess,
+  propertyScopeWhere,
+  requireTenantId,
+} from "../../common/scope.helper";
+
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+@Injectable()
+export class WorkforceService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async listEmployees(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.employee.findMany({
+        where: { tenantId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              profile: { select: { fullName: true } },
+            },
+          },
+        },
+        orderBy: { employeeCode: "asc" },
+      })
+    );
+  }
+
+  async createEmployee(ctx: ServerAuthContext, input: CreateEmployeeInput) {
+    const tenantId = requireTenantId(ctx);
+    if (input.primaryPropertyId) assertPropertyAccess(ctx, input.primaryPropertyId);
+
+    const email = input.email.toLowerCase().trim();
+    const tempHash = await argon2.hash(crypto.randomBytes(16).toString("hex"));
+
+    return this.prisma.withPlatform(async (tx) => {
+      const existingCode = await tx.employee.findUnique({
+        where: { tenantId_employeeCode: { tenantId, employeeCode: input.employeeCode } },
+      });
+      if (existingCode) {
+        throw new ConflictException({
+          code: "EMPLOYEE_CODE_EXISTS",
+          message: "Employee code already exists",
+        });
+      }
+
+      let user = await tx.user.findUnique({ where: { email } });
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            email,
+            phone: input.phone,
+            passwordHash: tempHash,
+            status: UserStatus.ACTIVE,
+            profile: {
+              create: { fullName: input.fullName, preferredLocale: "en-IN", timezone: "Asia/Kolkata" },
+            },
+          },
+        });
+      }
+
+      await tx.organisationMember.upsert({
+        where: { tenantId_userId: { tenantId, userId: user.id } },
+        update: {},
+        create: { tenantId, userId: user.id, memberType: "WORKFORCE", createdBy: ctx.userId },
+      });
+
+      const role = await tx.role.findFirst({ where: { tenantId: null, code: input.roleCode } });
+      if (role) {
+        const assignment = await tx.userRoleAssignment.upsert({
+          where: { tenantId_userId_roleId: { tenantId, userId: user.id, roleId: role.id } },
+          update: {},
+          create: { tenantId, userId: user.id, roleId: role.id, assignedBy: ctx.userId },
+        });
+        const existingScope = await tx.accessScope.findFirst({ where: { assignmentId: assignment.id } });
+        if (!existingScope) {
+          await tx.accessScope.create({
+            data: {
+              tenantId,
+              assignmentId: assignment.id,
+              scopeType: input.primaryPropertyId ? ScopeType.PROPERTY : ScopeType.ORGANISATION,
+              scopeEntityId: input.primaryPropertyId ?? tenantId,
+            },
+          });
+        }
+      }
+
+      return tx.employee.create({
+        data: {
+          tenantId,
+          userId: user.id,
+          employeeCode: input.employeeCode,
+          department: input.department,
+          designation: input.designation,
+          primaryPropertyId: input.primaryPropertyId ?? null,
+        },
+        include: { user: { select: { id: true, email: true, profile: { select: { fullName: true } } } } },
+      });
+    });
+  }
+
+  async listShifts(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.shift.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        include: { property: { select: { id: true, name: true } } },
+      })
+    );
+  }
+
+  async createShift(ctx: ServerAuthContext, input: CreateShiftInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.shift.create({
+        data: {
+          tenantId,
+          propertyId: input.propertyId,
+          name: input.name,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          geofenceLat: input.geofenceLat ?? null,
+          geofenceLng: input.geofenceLng ?? null,
+          geofenceRadiusMeters: input.geofenceRadiusMeters,
+        },
+      })
+    );
+  }
+
+  async checkIn(ctx: ServerAuthContext, input: AttendanceCheckInInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const employee = await tx.employee.findFirst({
+        where: { tenantId, userId: ctx.userId },
+      });
+      if (!employee) {
+        throw new NotFoundException({
+          code: "EMPLOYEE_PROFILE_NOT_FOUND",
+          message: "No workforce employee profile linked to your account",
+        });
+      }
+
+      let withinGeofence = true;
+      if (input.shiftId && input.geoLat !== undefined && input.geoLng !== undefined) {
+        const shift = await tx.shift.findFirst({ where: { id: input.shiftId, tenantId } });
+        if (shift?.geofenceLat && shift?.geofenceLng) {
+          const dist = haversineMeters(
+            Number(shift.geofenceLat),
+            Number(shift.geofenceLng),
+            input.geoLat,
+            input.geoLng
+          );
+          withinGeofence = dist <= shift.geofenceRadiusMeters;
+        }
+      }
+
+      return tx.attendanceRecord.create({
+        data: {
+          tenantId,
+          employeeId: employee.id,
+          propertyId: input.propertyId,
+          shiftId: input.shiftId ?? null,
+          geoLat: input.geoLat ?? null,
+          geoLng: input.geoLng ?? null,
+          verificationMethod: input.verificationMethod,
+          withinGeofence,
+          status: withinGeofence ? AttendanceStatus.CHECKED_IN : AttendanceStatus.FLAGGED,
+        },
+      });
+    });
+  }
+
+  async checkOut(ctx: ServerAuthContext, recordId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const rec = await tx.attendanceRecord.findFirst({
+        where: { id: recordId, tenantId },
+        include: { employee: true },
+      });
+      if (!rec) {
+        throw new NotFoundException({ code: "ATTENDANCE_NOT_FOUND", message: "Attendance record not found" });
+      }
+      if (rec.employee.userId !== ctx.userId) {
+        throw new BadRequestException({ code: "SELF_CHECKOUT_ONLY", message: "Can only check out your own shift" });
+      }
+      return tx.attendanceRecord.update({
+        where: { id: recordId },
+        data: { checkOutAt: new Date(), status: AttendanceStatus.CHECKED_OUT },
+      });
+    });
+  }
+
+  async listAttendance(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    const canViewAll = hasAnyPermission(ctx.permissions, [
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.WORKFORCE_MANAGE,
+    ]);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.attendanceRecord.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+          ...(canViewAll ? {} : { employee: { userId: ctx.userId } }),
+        },
+        include: {
+          employee: {
+            select: {
+              employeeCode: true,
+              department: true,
+              user: { select: { profile: { select: { fullName: true } } } },
+            },
+          },
+          shift: { select: { name: true } },
+        },
+        orderBy: { checkInAt: "desc" },
+      })
+    );
+  }
+}

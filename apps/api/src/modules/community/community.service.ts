@@ -1,0 +1,376 @@
+import crypto from "crypto";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { EventRegistrationStatus, EventStatus } from "@facility360/database";
+import {
+  CreateEventInput,
+  CreateNoticeInput,
+  CreatePollInput,
+  RegisterEventInput,
+} from "@facility360/validation";
+import { PrismaService } from "../../common/prisma.service";
+import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import {
+  assertPropertyAccess,
+  propertyScopeWhere,
+  requireTenantId,
+} from "../../common/scope.helper";
+import { AuditService } from "../audit/audit.service";
+
+@Injectable()
+export class CommunityService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService
+  ) {}
+
+  // ---- NOTICES ----
+  async listNotices(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.announcementPost.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        include: {
+          property: { select: { id: true, name: true } },
+          author: { select: { id: true, profile: { select: { fullName: true } } } },
+        },
+        orderBy: [{ isPinned: "desc" }, { publishedAt: "desc" }],
+      })
+    );
+  }
+
+  async createNotice(ctx: ServerAuthContext, input: CreateNoticeInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.announcementPost.create({
+        data: {
+          tenantId,
+          propertyId: input.propertyId,
+          authorId: ctx.userId,
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          isPinned: input.isPinned,
+        },
+      })
+    );
+  }
+
+  // ---- POLLS ----
+  async listPolls(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.communityPoll.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        include: {
+          options: {
+            include: { _count: { select: { votes: true } } },
+          },
+          votes: {
+            where: { userId: ctx.userId },
+            select: { optionId: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    );
+  }
+
+  async createPoll(ctx: ServerAuthContext, input: CreatePollInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.communityPoll.create({
+        data: {
+          tenantId,
+          propertyId: input.propertyId,
+          question: input.question,
+          closesAt: new Date(input.closesAt),
+          options: {
+            create: input.options.map((label) => ({
+              tenantId,
+              label,
+            })),
+          },
+        },
+        include: { options: true },
+      })
+    );
+  }
+
+  async votePoll(ctx: ServerAuthContext, pollId: string, optionId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const poll = await tx.communityPoll.findFirst({
+        where: { id: pollId, tenantId, ...propertyScopeWhere(ctx) },
+        include: { options: true },
+      });
+      if (!poll) {
+        throw new NotFoundException({ code: "POLL_NOT_FOUND", message: "Poll not found" });
+      }
+      if (poll.closesAt < new Date()) {
+        throw new BadRequestException({ code: "POLL_CLOSED", message: "Poll has closed" });
+      }
+      if (!poll.options.some((o) => o.id === optionId)) {
+        throw new BadRequestException({ code: "INVALID_OPTION", message: "Option does not belong to poll" });
+      }
+
+      const existing = await tx.pollVote.findUnique({
+        where: { pollId_userId: { pollId, userId: ctx.userId } },
+      });
+      if (existing) {
+        throw new ConflictException({ code: "ALREADY_VOTED", message: "You have already voted in this poll" });
+      }
+
+      return tx.pollVote.create({
+        data: { tenantId, pollId, optionId, userId: ctx.userId },
+      });
+    });
+  }
+
+  // ---- EVENTS ----
+  async listEvents(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, async (tx) =>
+      tx.communityEvent.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        include: {
+          property: { select: { id: true, name: true } },
+          organiser: { select: { id: true, profile: { select: { fullName: true } } } },
+          registrations: {
+            where: { status: { not: EventRegistrationStatus.CANCELLED } },
+            select: { id: true, userId: true, guestCount: true, status: true, qrTicketToken: true },
+          },
+        },
+        orderBy: { startsAt: "asc" },
+      })
+    );
+  }
+
+  async createEvent(ctx: ServerAuthContext, input: CreateEventInput) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
+
+    const startsAt = new Date(input.startsAt);
+    const endsAt = new Date(input.endsAt);
+    if (endsAt <= startsAt) {
+      throw new BadRequestException({ code: "INVALID_EVENT_TIME", message: "endsAt must be after startsAt" });
+    }
+
+    const event = await this.prisma.withTenant(tenantId, async (tx) =>
+      tx.communityEvent.create({
+        data: {
+          tenantId,
+          propertyId: input.propertyId,
+          organiserId: ctx.userId,
+          title: input.title,
+          description: input.description,
+          category: input.category,
+          location: input.location,
+          startsAt,
+          endsAt,
+          maxCapacity: input.maxCapacity,
+          registrationFeeInr: input.registrationFeeInr,
+          status: EventStatus.PENDING_APPROVAL,
+        },
+      })
+    );
+
+    await this.auditService.record({
+      tenantId,
+      actorId: ctx.userId,
+      action: "EVENT_CREATED",
+      entityType: "CommunityEvent",
+      entityId: event.id,
+    });
+
+    return event;
+  }
+
+  async updateEventStatus(
+    ctx: ServerAuthContext,
+    eventId: string,
+    status: EventStatus
+  ) {
+    const tenantId = requireTenantId(ctx);
+    const updated = await this.prisma.withTenant(tenantId, async (tx) => {
+      const ev = await tx.communityEvent.findFirst({
+        where: { id: eventId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!ev) {
+        throw new NotFoundException({ code: "EVENT_NOT_FOUND", message: "Event not found" });
+      }
+      return tx.communityEvent.update({
+        where: { id: eventId },
+        data: {
+          status,
+          ...(status === EventStatus.APPROVED || status === EventStatus.PUBLISHED
+            ? { approvedById: ctx.userId }
+            : {}),
+        },
+      });
+    });
+
+    await this.auditService.record({
+      tenantId,
+      actorId: ctx.userId,
+      action: `EVENT_${status}`,
+      entityType: "CommunityEvent",
+      entityId: updated.id,
+    });
+    return updated;
+  }
+
+  async registerForEvent(
+    ctx: ServerAuthContext,
+    eventId: string,
+    input: RegisterEventInput
+  ) {
+    const tenantId = requireTenantId(ctx);
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      // Lock event row to safely enforce capacity & waitlist under concurrency
+      await tx.$executeRaw`SELECT id FROM community_events WHERE id = ${eventId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
+      const event = await tx.communityEvent.findFirst({
+        where: { id: eventId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!event) {
+        throw new NotFoundException({ code: "EVENT_NOT_FOUND", message: "Event not found" });
+      }
+      if (event.status !== EventStatus.PUBLISHED) {
+        throw new BadRequestException({
+          code: "EVENT_NOT_OPEN",
+          message: "Event is not published for registration",
+        });
+      }
+
+      const existing = await tx.eventRegistration.findUnique({
+        where: { eventId_userId: { eventId, userId: ctx.userId } },
+      });
+      if (existing && existing.status !== EventRegistrationStatus.CANCELLED) {
+        throw new ConflictException({
+          code: "ALREADY_REGISTERED",
+          message: "You are already registered for this event",
+        });
+      }
+
+      const confirmedRegs = await tx.eventRegistration.findMany({
+        where: { eventId, status: { in: [EventRegistrationStatus.CONFIRMED, EventRegistrationStatus.CHECKED_IN] } },
+        select: { guestCount: true },
+      });
+      const currentHeadcount = confirmedRegs.reduce((sum, r) => sum + 1 + r.guestCount, 0);
+      const requestedSeats = 1 + input.guestCount;
+      const regStatus =
+        currentHeadcount + requestedSeats <= event.maxCapacity
+          ? EventRegistrationStatus.CONFIRMED
+          : EventRegistrationStatus.WAITLISTED;
+
+      const qrTicketToken = `F360-EVT-${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
+
+      if (existing) {
+        return tx.eventRegistration.update({
+          where: { id: existing.id },
+          data: {
+            guestCount: input.guestCount,
+            status: regStatus,
+            qrTicketToken,
+          },
+        });
+      }
+
+      return tx.eventRegistration.create({
+        data: {
+          tenantId,
+          eventId,
+          userId: ctx.userId,
+          guestCount: input.guestCount,
+          qrTicketToken,
+          status: regStatus,
+        },
+      });
+    });
+  }
+
+  async cancelEventRegistration(ctx: ServerAuthContext, eventId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT id FROM community_events WHERE id = ${eventId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
+      const reg = await tx.eventRegistration.findUnique({
+        where: { eventId_userId: { eventId, userId: ctx.userId } },
+      });
+      if (!reg || reg.status === EventRegistrationStatus.CANCELLED) {
+        throw new NotFoundException({ code: "REGISTRATION_NOT_FOUND", message: "Active registration not found" });
+      }
+
+      const wasConfirmed = reg.status === EventRegistrationStatus.CONFIRMED;
+      const cancelled = await tx.eventRegistration.update({
+        where: { id: reg.id },
+        data: { status: EventRegistrationStatus.CANCELLED },
+      });
+
+      // Automatically promote first waitlisted user if capacity freed up
+      if (wasConfirmed) {
+        const nextWaitlisted = await tx.eventRegistration.findFirst({
+          where: { eventId, status: EventRegistrationStatus.WAITLISTED },
+          orderBy: { createdAt: "asc" },
+        });
+        if (nextWaitlisted) {
+          await tx.eventRegistration.update({
+            where: { id: nextWaitlisted.id },
+            data: { status: EventRegistrationStatus.CONFIRMED },
+          });
+        }
+      }
+
+      return cancelled;
+    });
+  }
+
+  async checkInEventTicket(ctx: ServerAuthContext, qrTicketToken: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const reg = await tx.eventRegistration.findFirst({
+        where: { tenantId, qrTicketToken },
+        include: { event: true },
+      });
+      if (!reg) {
+        throw new NotFoundException({ code: "TICKET_NOT_FOUND", message: "Event ticket not found" });
+      }
+      assertPropertyAccess(ctx, reg.event.propertyId);
+      if (reg.status !== EventRegistrationStatus.CONFIRMED) {
+        throw new BadRequestException({
+          code: "TICKET_NOT_CONFIRMED",
+          message: `Ticket cannot be checked in from status ${reg.status}`,
+        });
+      }
+      return tx.eventRegistration.update({
+        where: { id: reg.id },
+        data: { status: EventRegistrationStatus.CHECKED_IN, checkedInAt: new Date() },
+      });
+    });
+  }
+}
