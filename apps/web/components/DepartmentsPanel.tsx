@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil, Plus } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { ResponsiveTable } from "./ui";
 
 interface Department {
   id: string;
@@ -139,24 +140,28 @@ export function DepartmentsPanel({
       ) : departments.length === 0 ? (
         <div style={{ fontSize: 13, color: "var(--text-muted)" }}>No departments yet{canManage ? " — create the first one above." : "."}</div>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Name</th><th>Code</th><th>Workstations</th><th>Status</th>{canManage && <th>Actions</th>}</tr></thead>
-            <tbody>
-              {departments.map((d) => (
-                <tr key={d.id} style={{ opacity: d.isActive ? 1 : 0.55 }}>
-                  <td>
-                    {editing === d.id ? (
-                      <input className="input" style={{ maxWidth: 200 }} value={editName} onChange={(e) => setEditName(e.target.value)} />
-                    ) : (
-                      <strong>{d.name}</strong>
-                    )}
-                  </td>
-                  <td><span className="badge">{d.code}</span></td>
-                  <td>{d._count?.workstations ?? 0}</td>
-                  <td><span className={`badge ${d.isActive ? "badge-active" : ""}`}>{d.isActive ? "Active" : "Inactive"}</span></td>
-                  {canManage && (
-                    <td style={{ display: "flex", gap: 6 }}>
+        <ResponsiveTable
+          rows={departments}
+          rowKey={(d) => d.id}
+          rowStyle={(d) => ({ opacity: d.isActive ? 1 : 0.55 })}
+          columns={[
+            {
+              key: "name", label: "Name", primary: true,
+              render: (d) =>
+                editing === d.id ? (
+                  <input className="input" style={{ maxWidth: 200 }} value={editName} onChange={(e) => setEditName(e.target.value)} />
+                ) : (
+                  <strong>{d.name}</strong>
+                ),
+            },
+            { key: "code", label: "Code", render: (d) => <span className="badge">{d.code}</span> },
+            { key: "workstations", label: "Workstations", render: (d) => d._count?.workstations ?? 0 },
+            { key: "status", label: "Status", render: (d) => <span className={`badge ${d.isActive ? "badge-active" : ""}`}>{d.isActive ? "Active" : "Inactive"}</span> },
+            ...(canManage
+              ? [{
+                  key: "actions", label: "Actions",
+                  render: (d: Department) => (
+                    <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                       {editing === d.id ? (
                         <>
                           <button type="button" className="btn btn-sm btn-primary" onClick={() => saveRename(d.id)}>Save</button>
@@ -164,7 +169,7 @@ export function DepartmentsPanel({
                         </>
                       ) : (
                         <>
-                          <button type="button" className="btn btn-sm" title="Rename" onClick={() => { setEditing(d.id); setEditName(d.name); }}>
+                          <button type="button" className="btn btn-sm" title="Rename" aria-label={`Rename ${d.name}`} onClick={() => { setEditing(d.id); setEditName(d.name); }}>
                             <Pencil size={13} />
                           </button>
                           <button type="button" className="btn btn-sm" onClick={() => toggleActive(d)}>
@@ -172,13 +177,12 @@ export function DepartmentsPanel({
                           </button>
                         </>
                       )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </span>
+                  ),
+                }]
+              : []),
+          ]}
+        />
       )}
     </div>
   );

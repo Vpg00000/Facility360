@@ -61,6 +61,10 @@ import { FeedController } from "./modules/community/feed.controller";
 import { FeedService } from "./modules/community/feed.service";
 import { StorageController } from "./modules/storage/storage.controller";
 import { StorageService } from "./modules/storage/storage.service";
+import { SearchController } from "./modules/search/search.controller";
+import { SearchService } from "./modules/search/search.service";
+import { TasksController } from "./modules/tasks/tasks.controller";
+import { TasksService } from "./modules/tasks/tasks.service";
 
 @Module({
   imports: [
@@ -101,6 +105,8 @@ import { StorageService } from "./modules/storage/storage.service";
     NotificationsController,
     FeedController,
     StorageController,
+    SearchController,
+    TasksController,
   ],
   providers: [
     PrismaService,
@@ -131,6 +137,8 @@ import { StorageService } from "./modules/storage/storage.service";
     NotificationsService,
     FeedService,
     StorageService,
+    SearchService,
+    TasksService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

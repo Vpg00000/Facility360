@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Bot, Cpu, Gauge, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { DpdpAdminPanel } from "./DpdpAdminPanel";
+import { UtilityReadingsChart } from "./charts";
+import { ResponsiveTable } from "./ui";
 
 interface PropertyOption {
   id: string;
@@ -271,6 +273,8 @@ export function OrgIntelligenceTab({
         </div>
       )}
 
+      <UtilityReadingsChart readings={readings} />
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}><Gauge size={16} style={{ verticalAlign: "middle" }} /> Smart Utilities &amp; IoT Anomaly Monitor</h3>
         <form onSubmit={handleRecordReading} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
@@ -289,29 +293,27 @@ export function OrgIntelligenceTab({
           <button type="submit" className="btn btn-sm btn-primary">Ingest Reading</button>
         </form>
 
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Meter</th><th>Property</th><th>Type</th><th>Value</th><th>Source</th><th>Status</th></tr></thead>
-            <tbody>
-              {readings.slice(0, 8).map((r) => (
-                <tr key={r.id}>
-                  <td style={{ fontFamily: "monospace" }}>{r.meterCode}</td>
-                  <td>{r.property.name}</td>
-                  <td>{r.utilityType}</td>
-                  <td><strong>{Number(r.readingValue)} {r.unit}</strong></td>
-                  <td><span className="badge">{r.source}</span></td>
-                  <td>
-                    {r.isAnomaly ? (
-                      <span className="badge badge-danger"><AlertTriangle size={11} /> ANOMALY</span>
-                    ) : (
-                      <span className="badge badge-active">NORMAL</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable
+          rows={readings.slice(0, 8)}
+          rowKey={(r) => r.id}
+          emptyMessage="No meter readings recorded yet."
+          columns={[
+            { key: "meter", label: "Meter", primary: true, render: (r) => <span style={{ fontFamily: "monospace" }}>{r.meterCode}</span> },
+            { key: "property", label: "Property", render: (r) => r.property.name },
+            { key: "type", label: "Type", render: (r) => r.utilityType },
+            { key: "value", label: "Value", render: (r) => <strong>{Number(r.readingValue)} {r.unit}</strong> },
+            { key: "source", label: "Source", render: (r) => <span className="badge">{r.source}</span> },
+            {
+              key: "status", label: "Status",
+              render: (r) =>
+                r.isAnomaly ? (
+                  <span className="badge badge-danger"><AlertTriangle size={11} /> ANOMALY</span>
+                ) : (
+                  <span className="badge badge-active">NORMAL</span>
+                ),
+            },
+          ]}
+        />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>

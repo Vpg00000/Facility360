@@ -13,6 +13,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PageLoader, ResponsiveTable } from "../../components/ui";
 
 const NAV: NavItem[] = [
   { id: "attendance", label: "Shift & Attendance", icon: <Clock size={16} /> },
@@ -26,6 +27,13 @@ export default function WorkforcePage() {
   const router = useRouter();
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("attendance");
+
+  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -70,7 +78,7 @@ export default function WorkforcePage() {
     else if (token && tenantId) void loadAll();
   }, [loading, token, tenantId]);
 
-  if (loading || !me) return <main className="shell">Loading Workforce Console...</main>;
+  if (loading || !me) return <PageLoader label="Loading Workforce Console…" />;
 
   const runAction = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);
@@ -134,26 +142,24 @@ export default function WorkforcePage() {
 
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Recent Shift Attendance</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Employee</th><th>Check In</th><th>Geofence</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {attendance.map((a) => (
-                    <tr key={a.id}>
-                      <td><strong>{a.employee.user.profile?.fullName ?? a.employee.employeeCode}</strong></td>
-                      <td>{new Date(a.checkInAt).toLocaleString("en-IN")}</td>
-                      <td><span className={`badge ${a.withinGeofence ? "badge-active" : "badge-warn"}`}>{a.withinGeofence ? "Inside Site" : "Out of Fence"}</span></td>
-                      <td><span className="badge">{a.status}</span></td>
-                      <td>
-                        {!a.checkOutAt && (
-                          <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/workforce/attendance/${a.id}/check-out`, { method: "POST", token, tenantId }), "Checked out of shift.")}>Check Out</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={attendance}
+              rowKey={(a) => a.id}
+              emptyMessage="No attendance records yet."
+              columns={[
+                { key: "employee", label: "Employee", primary: true, render: (a) => <strong>{a.employee.user.profile?.fullName ?? a.employee.employeeCode}</strong> },
+                { key: "checkin", label: "Check In", render: (a) => new Date(a.checkInAt).toLocaleString("en-IN") },
+                { key: "geofence", label: "Geofence", render: (a) => <span className={`badge ${a.withinGeofence ? "badge-active" : "badge-warn"}`}>{a.withinGeofence ? "Inside Site" : "Out of Fence"}</span> },
+                { key: "status", label: "Status", render: (a) => <span className="badge">{a.status}</span> },
+                {
+                  key: "action", label: "Action",
+                  render: (a) =>
+                    !a.checkOutAt ? (
+                      <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/workforce/attendance/${a.id}/check-out`, { method: "POST", token, tenantId }), "Checked out of shift.")}>Check Out</button>
+                    ) : null,
+                },
+              ]}
+            />
           </div>
         </>
       )}
@@ -161,32 +167,32 @@ export default function WorkforcePage() {
       {tab === "work-orders" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Work Orders Queue</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>WO #</th><th>Task</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
-              <tbody>
-                {workOrders.map((wo) => (
-                  <tr key={wo.id}>
-                    <td style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</td>
-                    <td><strong>{wo.title}</strong></td>
-                    <td><span className="badge badge-warn">{wo.priority}</span></td>
-                    <td><span className="badge badge-trial">{wo.status}</span></td>
-                    <td style={{ display: "flex", gap: 6 }}>
-                      {(wo.status === "OPEN" || wo.status === "ASSIGNED") && (
-                        <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Work order started.")}>Start</button>
-                      )}
-                      {wo.status === "IN_PROGRESS" && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes: 45, completionNotes: "Checklist completed" } }), "Submitted for supervisor verification.")}>Submit Proof</button>
-                      )}
-                      {isSupervisor && wo.status === "PENDING_VERIFICATION" && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & completed.")}>Verify &amp; Close</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            rows={workOrders}
+            rowKey={(wo) => wo.id}
+            emptyMessage="No work orders assigned."
+            columns={[
+              { key: "wo", label: "WO #", primary: true, render: (wo) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</span> <strong>{wo.title}</strong></> },
+              { key: "priority", label: "Priority", render: (wo) => <span className="badge badge-warn">{wo.priority}</span> },
+              { key: "status", label: "Status", render: (wo) => <span className="badge badge-trial">{wo.status}</span> },
+              {
+                key: "action", label: "Action",
+                render: (wo) => (
+                  <span style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                    {(wo.status === "OPEN" || wo.status === "ASSIGNED") && (
+                      <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Work order started.")}>Start</button>
+                    )}
+                    {wo.status === "IN_PROGRESS" && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes: 45, completionNotes: "Checklist completed" } }), "Submitted for supervisor verification.")}>Submit Proof</button>
+                    )}
+                    {isSupervisor && wo.status === "PENDING_VERIFICATION" && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & completed.")}>Verify &amp; Close</button>
+                    )}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
       )}
 

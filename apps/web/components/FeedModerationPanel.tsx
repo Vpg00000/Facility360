@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle, Flag, Settings, XCircle } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { ResponsiveTable } from "./ui";
 
 interface PendingPost {
   id: string;
@@ -195,47 +196,35 @@ export function FeedModerationPanel({
           {reports.length === 0 ? (
             <div style={{ color: "var(--text-muted)", fontSize: 13 }}>No pending reports.</div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Reported Post</th>
-                    <th>Reason</th>
-                    <th>Reported By</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reports.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <div style={{ fontSize: 12, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {r.post.content ?? "(No text)"} <span className="badge">{r.post.postType}</span>
-                        </div>
-                      </td>
-                      <td><span className="badge badge-warn">{r.reason}</span></td>
-                      <td style={{ fontSize: 12 }}>{r.reporter.profile?.fullName ?? "Member"}</td>
-                      <td style={{ display: "flex", gap: 6 }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => reviewReport(r.id, r.post.id, "ACTION_TAKEN")}
-                        >
-                          Remove Post
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => reviewReport(r.id, r.post.id, "DISMISSED")}
-                        >
-                          Dismiss
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={reports}
+              rowKey={(r) => r.id}
+              columns={[
+                {
+                  key: "post", label: "Reported Post", primary: true,
+                  render: (r) => (
+                    <div style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {r.post.content ?? "(No text)"} <span className="badge">{r.post.postType}</span>
+                    </div>
+                  ),
+                },
+                { key: "reason", label: "Reason", render: (r) => <span className="badge badge-warn">{r.reason}</span> },
+                { key: "reporter", label: "Reported By", render: (r) => <span style={{ fontSize: 12 }}>{r.reporter.profile?.fullName ?? "Member"}</span> },
+                {
+                  key: "actions", label: "Actions",
+                  render: (r) => (
+                    <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => reviewReport(r.id, r.post.id, "ACTION_TAKEN")}>
+                        Remove Post
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={() => reviewReport(r.id, r.post.id, "DISMISSED")}>
+                        Dismiss
+                      </button>
+                    </span>
+                  ),
+                },
+              ]}
+            />
           )}
         </div>
       )}

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Bell, Building2, CheckCheck, Languages, LogOut, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
 import { io, type Socket } from "socket.io-client";
 import { apiRequest } from "../lib/api";
+import { useToast } from "./Toast";
+import { GlobalSearch } from "./SearchDialog";
 import { formatIstDate } from "../lib/i18n";
 import { useSession } from "../lib/session";
 
@@ -38,6 +40,7 @@ export function PortalShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const { token, me, tenantId, switchTenant, theme, toggleTheme, locale, setLocale, t, logout } =
     useSession();
 
@@ -77,7 +80,11 @@ export function PortalShell({
         transports: ["websocket"],
         reconnection: true,
       });
-      const onEvent = () => void loadNotifications();
+      const onEvent = (evt: { payload?: { title?: string } }) => {
+        void loadNotifications();
+        const title = evt?.payload?.title;
+        toast.info(title ? `Notification: ${title}` : "You have a new notification.");
+      };
       socket.on("notification:new", onEvent);
       socket.on("notification:broadcast", onEvent);
     } catch {
@@ -88,7 +95,7 @@ export function PortalShell({
       socket?.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, me?.user?.id]);
+  }, [token, me?.user?.id, toast]);
 
   const handleMarkAllRead = async () => {
     if (!token) return;
@@ -182,6 +189,7 @@ export function PortalShell({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
+            <GlobalSearch token={token} tenantId={tenantId} roles={me?.roles ?? []} />
             <button
               type="button"
               className="btn btn-sm"
@@ -190,6 +198,8 @@ export function PortalShell({
                 if (!bellOpen) void loadNotifications();
               }}
               title={t("notifications")}
+              aria-label={`${t("notifications")}${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+              aria-expanded={bellOpen}
             >
               <Bell size={14} />
               <span>{unreadCount > 0 ? `(${unreadCount})` : ""}</span>
@@ -200,6 +210,7 @@ export function PortalShell({
               className="btn btn-sm"
               onClick={() => setLocale(locale === "en-IN" ? "hi-IN" : "en-IN")}
               title="Switch Language (English / Hindi)"
+              aria-label="Switch language"
             >
               <Languages size={14} />
               <span>{locale === "en-IN" ? "EN" : "हिं"}</span>
@@ -210,6 +221,7 @@ export function PortalShell({
               className="btn btn-sm"
               onClick={toggleTheme}
               title="Toggle Light / Dark Theme"
+              aria-label="Toggle theme"
             >
               {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
               <span>{theme === "dark" ? t("light") : t("dark")}</span>

@@ -14,6 +14,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PageLoader } from "../../components/ui";
 
 interface PlatformDashboard {
   kpis: {
@@ -85,6 +86,13 @@ export default function SuperAdminPage() {
   const router = useRouter();
   const { token, me, loading } = useSession();
   const [tab, setTab] = useState("dashboard");
+
+  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [dashboard, setDashboard] = useState<PlatformDashboard | null>(null);
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [plans, setPlans] = useState<PlanRow[]>([]);
@@ -252,7 +260,7 @@ export default function SuperAdminPage() {
   };
 
   if (loading || !me) {
-    return <main className="shell">Loading Super Admin Console...</main>;
+    return <PageLoader label="Loading Super Admin Console…" />;
   }
 
   const k = dashboard?.kpis;

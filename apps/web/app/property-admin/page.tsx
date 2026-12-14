@@ -22,6 +22,9 @@ import { CommunityManager } from "../../components/CommunityManager";
 import { FeedModerationPanel } from "../../components/FeedModerationPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/ui";
+import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
+import { TaskCentre } from "../../components/TaskCentre";
 
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Property Dashboard", icon: <LayoutDashboard size={16} /> },
@@ -42,6 +45,13 @@ export default function PropertyAdminPage() {
   const router = useRouter();
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("dashboard");
+
+  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -151,7 +161,7 @@ export default function PropertyAdminPage() {
     else if (token && tenantId) void loadData();
   }, [loading, token, tenantId]);
 
-  if (loading || !me) return <main className="shell">Loading Property Operations...</main>;
+  if (loading || !me) return <PageLoader label="Loading Property Operations…" />;
 
   const handleAction = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);
@@ -227,6 +237,19 @@ export default function PropertyAdminPage() {
         </div>
       )}
 
+      {tab === "dashboard" && token && tenantId && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+          <StatusBreakdownChart title="Complaints by Status" records={complaints} />
+          <StatusBreakdownChart title="Complaints by Priority" records={complaints} field="priority" />
+          <MonthlyBillingChart bills={bills} />
+          <DailyCheckinsChart attendance={attendance} />
+        </div>
+      )}
+
+      {tab === "dashboard" && token && tenantId && me && (
+        <TaskCentre token={token} tenantId={tenantId} roles={me.roles} />
+      )}
+
       {tab === "occupants" && (
         <>
           <div className="card">
@@ -265,21 +288,17 @@ export default function PropertyAdminPage() {
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Unit Occupant Directory</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Unit</th><th>Name</th><th>Email</th><th>Role</th></tr></thead>
-                <tbody>
-                  {occupants.map((o) => (
-                    <tr key={o.id}>
-                      <td><strong>{o.unit.unitNumber}</strong></td>
-                      <td>{o.user.profile?.fullName ?? o.user.email}</td>
-                      <td>{o.user.email}</td>
-                      <td><span className="badge badge-trial">{o.occupancyRole}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={occupants}
+              rowKey={(o) => o.id}
+              emptyMessage="No occupants in this property yet."
+              columns={[
+                { key: "unit", label: "Unit", primary: true, render: (o) => <strong>{o.unit.unitNumber}</strong> },
+                { key: "name", label: "Name", render: (o) => o.user.profile?.fullName ?? o.user.email },
+                { key: "email", label: "Email", render: (o) => o.user.email },
+                { key: "role", label: "Role", render: (o) => <span className="badge badge-trial">{o.occupancyRole}</span> },
+              ]}
+            />
           </div>
         </>
       )}
@@ -315,60 +334,74 @@ export default function PropertyAdminPage() {
 
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Visitor Gate Log</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Visitor</th><th>Purpose</th><th>QR Pass</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {visitors.map((v) => (
-                    <tr key={v.id}>
-                      <td><strong>{v.visitorName}</strong><div style={{ fontSize: 11, color: "var(--text-muted)" }}>{v.visitorPhone}</div></td>
-                      <td>{v.purpose}</td>
-                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{v.qrToken}</td>
-                      <td><span className="badge badge-trial">{v.status}</span></td>
-                      <td>
-                        {v.status === "EXPECTED" && (
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/visitors/${v.id}/check-in`, { method: "POST", token, tenantId }), "Visitor checked in.")}>Check In</button>
-                        )}
-                        {v.status === "CHECKED_IN" && (
-                          <button type="button" className="btn btn-sm" onClick={() => void handleAction(() => apiRequest(`/visitors/${v.id}/check-out`, { method: "POST", token, tenantId }), "Visitor checked out.")}>Check Out</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={visitors}
+              rowKey={(v) => v.id}
+              emptyMessage="No visitor passes issued yet."
+              columns={[
+                {
+                  key: "visitor", label: "Visitor", primary: true,
+                  render: (v) => <><strong>{v.visitorName}</strong><div style={{ fontSize: 11, color: "var(--text-muted)" }}>{v.visitorPhone}</div></>,
+                },
+                { key: "purpose", label: "Purpose", render: (v) => v.purpose },
+                { key: "qr", label: "QR Pass", render: (v) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{v.qrToken}</span> },
+                { key: "status", label: "Status", render: (v) => <span className="badge badge-trial">{v.status}</span> },
+                {
+                  key: "action", label: "Action",
+                  render: (v) => (
+                    <span>
+                      {v.status === "EXPECTED" && (
+                        <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/visitors/${v.id}/check-in`, { method: "POST", token, tenantId }), "Visitor checked in.")}>Check In</button>
+                      )}
+                      {v.status === "CHECKED_IN" && (
+                        <button type="button" className="btn btn-sm" onClick={() => void handleAction(() => apiRequest(`/visitors/${v.id}/check-out`, { method: "POST", token, tenantId }), "Visitor checked out.")}>Check Out</button>
+                      )}
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         </>
       )}
 
       {tab === "complaints" && (
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Helpdesk Triage &amp; Resolution</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Ticket</th><th>Title</th><th>Reporter</th><th>Priority</th><th>Status</th><th>Workflow</th></tr></thead>
-              <tbody>
-                {complaints.map((c) => (
-                  <tr key={c.id}>
-                    <td style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</td>
-                    <td><strong>{c.title}</strong></td>
-                    <td>{c.reportedBy.profile?.fullName ?? "—"}</td>
-                    <td><span className="badge badge-warn">{c.priority}</span></td>
-                    <td><span className="badge badge-trial">{c.status}</span></td>
-                    <td style={{ display: "flex", gap: 6 }}>
-                      {c.status === "OPEN" && (
-                        <button type="button" className="btn btn-sm" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Complaint moved to IN_PROGRESS.")}>Start Work</button>
-                      )}
-                      {(c.status === "IN_PROGRESS" || c.status === "REOPENED") && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: "Resolved by site team" } }), "Complaint marked RESOLVED.")}>Resolve</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h3 style={{ margin: 0 }}>Helpdesk Triage &amp; Resolution</h3>
+            <ExportCsvButton
+              filename={`complaints-${selectedPropId}.csv`}
+              headers={["Ticket", "Title", "Reporter", "Priority", "Status"]}
+              rows={complaints.map((c) => [c.ticketNumber, c.title, c.reportedBy.profile?.fullName ?? "", c.priority, c.status])}
+            />
           </div>
+          <ResponsiveTable
+            rows={complaints}
+            rowKey={(c) => c.id}
+            emptyMessage="No complaints reported for this property."
+            columns={[
+              {
+                key: "ticket", label: "Ticket", primary: true,
+                render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong></>,
+              },
+              { key: "reporter", label: "Reporter", render: (c) => c.reportedBy.profile?.fullName ?? "—" },
+              { key: "priority", label: "Priority", render: (c) => <span className="badge badge-warn">{c.priority}</span> },
+              { key: "status", label: "Status", render: (c) => <span className="badge badge-trial">{c.status}</span> },
+              {
+                key: "actions", label: "Workflow",
+                render: (c) => (
+                  <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                    {c.status === "OPEN" && (
+                      <button type="button" className="btn btn-sm" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Complaint moved to IN_PROGRESS.")}>Start Work</button>
+                    )}
+                    {(c.status === "IN_PROGRESS" || c.status === "REOPENED") && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: "Resolved by site team" } }), "Complaint marked RESOLVED.")}>Resolve</button>
+                    )}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
       )}
 
@@ -407,29 +440,33 @@ export default function PropertyAdminPage() {
             </form>
           </div>
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Unit Maintenance Ledger</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Bill #</th><th>Unit</th><th>Month</th><th>Total</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {bills.map((b) => (
-                    <tr key={b.id}>
-                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{b.billNumber}</td>
-                      <td>{b.unit.unitNumber}</td>
-                      <td>{b.billingMonth}</td>
-                      <td>₹{Number(b.totalInr).toLocaleString("en-IN")}</td>
-                      <td>₹{Number(b.paidInr).toLocaleString("en-IN")}</td>
-                      <td><span className={`badge ${b.status === "PAID" ? "badge-active" : "badge-warn"}`}>{b.status}</span></td>
-                      <td>
-                        {b.status !== "PAID" && (
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "NEFT", referenceNo: `REF-${Date.now()}` } }), "Payment receipt recorded.")}>Record Full Payment</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <h3 style={{ margin: 0 }}>Unit Maintenance Ledger</h3>
+              <ExportCsvButton
+                filename={`maintenance-bills-${selectedPropId}.csv`}
+                headers={["Bill #", "Unit", "Month", "Total (INR)", "Paid (INR)", "Status"]}
+                rows={bills.map((b) => [b.billNumber, b.unit.unitNumber, b.billingMonth, Number(b.totalInr), Number(b.paidInr), b.status])}
+              />
             </div>
+            <ResponsiveTable
+              rows={bills}
+              rowKey={(b) => b.id}
+              emptyMessage="No bills issued yet."
+              columns={[
+                { key: "bill", label: "Bill #", primary: true, render: (b) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{b.billNumber} · {b.unit.unitNumber}</span> },
+                { key: "month", label: "Month", render: (b) => b.billingMonth },
+                { key: "total", label: "Total", render: (b) => `₹${Number(b.totalInr).toLocaleString("en-IN")}` },
+                { key: "paid", label: "Paid", render: (b) => `₹${Number(b.paidInr).toLocaleString("en-IN")}` },
+                { key: "status", label: "Status", render: (b) => <span className={`badge ${b.status === "PAID" ? "badge-active" : "badge-warn"}`}>{b.status}</span> },
+                {
+                  key: "action", label: "Action",
+                  render: (b) =>
+                    b.status !== "PAID" ? (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "NEFT", referenceNo: `REF-${Date.now()}` } }), "Payment receipt recorded.")}>Record Full Payment</button>
+                    ) : null,
+                },
+              ]}
+            />
           </div>
         </>
       )}
@@ -529,27 +566,24 @@ export default function PropertyAdminPage() {
 
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Active Work Orders &amp; PM Schedules ({pmSchedules.length} active plans)</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>WO #</th><th>Title</th><th>Type</th><th>Assignee</th><th>Status</th><th>Verify</th></tr></thead>
-                <tbody>
-                  {workOrders.map((wo) => (
-                    <tr key={wo.id}>
-                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</td>
-                      <td><strong>{wo.title}</strong></td>
-                      <td><span className="badge">{wo.type}</span></td>
-                      <td>{wo.assignedTo?.profile?.fullName ?? "Unassigned"}</td>
-                      <td><span className="badge badge-trial">{wo.status}</span></td>
-                      <td>
-                        {wo.status === "PENDING_VERIFICATION" && (
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & closed.")}>Approve Completion</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={workOrders}
+              rowKey={(wo) => wo.id}
+              emptyMessage="No work orders issued yet."
+              columns={[
+                { key: "wo", label: "WO #", primary: true, render: (wo) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</span> <strong>{wo.title}</strong></> },
+                { key: "type", label: "Type", render: (wo) => <span className="badge">{wo.type}</span> },
+                { key: "assignee", label: "Assignee", render: (wo) => wo.assignedTo?.profile?.fullName ?? "Unassigned" },
+                { key: "status", label: "Status", render: (wo) => <span className="badge badge-trial">{wo.status}</span> },
+                {
+                  key: "verify", label: "Verify",
+                  render: (wo) =>
+                    wo.status === "PENDING_VERIFICATION" ? (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & closed.")}>Approve Completion</button>
+                    ) : null,
+                },
+              ]}
+            />
           </div>
         </>
       )}
@@ -583,22 +617,18 @@ export default function PropertyAdminPage() {
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Asset Registry</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Asset</th><th>Category</th><th>Location</th><th>QR Token</th><th>Condition</th></tr></thead>
-                <tbody>
-                  {assets.map((a) => (
-                    <tr key={a.id}>
-                      <td><strong>{a.name}</strong></td>
-                      <td>{a.category}</td>
-                      <td>{a.locationLabel}</td>
-                      <td style={{ fontFamily: "monospace", color: "var(--accent)" }}>{a.qrToken}</td>
-                      <td><span className="badge badge-active">{a.condition}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={assets}
+              rowKey={(a) => a.id}
+              emptyMessage="No assets registered yet."
+              columns={[
+                { key: "asset", label: "Asset", primary: true, render: (a) => <strong>{a.name}</strong> },
+                { key: "category", label: "Category", render: (a) => a.category },
+                { key: "location", label: "Location", render: (a) => a.locationLabel },
+                { key: "qr", label: "QR Token", render: (a) => <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{a.qrToken}</span> },
+                { key: "condition", label: "Condition", render: (a) => <span className="badge badge-active">{a.condition}</span> },
+              ]}
+            />
           </div>
         </>
       )}
@@ -628,21 +658,17 @@ export default function PropertyAdminPage() {
       {tab === "workforce" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Workforce Directory &amp; Geo-Attendance</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Employee</th><th>Check In</th><th>Geofence</th><th>Status</th></tr></thead>
-              <tbody>
-                {attendance.map((a) => (
-                  <tr key={a.id}>
-                    <td><strong>{a.employee.user.profile?.fullName ?? a.employee.employeeCode}</strong></td>
-                    <td>{new Date(a.checkInAt).toLocaleString("en-IN")}</td>
-                    <td><span className={`badge ${a.withinGeofence ? "badge-active" : "badge-warn"}`}>{a.withinGeofence ? "Inside Site" : "Flagged"}</span></td>
-                    <td><span className="badge">{a.status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            rows={attendance}
+            rowKey={(a) => a.id}
+            emptyMessage="No attendance records yet."
+            columns={[
+              { key: "employee", label: "Employee", primary: true, render: (a) => <strong>{a.employee.user.profile?.fullName ?? a.employee.employeeCode}</strong> },
+              { key: "checkin", label: "Check In", render: (a) => new Date(a.checkInAt).toLocaleString("en-IN") },
+              { key: "geofence", label: "Geofence", render: (a) => <span className={`badge ${a.withinGeofence ? "badge-active" : "badge-warn"}`}>{a.withinGeofence ? "Inside Site" : "Flagged"}</span> },
+              { key: "status", label: "Status", render: (a) => <span className="badge">{a.status}</span> },
+            ]}
+          />
         </div>
       )}
 

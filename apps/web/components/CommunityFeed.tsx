@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { getMediaUrl, isAllowedImage, MAX_IMAGE_BYTES, uploadMedia } from "../lib/media";
+import { EmptyState, PostSkeleton } from "./ui";
 
 // ---- Types ----
 
@@ -134,7 +135,7 @@ export function CommunityFeed({
 }) {
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // first paint is a skeleton until the feed loads
   const [error, setError] = useState<string | null>(null);
 
   // Compose state
@@ -781,22 +782,27 @@ export function CommunityFeed({
       {/* Infinite scroll sentinel */}
       <div ref={sentinelRef} style={{ height: 1 }} />
 
-      {loading && (
-        <div style={{ textAlign: "center", padding: 20, color: "var(--text-muted)", fontSize: 13 }}>
-          Loading more posts...
+      {loading && posts.length > 0 && (
+        <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
+          <Loader2 size={18} className="spin" color="var(--text-muted)" />
+        </div>
+      )}
+
+      {loading && posts.length === 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <PostSkeleton />
+          <PostSkeleton />
+          <PostSkeleton />
         </div>
       )}
 
       {!loading && posts.length === 0 && (
-        <div
-          className="card"
-          style={{ textAlign: "center", padding: 40, color: "var(--text-muted)" }}
-        >
-          <Heart size={32} style={{ opacity: 0.3, marginBottom: 12 }} />
-          <div style={{ fontSize: 15, fontWeight: 600 }}>No posts yet</div>
-          <div style={{ fontSize: 13, marginTop: 6 }}>
-            {canPost ? "Be the first to share something with your community!" : "Check back later for community updates."}
-          </div>
+        <div className="card">
+          <EmptyState
+            icon={<Heart size={26} />}
+            title="No posts yet"
+            description={canPost ? "Be the first to share something with your community!" : "Check back later for community updates."}
+          />
         </div>
       )}
     </div>

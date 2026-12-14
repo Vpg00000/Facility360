@@ -22,6 +22,8 @@ import { CommunityFeed } from "../../components/CommunityFeed";
 import { DepartmentsPanel } from "../../components/DepartmentsPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PageLoader, ResponsiveTable } from "../../components/ui";
+import { TaskCentre } from "../../components/TaskCentre";
 
 const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
@@ -48,6 +50,13 @@ export default function OccupantPortalPage() {
   const router = useRouter();
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("home");
+
+  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -192,7 +201,7 @@ export default function OccupantPortalPage() {
     else if (token && tenantId) void loadAll();
   }, [loading, token, tenantId]);
 
-  if (loading || !me) return <main className="shell">Loading Occupant Portal...</main>;
+  if (loading || !me) return <PageLoader label="Loading Occupant Portal…" />;
 
   const isOffice =
     me.roles.includes("OFFICE_EMPLOYEE") ||
@@ -248,6 +257,10 @@ export default function OccupantPortalPage() {
               <ShieldAlert size={13} /> Emergency SOS Ready
             </span>
           </div>
+
+          {token && tenantId && (
+            <TaskCentre token={token} tenantId={tenantId} roles={me.roles} />
+          )}
 
           <div className="grid-kpi">
             <div className="card">
@@ -370,21 +383,17 @@ export default function OccupantPortalPage() {
 
           <div className="card">
             <h3 style={{ marginTop: 0 }}>My Visitor Invitations</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Visitor</th><th>Purpose</th><th>QR Pass Token</th><th>Status</th></tr></thead>
-                <tbody>
-                  {visitors.map((v) => (
-                    <tr key={v.id}>
-                      <td><strong>{v.visitorName}</strong></td>
-                      <td>{v.purpose}</td>
-                      <td style={{ fontFamily: "monospace", color: "var(--accent)" }}>{v.qrToken}</td>
-                      <td><span className="badge badge-trial">{v.status}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={visitors}
+              rowKey={(v) => v.id}
+              emptyMessage="No visitor passes issued yet."
+              columns={[
+                { key: "visitor", label: "Visitor", primary: true, render: (v) => <strong>{v.visitorName}</strong> },
+                { key: "purpose", label: "Purpose", render: (v) => v.purpose },
+                { key: "qr", label: "QR Pass Token", render: (v) => <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{v.qrToken}</span> },
+                { key: "status", label: "Status", render: (v) => <span className="badge badge-trial">{v.status}</span> },
+              ]}
+            />
           </div>
         </>
       )}
@@ -423,26 +432,26 @@ export default function OccupantPortalPage() {
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>My Tickets</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Ticket #</th><th>Title</th><th>Priority</th><th>Status</th><th>Confirm</th></tr></thead>
-                <tbody>
-                  {complaints.map((c) => (
-                    <tr key={c.id}>
-                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</td>
-                      <td><strong>{c.title}</strong></td>
-                      <td>{c.priority}</td>
-                      <td><span className="badge badge-trial">{c.status}</span></td>
-                      <td>
-                        {c.status === "RESOLVED" && (
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "CLOSED", rating: 5, feedback: "Satisfied" } }), "Ticket closed with 5★ rating.")}>Confirm &amp; Close</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={complaints}
+              rowKey={(c) => c.id}
+              emptyMessage="No complaints raised yet."
+              columns={[
+                {
+                  key: "ticket", label: "Ticket #", primary: true,
+                  render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong></>,
+                },
+                { key: "priority", label: "Priority", render: (c) => c.priority },
+                { key: "status", label: "Status", render: (c) => <span className="badge badge-trial">{c.status}</span> },
+                {
+                  key: "confirm", label: "Confirm",
+                  render: (c) =>
+                    c.status === "RESOLVED" ? (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "CLOSED", rating: 5, feedback: "Satisfied" } }), "Ticket closed with 5★ rating.")}>Confirm &amp; Close</button>
+                    ) : null,
+                },
+              ]}
+            />
           </div>
         </>
       )}
@@ -455,29 +464,26 @@ export default function OccupantPortalPage() {
               Financial dues and billing records are restricted to the Property Owner unless delegated.
             </div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Bill #</th><th>Month</th><th>Total</th><th>Paid</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {bills.map((b) => (
-                    <tr key={b.id}>
-                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{b.billNumber}</td>
-                      <td>{b.billingMonth}</td>
-                      <td>₹{Number(b.totalInr).toLocaleString("en-IN")}</td>
-                      <td>₹{Number(b.paidInr).toLocaleString("en-IN")}</td>
-                      <td><span className={`badge ${b.status === "PAID" ? "badge-active" : "badge-warn"}`}>{b.status}</span></td>
-                      <td>
-                        {b.status !== "PAID" ? (
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "UPI", referenceNo: `UPI-${Date.now()}` } }), "Payment successful! Receipt issued.")}>Pay via UPI</button>
-                        ) : (
-                          <span style={{ fontSize: 12, color: "var(--success)" }}>{b.receipts[0]?.receiptNumber}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={bills}
+              rowKey={(b) => b.id}
+              emptyMessage="No maintenance bills found."
+              columns={[
+                { key: "bill", label: "Bill #", primary: true, render: (b) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{b.billNumber} · {b.billingMonth}</span> },
+                { key: "total", label: "Total", render: (b) => `₹${Number(b.totalInr).toLocaleString("en-IN")}` },
+                { key: "paid", label: "Paid", render: (b) => `₹${Number(b.paidInr).toLocaleString("en-IN")}` },
+                { key: "status", label: "Status", render: (b) => <span className={`badge ${b.status === "PAID" ? "badge-active" : "badge-warn"}`}>{b.status}</span> },
+                {
+                  key: "action", label: "Action",
+                  render: (b) =>
+                    b.status !== "PAID" ? (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "UPI", referenceNo: `UPI-${Date.now()}` } }), "Payment successful! Receipt issued.")}>Pay via UPI</button>
+                    ) : (
+                      <span style={{ fontSize: 12, color: "var(--success)" }}>{b.receipts[0]?.receiptNumber}</span>
+                    ),
+                },
+              ]}
+            />
           )}
         </div>
       )}
@@ -762,20 +768,16 @@ export default function OccupantPortalPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Office Employee Directory</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Name</th><th>Email</th><th>Suite / Unit</th></tr></thead>
-              <tbody>
-                {directory.map((d) => (
-                  <tr key={d.id}>
-                    <td><strong>{d.user.profile?.fullName ?? d.user.email}</strong></td>
-                    <td>{d.user.email}</td>
-                    <td>{d.unit.unitNumber}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            rows={directory}
+            rowKey={(d) => d.id}
+            emptyMessage="No employees in this office yet."
+            columns={[
+              { key: "name", label: "Name", primary: true, render: (d) => <strong>{d.user.profile?.fullName ?? d.user.email}</strong> },
+              { key: "email", label: "Email", render: (d) => d.user.email },
+              { key: "unit", label: "Suite / Unit", render: (d) => d.unit.unitNumber },
+            ]}
+          />
         </div>
         {token && tenantId && (
           <DepartmentsPanel

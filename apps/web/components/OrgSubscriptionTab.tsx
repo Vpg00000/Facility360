@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CreditCard, LifeBuoy, Palette, ShieldAlert, Zap } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { ResponsiveTable } from "./ui";
 
 interface PlanItem {
   id: string;
@@ -372,22 +373,16 @@ export function OrgSubscriptionTab({
           <input className="input" required placeholder="Description" value={ticketForm.description} onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })} />
           <button type="submit" className="btn btn-sm btn-primary">Raise Support Ticket</button>
         </form>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Ticket #</th><th>Subject</th><th>Priority</th><th>Status</th></tr></thead>
-            <tbody>
-              {tickets.map((t) => (
-                <tr key={t.id}>
-                  <td style={{ fontFamily: "monospace" }}>{t.ticketNumber}</td>
-                  <td>{t.subject}</td>
-                  <td><span className="badge">{t.priority}</span></td>
-                  <td><span className="badge badge-trial">{t.status}</span></td>
-                </tr>
-              ))}
-              {tickets.length === 0 && <tr><td colSpan={4} style={{ color: "var(--text-muted)" }}>No support tickets yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable
+          rows={tickets}
+          rowKey={(t) => t.id}
+          emptyMessage="No support tickets yet."
+          columns={[
+            { key: "ticket", label: "Ticket #", primary: true, render: (t) => <span style={{ fontFamily: "monospace" }}>{t.ticketNumber} · {t.subject}</span> },
+            { key: "priority", label: "Priority", render: (t) => <span className="badge">{t.priority}</span> },
+            { key: "status", label: "Status", render: (t) => <span className="badge badge-trial">{t.status}</span> },
+          ]}
+        />
       </div>
     </>
   );

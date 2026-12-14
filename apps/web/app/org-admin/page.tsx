@@ -26,6 +26,7 @@ import { OrgSubscriptionTab } from "../../components/OrgSubscriptionTab";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PageLoader, ResponsiveTable } from "../../components/ui";
 
 interface OrgDetails {
   id: string;
@@ -140,6 +141,13 @@ export default function OrgAdminPage() {
   const router = useRouter();
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("dashboard");
+
+  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [org, setOrg] = useState<OrgDetails | null>(null);
   const [dashboard, setDashboard] = useState<PropDashboard | null>(null);
@@ -329,7 +337,7 @@ export default function OrgAdminPage() {
   };
 
   if (loading || !me) {
-    return <main className="shell">Loading Organisation Workspace...</main>;
+    return <PageLoader label="Loading Organisation Workspace…" />;
   }
 
   const k = dashboard?.kpis;
@@ -385,52 +393,75 @@ export default function OrgAdminPage() {
             </div>
           </div>
 
+          {(() => {
+            const steps = [
+              { label: "Add your first property", done: (k?.totalProperties ?? 0) > 0, tab: "properties" },
+              { label: "Create a client account", done: clients.length > 0, tab: "clients" },
+              { label: "Invite team members", done: members.length > 1, tab: "members" },
+              { label: "Configure service categories", done: categories.length > 0, tab: "services" },
+              { label: "Set organisation GSTIN", done: Boolean(org?.gstin), tab: "dashboard" },
+            ];
+            const doneCount = steps.filter((s) => s.done).length;
+            if (doneCount === steps.length) return null;
+            return (
+              <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <h3 style={{ margin: 0 }}>Workspace setup — {doneCount}/{steps.length} complete</h3>
+                </div>
+                <div style={{ height: 6, borderRadius: 999, background: "var(--bg)", margin: "10px 0 14px", overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${(doneCount / steps.length) * 100}%`, background: "var(--accent)", transition: "width .3s" }} />
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {steps.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      disabled={s.done}
+                      onClick={() => setTab(s.tab)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 10, textAlign: "left",
+                        padding: "8px 10px", borderRadius: 8, fontSize: 13,
+                        border: "1px solid var(--border)",
+                        background: s.done ? "rgba(52,211,153,0.08)" : "var(--bg)",
+                        color: s.done ? "var(--success)" : "var(--text)",
+                        cursor: s.done ? "default" : "pointer",
+                      }}
+                    >
+                      <span>{s.done ? "✓" : "○"}</span>
+                      <span style={{ flex: 1 }}>{s.label}</span>
+                      {!s.done && <span style={{ fontSize: 11, color: "var(--accent)" }}>Open →</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Managed Properties</h3>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Property</th>
-                    <th>Category</th>
-                    <th>Client</th>
-                    <th>Location</th>
-                    <th>Buildings</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {properties.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <strong>{p.name}</strong>
-                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.code}</div>
-                      </td>
-                      <td>
-                        <span className="badge">{p.category}</span>
-                      </td>
-                      <td>{p.client?.name ?? "Direct / Society"}</td>
-                      <td>
-                        {p.city}, {p.state}
-                      </td>
-                      <td>{p._count.buildings}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => {
-                            setTab("properties");
-                            void inspectProperty(p.id);
-                          }}
-                        >
-                          <Layers size={13} /> Inspect Tree
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={properties}
+              rowKey={(p) => p.id}
+              emptyMessage="No properties yet."
+              columns={[
+                {
+                  key: "property", label: "Property", primary: true,
+                  render: (p) => <><strong>{p.name}</strong><div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.code}</div></>,
+                },
+                { key: "category", label: "Category", render: (p) => <span className="badge">{p.category}</span> },
+                { key: "client", label: "Client", render: (p) => p.client?.name ?? "Direct / Society" },
+                { key: "location", label: "Location", render: (p) => `${p.city}, ${p.state}` },
+                { key: "buildings", label: "Buildings", render: (p) => p._count.buildings },
+                {
+                  key: "action", label: "Action",
+                  render: (p) => (
+                    <button type="button" className="btn btn-sm" onClick={() => { setTab("properties"); void inspectProperty(p.id); }}>
+                      <Layers size={13} /> Inspect Tree
+                    </button>
+                  ),
+                },
+              ]}
+            />
           </div>
         </>
       )}
@@ -647,21 +678,17 @@ export default function OrgAdminPage() {
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Clients Directory</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Name</th><th>GSTIN</th><th>Primary Contact</th><th>Properties</th></tr></thead>
-                <tbody>
-                  {clients.map((c) => (
-                    <tr key={c.id}>
-                      <td><strong>{c.name}</strong></td>
-                      <td>{c.gstin ?? "—"}</td>
-                      <td>{c.contactName} ({c.contactEmail})</td>
-                      <td>{c._count.properties}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={clients}
+              rowKey={(c) => c.id}
+              emptyMessage="No clients yet."
+              columns={[
+                { key: "name", label: "Name", primary: true, render: (c) => <strong>{c.name}</strong> },
+                { key: "gstin", label: "GSTIN", render: (c) => c.gstin ?? "—" },
+                { key: "contact", label: "Primary Contact", render: (c) => `${c.contactName} (${c.contactEmail})` },
+                { key: "properties", label: "Properties", render: (c) => c._count.properties },
+              ]}
+            />
           </div>
         </>
       )}
@@ -683,21 +710,17 @@ export default function OrgAdminPage() {
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Organisation Members</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th></tr></thead>
-                <tbody>
-                  {members.map((m) => (
-                    <tr key={m.id}>
-                      <td><strong>{m.user.profile?.fullName ?? m.user.email}</strong></td>
-                      <td>{m.user.email}</td>
-                      <td>{m.user.roleAssignments.map((ra) => ra.role.name).join(", ")}</td>
-                      <td><span className="badge badge-active">{m.status}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              rows={members}
+              rowKey={(m) => m.id}
+              emptyMessage="No members yet — send an invitation above."
+              columns={[
+                { key: "name", label: "Name", primary: true, render: (m) => <strong>{m.user.profile?.fullName ?? m.user.email}</strong> },
+                { key: "email", label: "Email", render: (m) => m.user.email },
+                { key: "roles", label: "Roles", render: (m) => m.user.roleAssignments.map((ra) => ra.role.name).join(", ") },
+                { key: "status", label: "Status", render: (m) => <span className="badge badge-active">{m.status}</span> },
+              ]}
+            />
           </div>
         </>
       )}
@@ -705,21 +728,16 @@ export default function OrgAdminPage() {
       {tab === "roles" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>RBAC Roles Catalogue</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Role</th><th>Code</th><th>Tier</th><th>Permissions</th></tr></thead>
-              <tbody>
-                {roles.map((r) => (
-                  <tr key={r.id}>
-                    <td><strong>{r.name}</strong></td>
-                    <td style={{ fontFamily: "monospace", fontSize: 12 }}>{r.code}</td>
-                    <td><span className="badge">{r.tier}</span></td>
-                    <td>{r.rolePermissions.length} permissions</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            rows={roles}
+            rowKey={(r) => r.id}
+            columns={[
+              { key: "role", label: "Role", primary: true, render: (r) => <strong>{r.name}</strong> },
+              { key: "code", label: "Code", render: (r) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{r.code}</span> },
+              { key: "tier", label: "Tier", render: (r) => <span className="badge">{r.tier}</span> },
+              { key: "perms", label: "Permissions", render: (r) => `${r.rolePermissions.length} permissions` },
+            ]}
+          />
         </div>
       )}
 
@@ -737,20 +755,16 @@ export default function OrgAdminPage() {
       {tab === "audit" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Organisation Audit Logs</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Timestamp</th><th>Action</th><th>Entity</th></tr></thead>
-              <tbody>
-                {audits.map((a) => (
-                  <tr key={a.id}>
-                    <td>{new Date(a.createdAt).toLocaleString("en-IN")}</td>
-                    <td><span className="badge">{a.action}</span></td>
-                    <td>{a.entityType}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            rows={audits}
+            rowKey={(a) => a.id}
+            emptyMessage="No audit entries yet."
+            columns={[
+              { key: "time", label: "Timestamp", primary: true, render: (a) => new Date(a.createdAt).toLocaleString("en-IN") },
+              { key: "action", label: "Action", render: (a) => <span className="badge">{a.action}</span> },
+              { key: "entity", label: "Entity", render: (a) => a.entityType },
+            ]}
+          />
         </div>
       )}
       {(tab === "contracts_vendors" || tab === "procurement" || tab === "finance") && token && tenantId && (

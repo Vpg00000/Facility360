@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarPlus, Loader2, Plus, Trash2, Vote } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { Skeleton } from "./ui";
 
 interface CommunityEvent {
   id: string;
@@ -168,8 +169,15 @@ export function CommunityManager({
 
   if (loading) {
     return (
-      <div className="card" style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-muted)" }}>
-        <Loader2 size={16} className="spin" /> Loading events &amp; polls…
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+        {[0, 1].map((i) => (
+          <div key={i} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Skeleton width="50%" height={16} />
+            <Skeleton width="100%" height={12} />
+            <Skeleton width="80%" height={12} />
+            <Skeleton width="100%" height={90} radius={10} />
+          </div>
+        ))}
       </div>
     );
   }

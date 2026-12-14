@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, Building2, Loader2, Megaphone, ShieldCheck } from "lucide-react";
+import { Bell, Building2, Megaphone, ShieldCheck } from "lucide-react";
 import QRCode from "qrcode";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PageLoader } from "../../components/ui";
 
 interface NotifPrefs {
   inAppEnabled: boolean;
@@ -166,7 +167,7 @@ export default function SettingsPage() {
   };
 
   if (loading || !me) {
-    return <main className="shell"><div className="card" style={{ display: "flex", gap: 10, alignItems: "center", color: "var(--text-muted)" }}><Loader2 size={16} className="spin" /> Loading settings…</div></main>;
+    return <PageLoader label="Loading settings…" />;
   }
 
   return (

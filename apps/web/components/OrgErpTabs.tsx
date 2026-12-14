@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Check, FileText, Lock, Package, Plus, Receipt, TrendingUp } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { ExpenseCategoryChart, MonthlyExpenseTrend, ProfitByPropertyChart } from "./charts";
+import { ExportCsvButton } from "./ui";
 
 interface PropertyOption {
   id: string;
@@ -595,6 +597,12 @@ export function OrgErpTabs({
         </div>
       )}
 
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+        {profitability && <ProfitByPropertyChart data={profitability.byProperty} />}
+        <ExpenseCategoryChart expenses={expenses} />
+        <MonthlyExpenseTrend expenses={expenses} />
+      </div>
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}><Receipt size={16} style={{ verticalAlign: "middle" }} /> Generate GST / POS Immutable Invoice</h3>
         <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
@@ -773,7 +781,14 @@ export function OrgErpTabs({
 
       {profitability && (
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profitability by Property & Double-Entry Ledger</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h3 style={{ margin: 0 }}>Profitability by Property &amp; Double-Entry Ledger</h3>
+            <ExportCsvButton
+              filename="profitability-by-property.csv"
+              headers={["Property", "Revenue (INR)", "Expenses (INR)", "Net Profit (INR)", "Margin %"]}
+              rows={profitability.byProperty.map((r) => [r.name, r.revenueInr, r.expenseInr, r.netProfitInr, r.marginPercent])}
+            />
+          </div>
           <div className="table-wrap" style={{ marginBottom: 16 }}>
             <table>
               <thead><tr><th>Property</th><th>Revenue (INR)</th><th>Expenses (INR)</th><th>Net Profit</th><th>Margin %</th></tr></thead>
@@ -834,7 +849,14 @@ export function OrgErpTabs({
             </div>
           </div>
 
-          <h4 style={{ marginBottom: 8 }}>Recent Double-Entry Journal Entries ({journals.length})</h4>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h4 style={{ margin: "0 0 8px" }}>Recent Double-Entry Journal Entries ({journals.length})</h4>
+            <ExportCsvButton
+              filename="journal-entries.csv"
+              headers={["Entry #", "Type", "Narration", "Debit (INR)", "Credit (INR)"]}
+              rows={journals.map((j) => [j.entryNumber, j.referenceType, j.narration, Number(j.totalDebitInr), Number(j.totalCreditInr)])}
+            />
+          </div>
           <div className="table-wrap">
             <table>
               <thead><tr><th>Entry #</th><th>Type</th><th>Narration</th><th>Debit (INR)</th><th>Credit (INR)</th></tr></thead>
