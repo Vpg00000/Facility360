@@ -70,6 +70,7 @@ export default function PropertyAdminPage() {
   const [bills, setBills] = useState<Array<{ id: string; billNumber: string; billingMonth: string; totalInr: string; paidInr: string; status: string; unit: { unitNumber: string } }>>([]);
   const [events, setEvents] = useState<Array<{ id: string; title: string; status: string; maxCapacity: number; registrations: Array<unknown> }>>([]);
   const [amenities, setAmenities] = useState<Array<{ id: string; name: string; category: string; capacity: number; feePerSlotInr: string }>>([]);
+  const [amenityBookings, setAmenityBookings] = useState<Array<{ id: string; startsAt: string; endsAt: string; status: string; feeInr: number; paymentStatus: string; purpose: string | null; qrToken: string; amenity: { name: string }; user: { profile: { fullName: string } | null } }>>([]);
   const [notices, setNotices] = useState<Array<{ id: string; title: string; category: string; isPinned: boolean }>>([]);
 
   // Phase 3 State
@@ -119,6 +120,7 @@ export default function PropertyAdminPage() {
         billRes,
         evRes,
         amRes,
+        abRes,
         notRes,
         woRes,
         pmRes,
@@ -134,6 +136,7 @@ export default function PropertyAdminPage() {
         apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof amenityBookings>("/amenities/bookings", { token, tenantId }).catch(() => []),
         apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }).catch(() => []),
@@ -149,6 +152,7 @@ export default function PropertyAdminPage() {
       setBills(billRes);
       setEvents(evRes);
       setAmenities(amRes);
+      setAmenityBookings(abRes);
       setNotices(notRes);
       setWorkOrders(woRes);
       setPmSchedules(pmRes);
@@ -537,6 +541,21 @@ export default function PropertyAdminPage() {
                   </div>
                 ))}
               </div>
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <strong style={{ fontSize: 13 }}>Reservations ({amenityBookings.length})</strong>
+              <ResponsiveTable
+                rows={amenityBookings}
+                rowKey={(b) => b.id}
+                emptyMessage="No amenity reservations yet."
+                columns={[
+                  { key: "slot", label: "Slot", primary: true, render: (b) => <><strong>{b.amenity.name}</strong> <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{new Date(b.startsAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span></> },
+                  { key: "user", label: "Resident", render: (b) => b.user.profile?.fullName ?? "—" },
+                  { key: "fee", label: "Fee", render: (b) => Number(b.feeInr) > 0 ? `₹${Number(b.feeInr).toLocaleString("en-IN")}` : "Free" },
+                  { key: "pay", label: "Payment", render: (b) => <span className={`badge ${b.paymentStatus === "PAID" ? "badge-active" : b.paymentStatus === "PENDING" ? "badge-warn" : ""}`}>{b.paymentStatus}</span> },
+                  { key: "status", label: "Status", render: (b) => <span className="badge badge-trial">{b.status}</span> },
+                ]}
+              />
             </div>
           </div>
         </div>
