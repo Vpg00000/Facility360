@@ -105,7 +105,7 @@ export default function OccupantPortalPage() {
   const [duesDenied, setDuesDenied] = useState(false);
   const [amenities, setAmenities] = useState<Array<{ id: string; name: string; category: string; feePerSlotInr: string }>>([]);
   const [bookings, setBookings] = useState<Array<{ id: string; startsAt: string; endsAt: string; qrToken: string; status: string; amenity: { name: string } }>>([]);
-  const [events, setEvents] = useState<Array<{ id: string; title: string; location: string; startsAt: string; status: string; maxCapacity: number; registrations: Array<{ userId: string; status: string; qrTicketToken: string }> }>>([]);
+  const [events, setEvents] = useState<Array<{ id: string; title: string; location: string; startsAt: string; status: string; maxCapacity: number; registrationFeeInr: number; registrations: Array<{ userId: string; status: string; qrTicketToken: string; paymentStatus: string; feeInr: number }> }>>([]);
   const [notices, setNotices] = useState<Array<{ id: string; title: string; body: string; category: string }>>([]);
   const [polls, setPolls] = useState<Array<{ id: string; question: string; options: Array<{ id: string; label: string; _count: { votes: number } }>; votes: Array<{ optionId: string }> }>>([]);
 
@@ -575,13 +575,33 @@ export default function OccupantPortalPage() {
                   <strong>{ev.title}</strong>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0" }}>
                     {ev.location} &bull; {new Date(ev.startsAt).toLocaleDateString("en-IN")}
+                    {Number(ev.registrationFeeInr) > 0 && <> &bull; Fee: ₹{Number(ev.registrationFeeInr).toLocaleString("en-IN")}/seat</>}
                   </div>
                   {myReg ? (
                     <div style={{ fontSize: 12, color: "var(--accent)" }}>
                       Status: {myReg.status} &bull; QR: {myReg.qrTicketToken}
+                      {myReg.paymentStatus === "PENDING" && <> &bull; <strong style={{ color: "var(--warn, #b45309)" }}>Payment due: ₹{Number(myReg.feeInr).toLocaleString("en-IN")}</strong></>}
+                      {myReg.paymentStatus === "PAID" && <> &bull; Paid</>}
+                      {myReg.paymentStatus === "REFUNDED" && <> &bull; Refunded</>}
                     </div>
-                  ) : ev.status === "PUBLISHED" ? (
-                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/community/events/${ev.id}/register`, { method: "POST", token, tenantId, body: { guestCount: 0 } }), "Registered for event!")}>Register</button>
+                  ) : null}
+                  {myReg?.paymentStatus === "PENDING" ? (
+                    <button type="button" className="btn btn-sm btn-primary" style={{ marginTop: 6 }} onClick={() => {
+                      const ref = window.prompt(`Payment reference for ₹${Number(myReg.feeInr).toLocaleString("en-IN")} (UPI/bank transaction ID):`, "");
+                      if (!ref?.trim()) return;
+                      void runAction(() => apiRequest(`/community/events/${ev.id}/register/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } }), "Payment recorded — registration confirmed.");
+                    }}>Submit Payment Reference</button>
+                  ) : null}
+                  {!myReg && ev.status === "PUBLISHED" ? (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(async () => {
+                      const res = await apiRequest<{ paymentStatus?: string }>(`/community/events/${ev.id}/register`, { method: "POST", token, tenantId, body: { guestCount: 0 } });
+                      if (res?.paymentStatus === "PENDING") {
+                        const ref = window.prompt("Registration fee is due. Enter UPI/bank payment reference:", "");
+                        if (ref?.trim()) {
+                          await apiRequest(`/community/events/${ev.id}/register/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } });
+                        }
+                      }
+                    }, "Registered for event!")}>Register{Number(ev.registrationFeeInr) > 0 ? ` (₹${Number(ev.registrationFeeInr).toLocaleString("en-IN")})` : ""}</button>
                   ) : null}
                 </div>
               );

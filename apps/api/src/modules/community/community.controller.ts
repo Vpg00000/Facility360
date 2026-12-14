@@ -21,7 +21,9 @@ import {
   CreatePollInput,
   createPollSchema,
   RegisterEventInput,
+  EventPaymentInput,
   registerEventSchema,
+  eventPaymentSchema,
 } from "@facility360/validation";
 import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -145,6 +147,17 @@ export class CommunityController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.communityService.registerForEvent(user, id, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.EVENT_REGISTER)
+  @Post("events/:id/register/payment")
+  async recordEventPayment(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(eventPaymentSchema)) body: EventPaymentInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.communityService.recordEventPayment(user, id, body.reference);
     return { success: true, data };
   }
 

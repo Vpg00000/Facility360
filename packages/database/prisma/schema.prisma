@@ -860,6 +860,13 @@ enum EventRegistrationStatus {
   CANCELLED
 }
 
+enum EventPaymentStatus {
+  NOT_REQUIRED
+  PENDING
+  PAID
+  REFUNDED
+}
+
 enum AmenityBookingStatus {
   PENDING_APPROVAL
   CONFIRMED
@@ -1120,6 +1127,10 @@ model EventRegistration {
   eventId       String                  @map("event_id") @db.Uuid
   userId        String                  @map("user_id") @db.Uuid
   guestCount    Int                     @default(0) @map("guest_count")
+  feeInr        Decimal                 @default(0) @map("fee_inr") @db.Decimal(12, 2)
+  paymentStatus EventPaymentStatus      @default(NOT_REQUIRED) @map("payment_status")
+  paymentReference String?              @map("payment_reference") @db.VarChar(120)
+  paidAt        DateTime?               @map("paid_at")
   qrTicketToken String                  @unique @map("qr_ticket_token") @db.VarChar(80)
   status        EventRegistrationStatus @default(CONFIRMED)
   checkedInAt   DateTime?               @map("checked_in_at")

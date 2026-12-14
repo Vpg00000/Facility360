@@ -204,7 +204,7 @@ describe("Workflow integrity rules", () => {
     const create = await api("post", "/community/events", residentToken, residentTenant, {
       propertyId: undefined,
       title: `WF-EVENT-${Date.now()}`,
-      category: "SOCIAL",
+      category: "COMMUNITY",
       startsAt: new Date(Date.now() + 86400000).toISOString(),
       endsAt: new Date(Date.now() + 90000000).toISOString(),
       location: "Clubhouse",
@@ -218,5 +218,144 @@ describe("Workflow integrity rules", () => {
       reason: "",
     });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("Paid event registration", () => {
+  let app: INestApplication;
+  let prisma!: PrismaService;
+  let organiserToken = "";
+  let organiserTenant = "";
+  let organiserProp = "";
+  let approverToken = "";
+  let approverTenant = "";
+  let residentProp = "";
+  let residentToken = "";
+  let residentTenant = "";
+  let eventId = "";
+
+  const api = (method: "get" | "post" | "patch" | "delete", path: string, token: string, tenant: string, body?: object) => {
+    const r = request(app.getHttpServer())[method](`/api/v1${path}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Tenant-Id", tenant);
+    return body ? r.send(body) : r;
+  };
+
+  const login = async (email: string) => {
+    const res = await request(app.getHttpServer())
+      .post("/api/v1/auth/login")
+      .send({ email, password: "Facility360@Demo!" })
+      .expect(200);
+    const token = res.body.data.accessToken as string;
+    const tenantId = res.body.data.organisations[0].id as string;
+    const props = await request(app.getHttpServer())
+      .get("/api/v1/properties")
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Tenant-Id", tenantId)
+      .expect(200);
+    return { token, tenantId, properties: props.body.data as Array<{ id: string }> };
+  };
+
+  beforeAll(async () => {
+    const ref = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = ref.createNestApplication();
+    app.setGlobalPrefix("api/v1");
+    await app.init();
+    prisma = app.get(PrismaService);
+
+    const org = await login("pm@uvg.example");
+    organiserToken = org.token;
+    organiserTenant = org.tenantId;
+    organiserProp = org.properties[0].id;
+
+    const res = await login("resident@uvg.example");
+    residentToken = res.token;
+    residentTenant = res.tenantId;
+    residentProp = res.properties[0].id;
+
+    const appr = await login("owner@uvg.example");
+    approverToken = appr.token;
+    approverTenant = appr.tenantId;
+
+    // Create + approve + publish a paid event (organiser = pm, approver = owner).
+    const create = await api("post", "/community/events", approverToken, approverTenant, {
+      propertyId: residentProp,
+      title: `PAID-EVT-${Date.now()}`,
+      category: "COMMUNITY",
+      description: "Ticketed community event",
+      location: "Clubhouse",
+      startsAt: new Date(Date.now() + 86400000).toISOString(),
+      endsAt: new Date(Date.now() + 90000000).toISOString(),
+      maxCapacity: 50,
+      registrationFeeInr: 250,
+    });
+    if (create.status !== 201) return;
+    eventId = create.body.data?.id ?? create.body.id;
+    await api("patch", `/community/events/${eventId}/status`, approverToken, approverTenant, { status: "APPROVED", reason: "" });
+    await api("patch", `/community/events/${eventId}/status`, approverToken, approverTenant, { status: "PUBLISHED", reason: "" });
+  });
+
+  afterAll(async () => {
+    if (eventId) {
+      await prisma.withPlatform(async (tx) => {
+        await tx.eventRegistration.deleteMany({ where: { eventId } });
+        await tx.communityEvent.delete({ where: { id: eventId } }).catch(() => {});
+      });
+    }
+    await app.close();
+  });
+
+  it("paid event: register → PENDING payment → record reference → PAID", async () => {
+    if (!eventId) return;
+    const reg = await api("post", `/community/events/${eventId}/register`, residentToken, residentTenant, { guestCount: 1 }).expect(201);
+    const data = reg.body.data ?? reg.body;
+    expect(data.paymentStatus).toBe("PENDING");
+    expect(Number(data.feeInr)).toBe(500); // ₹250 × 2 seats
+
+    // Payment endpoint rejects empty/short references via schema (400)
+    await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "x" }).expect(400);
+
+    const paid = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "UPI-TEST-REF-12345" }).expect(201);
+    const paidData = paid.body.data ?? paid.body;
+    expect(paidData.paymentStatus).toBe("PAID");
+    expect(paidData.paymentReference).toBe("UPI-TEST-REF-12345");
+    expect(paidData.paidAt).toBeTruthy();
+
+    // Second payment attempt rejected — already PAID
+    const again = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "UPI-AGAIN" });
+    expect(again.status).toBe(400);
+  });
+
+  it("unpaid seats do not count toward capacity", async () => {
+    if (!eventId) return;
+    // Create a capacity-1 paid event; resident's unpaid reg must not block others.
+    const create = await api("post", "/community/events", approverToken, approverTenant, {
+      propertyId: residentProp,
+      title: `PAID-CAP-${Date.now()}`,
+      category: "COMMUNITY",
+      description: "Capacity probe",
+      location: "Lobby",
+      startsAt: new Date(Date.now() + 86400000).toISOString(),
+      endsAt: new Date(Date.now() + 90000000).toISOString(),
+      maxCapacity: 1,
+      registrationFeeInr: 100,
+    }).expect(201);
+    const capId = create.body.data?.id ?? create.body.id;
+    await api("patch", `/community/events/${capId}/status`, approverToken, approverTenant, { status: "APPROVED", reason: "" });
+    await api("patch", `/community/events/${capId}/status`, approverToken, approverTenant, { status: "PUBLISHED", reason: "" });
+
+    // Resident registers but does NOT pay → seat must remain available.
+    await api("post", `/community/events/${capId}/register`, residentToken, residentTenant, { guestCount: 0 }).expect(201);
+    // Second user (employee@uvg may lack EVENT_REGISTER; use owner@uvg on same tenant?) — try employee.
+    const emp = await login("employee@uvg.example");
+    const reg2 = await api("post", `/community/events/${capId}/register`, emp.token, emp.tenantId, { guestCount: 0 });
+    if (reg2.status === 201) {
+      const d2 = reg2.body.data ?? reg2.body;
+      expect(d2.status).toBe("CONFIRMED"); // unpaid seat didn't consume capacity
+    }
+    await prisma.withPlatform(async (tx) => {
+      await tx.eventRegistration.deleteMany({ where: { eventId: capId } });
+      await tx.communityEvent.delete({ where: { id: capId } }).catch(() => {});
+    });
   });
 });

@@ -201,7 +201,7 @@ export class CommunityService {
           organiser: { select: { id: true, profile: { select: { fullName: true } } } },
           registrations: {
             where: { status: { not: EventRegistrationStatus.CANCELLED } },
-            select: { id: true, userId: true, guestCount: true, status: true, qrTicketToken: true },
+            select: { id: true, userId: true, guestCount: true, status: true, qrTicketToken: true, feeInr: true, paymentStatus: true },
           },
         },
         orderBy: { startsAt: "asc" },
@@ -364,8 +364,13 @@ export class CommunityService {
         });
       }
 
+      // Seats held by unpaid registrations do not count toward capacity.
       const confirmedRegs = await tx.eventRegistration.findMany({
-        where: { eventId, status: { in: [EventRegistrationStatus.CONFIRMED, EventRegistrationStatus.CHECKED_IN] } },
+        where: {
+          eventId,
+          status: { in: [EventRegistrationStatus.CONFIRMED, EventRegistrationStatus.CHECKED_IN] },
+          paymentStatus: { not: "PENDING" },
+        },
         select: { guestCount: true },
       });
       const currentHeadcount = confirmedRegs.reduce((sum, r) => sum + 1 + r.guestCount, 0);
@@ -374,6 +379,12 @@ export class CommunityService {
         currentHeadcount + requestedSeats <= event.maxCapacity
           ? EventRegistrationStatus.CONFIRMED
           : EventRegistrationStatus.WAITLISTED;
+
+      // Paid events: fee is per seat (registrant + guests). Registration is
+      // recorded with paymentStatus PENDING until a payment reference is
+      // submitted — unpaid seats never count toward capacity or check-in.
+      const totalFee = Number(event.registrationFeeInr) * requestedSeats;
+      const paymentStatus = totalFee > 0 ? "PENDING" : "NOT_REQUIRED";
 
       const qrTicketToken = `F360-EVT-${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
 
@@ -384,6 +395,10 @@ export class CommunityService {
             guestCount: input.guestCount,
             status: regStatus,
             qrTicketToken,
+            feeInr: totalFee,
+            paymentStatus,
+            paymentReference: null,
+            paidAt: null,
           },
         });
       }
@@ -394,6 +409,8 @@ export class CommunityService {
           eventId,
           userId: ctx.userId,
           guestCount: input.guestCount,
+          feeInr: totalFee,
+          paymentStatus,
           qrTicketToken,
           status: regStatus,
         },
@@ -416,7 +433,12 @@ export class CommunityService {
       const wasConfirmed = reg.status === EventRegistrationStatus.CONFIRMED;
       const cancelled = await tx.eventRegistration.update({
         where: { id: reg.id },
-        data: { status: EventRegistrationStatus.CANCELLED },
+        data: {
+          status: EventRegistrationStatus.CANCELLED,
+          // Honest refund state: a paid registration cancelled before the
+          // event is recorded as REFUNDED, not silently kept as PAID.
+          ...(reg.paymentStatus === "PAID" ? { paymentStatus: "REFUNDED" as const } : {}),
+        },
       });
 
       // Automatically promote first waitlisted user if capacity freed up
@@ -437,6 +459,39 @@ export class CommunityService {
     });
   }
 
+  /**
+   * Record a payment reference for the caller's own event registration.
+   * Accepts UPI/bank transaction references — the honest manual-payment
+   * path until gateway checkout is wired. Marks PENDING → PAID.
+   */
+  async recordEventPayment(ctx: ServerAuthContext, eventId: string, reference: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const reg = await tx.eventRegistration.findUnique({
+        where: { eventId_userId: { eventId, userId: ctx.userId } },
+        include: { event: { select: { propertyId: true } } },
+      });
+      if (!reg || reg.status === EventRegistrationStatus.CANCELLED) {
+        throw new NotFoundException({ code: "REGISTRATION_NOT_FOUND", message: "Active registration not found" });
+      }
+      assertPropertyAccess(ctx, reg.event.propertyId);
+      if (reg.paymentStatus !== "PENDING") {
+        throw new BadRequestException({
+          code: "PAYMENT_NOT_PENDING",
+          message: `Registration payment status is ${reg.paymentStatus} — nothing to pay`,
+        });
+      }
+      return tx.eventRegistration.update({
+        where: { id: reg.id },
+        data: {
+          paymentStatus: "PAID",
+          paymentReference: reference.trim(),
+          paidAt: new Date(),
+        },
+      });
+    });
+  }
+
   async checkInEventTicket(ctx: ServerAuthContext, qrTicketToken: string) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
@@ -448,6 +503,12 @@ export class CommunityService {
         throw new NotFoundException({ code: "TICKET_NOT_FOUND", message: "Event ticket not found" });
       }
       assertPropertyAccess(ctx, reg.event.propertyId);
+      if (reg.paymentStatus === "PENDING") {
+        throw new BadRequestException({
+          code: "PAYMENT_PENDING",
+          message: "Registration fee is unpaid — submit a payment reference before check-in",
+        });
+      }
       if (reg.status !== EventRegistrationStatus.CONFIRMED) {
         throw new BadRequestException({
           code: "TICKET_NOT_CONFIRMED",

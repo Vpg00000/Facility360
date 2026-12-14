@@ -221,6 +221,10 @@ export const registerEventSchema = z.object({
   guestCount: z.number().int().min(0).max(20).default(0),
 });
 
+export const eventPaymentSchema = z.object({
+  reference: z.string().min(3).max(120),
+});
+
 export const createAmenitySchema = z.object({
   propertyId: z.string().uuid(),
   name: z.string().min(2).max(120),
@@ -257,6 +261,7 @@ export type CreateMaintenanceBillInput = z.infer<typeof createMaintenanceBillSch
 export type PayMaintenanceBillInput = z.infer<typeof payMaintenanceBillSchema>;
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 export type RegisterEventInput = z.infer<typeof registerEventSchema>;
+export type EventPaymentInput = z.infer<typeof eventPaymentSchema>;
 export type CreateAmenityInput = z.infer<typeof createAmenitySchema>;
 export type BookAmenityInput = z.infer<typeof bookAmenitySchema>;
 
