@@ -51,3 +51,11 @@ Baseline commit: `e82fca3` on `main` (not pushed — awaiting authorisation).
 - Next candidates by value: (a) super-admin screen gap-fill, (b) WO
   evidence photos (needs storage upload wiring in WO forms), (c)
   event refunds/ticketing, (d) mobile app expansion.
+
+## Phase 2 continued — super-admin verified
+
+`super-admin/page.tsx` (597 lines) already wires all 5 platform endpoints:
+dashboard KPIs, organisations list + suspend/activate + subscription
+edit + entitlement grant, plans list + create, support tickets
+status/assignment, audit log viewer. Gap vs spec is depth (impersonation,
+health checks, announcement composer, revenue analytics), not absence.
