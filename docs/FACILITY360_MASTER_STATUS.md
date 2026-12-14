@@ -181,3 +181,11 @@ workforce WO queue (IN_PROGRESS rows) — attaches to work_orders entity.
   phase7 + workflow-rules specs clean stale attendance. Full API suite
   20/20 suites, 75/75 tests green.
 - Commits through 6b8e360.
+
+## Mobile correction — app is more complete than audit stated
+
+`apps/mobile` (669 lines) already has: login, role bootstrap
+(WORKFORCE/CUSTOMER variants), geo+manual attendance with permission
+handling, offline mutation queue + sync flush, patrol QR scan, WO
+submit. Fixed: WO completion now sends PENDING_VERIFICATION (was
+COMPLETED — rejected by new lifecycle). Mobile typecheck clean.
