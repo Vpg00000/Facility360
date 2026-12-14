@@ -142,3 +142,15 @@ MediaPicker is ready (`components/MediaPicker.tsx`). To wire WO evidence:
    `getMediaUrl(key, auth)` thumbnails.
 4. Same pattern for complaints: `COMPLAINT_ATTACHMENT` /
    `entityType: "complaints"` in portal ticket form + property-admin desk.
+
+## CRITICAL — workforce/page.tsx has TWO defects at WO submit/verify
+
+`app/workforce/page.tsx` ~line 222-228:
+- "Submit Proof" hardcodes `labourMinutes: 45, completionNotes:
+  "Checklist completed"` — fake data, violates no-fake-data rule.
+- "Verify & Close" PATCHes `{status:"COMPLETED"}` with NO
+  completionNotes → now returns 400 under the new WO rules
+  (REGRESSION introduced by e82fca3 — must fix next).
+Fix: prompt for real labourMinutes + completionNotes on submit;
+prompt for verification notes on close; add MediaPicker
+(WORK_ORDER_EVIDENCE/work_orders) beside Submit Proof.
