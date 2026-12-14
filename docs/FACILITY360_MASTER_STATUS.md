@@ -69,3 +69,12 @@ list-by-entity API**. This is the shared foundation for: WO evidence
 photos, complaint attachments, KYC documents, invoice PDFs, event
 images. Recommended next build: `GET /storage/media?entityType=&entityId=`
 + upload widget + per-module wiring, rather than a separate Document model.
+
+## Phase 3 scoping — media list API complexity noted
+
+`assertCanViewAttachment` already implements per-entityType authorization
+(community_feed_posts, community_events, +more cases below line 739).
+A `GET /storage/media?entityType=&entityId=` endpoint must reuse this
+same per-type logic — simplest correct design: fetch attachments for the
+entity, then run `assertCanViewAttachment` per row (or factor the switch
+into a shared predicate). Do NOT bypass with a flat tenantId filter.
