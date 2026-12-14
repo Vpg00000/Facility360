@@ -152,4 +152,5 @@ MediaPicker is ready (`components/MediaPicker.tsx`). To wire WO evidence:
   completionNotes → now returns 400 under the new WO rules
   (REGRESSION introduced by e82fca3 — must fix next).
 FIXED in 19315f8: prompts for real labourMinutes + completionNotes on
-submit; verification notes on close. MediaPicker evidence still TODO.
+submit; verification notes on close. MediaPicker evidence wired in
+workforce WO queue (IN_PROGRESS rows) — attaches to work_orders entity.

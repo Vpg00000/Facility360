@@ -14,6 +14,7 @@ import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
+import { MediaPicker } from "../../components/MediaPicker";
 
 const NAV: NavItem[] = [
   { id: "attendance", label: "Shift & Attendance", icon: <Clock size={16} /> },
@@ -222,6 +223,8 @@ export default function WorkforcePage() {
                       <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Work order started.")}>Start</button>
                     )}
                     {wo.status === "IN_PROGRESS" && (
+                      <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <MediaPicker auth={{ token, tenantId }} category="WORK_ORDER_EVIDENCE" entityType="work_orders" entityId={wo.id} maxFiles={3} />
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
                         const minsRaw = window.prompt("Labour minutes spent:", "30");
                         const labourMinutes = minsRaw ? Number.parseInt(minsRaw, 10) : NaN;
@@ -230,6 +233,7 @@ export default function WorkforcePage() {
                         if (!notes?.trim()) { setError("Completion notes are required."); return; }
                         void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes, completionNotes: notes.trim() } }), "Submitted for supervisor verification.");
                       }}>Submit Proof</button>
+                      </span>
                     )}
                     {isSupervisor && wo.status === "PENDING_VERIFICATION" && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
