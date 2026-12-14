@@ -104,7 +104,7 @@ export default function OccupantPortalPage() {
   const [bills, setBills] = useState<Array<{ id: string; billNumber: string; billingMonth: string; totalInr: string; paidInr: string; status: string; receipts: Array<{ receiptNumber: string; amountPaidInr: string }> }>>([]);
   const [duesDenied, setDuesDenied] = useState(false);
   const [amenities, setAmenities] = useState<Array<{ id: string; name: string; category: string; feePerSlotInr: string }>>([]);
-  const [bookings, setBookings] = useState<Array<{ id: string; startsAt: string; endsAt: string; qrToken: string; status: string; amenity: { name: string } }>>([]);
+  const [bookings, setBookings] = useState<Array<{ id: string; startsAt: string; endsAt: string; qrToken: string; status: string; feeInr: number; paymentStatus: string; amenity: { name: string } }>>([]);
   const [events, setEvents] = useState<Array<{ id: string; title: string; location: string; startsAt: string; status: string; maxCapacity: number; registrationFeeInr: number; registrations: Array<{ userId: string; status: string; qrTicketToken: string; paymentStatus: string; feeInr: number }> }>>([]);
   const [notices, setNotices] = useState<Array<{ id: string; title: string; body: string; category: string }>>([]);
   const [polls, setPolls] = useState<Array<{ id: string; question: string; options: Array<{ id: string; label: string; _count: { votes: number } }>; votes: Array<{ optionId: string }> }>>([]);
@@ -561,6 +561,16 @@ export default function OccupantPortalPage() {
               {bookings.map((bk) => (
                 <div key={bk.id} id={recordId === bk.id ? `rec-${bk.id}` : undefined} className={recordId === bk.id ? "record-hit" : undefined} style={{ fontSize: 12, marginTop: 6 }}>
                   {bk.amenity.name} &bull; <span style={{ fontFamily: "monospace" }}>{bk.qrToken}</span> ({bk.status})
+                  {Number(bk.feeInr) > 0 && <> &bull; Fee: ₹{Number(bk.feeInr).toLocaleString("en-IN")}</>}
+                  {bk.paymentStatus === "PENDING" && <> &bull; <strong style={{ color: "var(--warn, #b45309)" }}>Payment due</strong></>}
+                  {bk.paymentStatus === "PAID" && <> &bull; Paid</>}
+                  {bk.paymentStatus === "PENDING" && bk.status !== "CANCELLED" && (
+                    <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => {
+                      const ref = window.prompt(`Payment reference for ₹${Number(bk.feeInr).toLocaleString("en-IN")} (UPI/bank transaction ID):`, "");
+                      if (!ref?.trim()) return;
+                      void runAction(() => apiRequest(`/amenities/bookings/${bk.id}/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } }), "Amenity payment recorded.");
+                    }}>Pay</button>
+                  )}
                 </div>
               ))}
             </div>

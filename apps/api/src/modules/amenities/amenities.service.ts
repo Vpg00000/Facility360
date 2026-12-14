@@ -141,6 +141,7 @@ export class AmenitiesService {
           endsAt,
           purpose: input.purpose ?? null,
           feeInr: amenity.feePerSlotInr,
+          paymentStatus: Number(amenity.feePerSlotInr) > 0 ? "PENDING" : "NOT_REQUIRED",
           qrToken,
           status: amenity.requiresApproval
             ? AmenityBookingStatus.PENDING_APPROVAL
@@ -175,7 +176,42 @@ export class AmenitiesService {
       }
       return tx.amenityBooking.update({
         where: { id: bookingId },
-        data: { status: AmenityBookingStatus.CANCELLED },
+        data: {
+          status: AmenityBookingStatus.CANCELLED,
+          ...(booking.paymentStatus === "PAID" ? { paymentStatus: "REFUNDED" as const } : {}),
+        },
+      });
+    });
+  }
+
+  /**
+   * Record a payment reference for the caller's own amenity booking.
+   * Manual UPI/bank reference path until gateway checkout is wired.
+   */
+  async recordBookingPayment(ctx: ServerAuthContext, bookingId: string, reference: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const booking = await tx.amenityBooking.findFirst({
+        where: { id: bookingId, tenantId, userId: ctx.userId, ...propertyScopeWhere(ctx) },
+        include: { amenity: { select: { propertyId: true } } },
+      });
+      if (!booking || booking.status === AmenityBookingStatus.CANCELLED) {
+        throw new NotFoundException({ code: "BOOKING_NOT_FOUND", message: "Active booking not found" });
+      }
+      assertPropertyAccess(ctx, booking.amenity.propertyId);
+      if (booking.paymentStatus !== "PENDING") {
+        throw new BadRequestException({
+          code: "PAYMENT_NOT_PENDING",
+          message: `Booking payment status is ${booking.paymentStatus} — nothing to pay`,
+        });
+      }
+      return tx.amenityBooking.update({
+        where: { id: bookingId },
+        data: {
+          paymentStatus: "PAID",
+          paymentReference: reference.trim(),
+          paidAt: new Date(),
+        },
       });
     });
   }

@@ -262,6 +262,8 @@ export type PayMaintenanceBillInput = z.infer<typeof payMaintenanceBillSchema>;
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 export type RegisterEventInput = z.infer<typeof registerEventSchema>;
 export type EventPaymentInput = z.infer<typeof eventPaymentSchema>;
+export const paymentReferenceSchema = eventPaymentSchema;
+export type PaymentReferenceInput = EventPaymentInput;
 export type CreateAmenityInput = z.infer<typeof createAmenitySchema>;
 export type BookAmenityInput = z.infer<typeof bookAmenitySchema>;
 

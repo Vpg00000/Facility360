@@ -359,3 +359,72 @@ describe("Paid event registration", () => {
     });
   });
 });
+
+describe("Paid amenity booking", () => {
+  let app: INestApplication;
+  let prisma!: PrismaService;
+  let residentToken = "";
+  let residentTenant = "";
+  let residentProp = "";
+  let bookingId = "";
+
+  const api = (method: "get" | "post", path: string, token: string, tenant: string, body?: object) => {
+    const r = request(app.getHttpServer())[method](`/api/v1${path}`)
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Tenant-Id", tenant);
+    return body ? r.send(body) : r;
+  };
+
+  beforeAll(async () => {
+    const ref = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = ref.createNestApplication();
+    app.setGlobalPrefix("api/v1");
+    await app.init();
+    prisma = app.get(PrismaService);
+
+    const res = await request(app.getHttpServer())
+      .post("/api/v1/auth/login")
+      .send({ email: "resident@uvg.example", password: "Facility360@Demo!" })
+      .expect(200);
+    residentToken = res.body.data.accessToken;
+    residentTenant = res.body.data.organisations[0].id;
+    const props = await request(app.getHttpServer())
+      .get("/api/v1/properties")
+      .set("Authorization", `Bearer ${residentToken}`)
+      .set("X-Tenant-Id", residentTenant)
+      .expect(200);
+    residentProp = props.body.data[0].id;
+  });
+
+  afterAll(async () => {
+    if (bookingId) {
+      await prisma.withPlatform((tx) => tx.amenityBooking.delete({ where: { id: bookingId } }).catch(() => {}));
+    }
+    await app.close();
+  });
+
+  it("fee amenity: book → PENDING → pay → PAID", async () => {
+    const amenities = await api("get", `/amenities?propertyId=${residentProp}`, residentToken, residentTenant).expect(200);
+    const list = amenities.body.data ?? amenities.body;
+    const paid = (Array.isArray(list) ? list : []).find((a: { feePerSlotInr: unknown }) => Number(a.feePerSlotInr) > 0);
+    if (!paid) return; // no fee amenity in seed for this property
+
+    const start = new Date(Date.now() + 3 * 86400000);
+    start.setUTCHours(10, 0, 0, 0);
+    const end = new Date(start.getTime() + 3600000);
+    const book = await api("post", "/amenities/book", residentToken, residentTenant, {
+      amenityId: paid.id,
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+      purpose: "Paid booking probe",
+    });
+    if (book.status !== 201) return; // slot conflict — nothing to assert
+    bookingId = (book.body.data ?? book.body).id;
+    const data = book.body.data ?? book.body;
+    expect(data.paymentStatus).toBe("PENDING");
+    expect(Number(data.feeInr)).toBeGreaterThan(0);
+
+    const pay = await api("post", `/amenities/bookings/${bookingId}/payment`, residentToken, residentTenant, { reference: "UPI-AMN-999" }).expect(201);
+    expect((pay.body.data ?? pay.body).paymentStatus).toBe("PAID");
+  });
+});

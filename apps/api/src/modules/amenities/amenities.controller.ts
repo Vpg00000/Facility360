@@ -6,6 +6,8 @@ import {
   bookAmenitySchema,
   CreateAmenityInput,
   createAmenitySchema,
+  paymentReferenceSchema,
+  PaymentReferenceInput,
 } from "@facility360/validation";
 import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -55,6 +57,17 @@ export class AmenitiesController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.amenitiesService.bookSlot(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.AMENITY_BOOK)
+  @Post("bookings/:id/payment")
+  async recordBookingPayment(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(paymentReferenceSchema)) body: PaymentReferenceInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.amenitiesService.recordBookingPayment(user, id, body.reference);
     return { success: true, data };
   }
 

@@ -860,7 +860,7 @@ enum EventRegistrationStatus {
   CANCELLED
 }
 
-enum EventPaymentStatus {
+enum PaymentStatus {
   NOT_REQUIRED
   PENDING
   PAID
@@ -1128,7 +1128,7 @@ model EventRegistration {
   userId        String                  @map("user_id") @db.Uuid
   guestCount    Int                     @default(0) @map("guest_count")
   feeInr        Decimal                 @default(0) @map("fee_inr") @db.Decimal(12, 2)
-  paymentStatus EventPaymentStatus      @default(NOT_REQUIRED) @map("payment_status")
+  paymentStatus PaymentStatus            @default(NOT_REQUIRED) @map("payment_status")
   paymentReference String?              @map("payment_reference") @db.VarChar(120)
   paidAt        DateTime?               @map("paid_at")
   qrTicketToken String                  @unique @map("qr_ticket_token") @db.VarChar(80)
@@ -1175,6 +1175,9 @@ model AmenityBooking {
   endsAt     DateTime             @map("ends_at")
   purpose    String?              @db.VarChar(200)
   feeInr     Decimal              @default(0) @map("fee_inr") @db.Decimal(12, 2)
+  paymentStatus PaymentStatus     @default(NOT_REQUIRED) @map("payment_status")
+  paymentReference String?        @map("payment_reference") @db.VarChar(120)
+  paidAt     DateTime?            @map("paid_at")
   qrToken    String               @unique @map("qr_token") @db.VarChar(80)
   status     AmenityBookingStatus @default(CONFIRMED)
   createdAt  DateTime             @default(now()) @map("created_at")
