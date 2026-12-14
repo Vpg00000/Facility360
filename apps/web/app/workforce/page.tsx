@@ -213,7 +213,7 @@ export default function WorkforcePage() {
             rowKey={(wo) => wo.id}
             emptyMessage="No work orders assigned."
             columns={[
-              { key: "wo", label: "WO #", primary: true, render: (wo) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</span> <strong>{wo.title}</strong></> },
+              { key: "wo", label: "WO #", primary: true, render: (wo) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{wo.woNumber}</span> <strong>{wo.title}</strong><MediaGallery auth={{ token, tenantId }} entityType="work_orders" entityId={wo.id} maxItems={3} /></> },
               { key: "priority", label: "Priority", render: (wo) => <span className="badge badge-warn">{wo.priority}</span> },
               { key: "status", label: "Status", render: (wo) => <span className="badge badge-trial">{wo.status}</span> },
               {
