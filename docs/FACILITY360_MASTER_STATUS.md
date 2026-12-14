@@ -169,3 +169,15 @@ workforce WO queue (IN_PROGRESS rows) — attaches to work_orders entity.
   "Resolved by site team". All now prompt for real input.
 - Commits: 9b803e9, 3b35c9b (+ earlier ac524b1, f8f736c, 4a70661,
   3a91f67, 7c2f154, 19315f8).
+
+## Phase 3/4 — evidence chain fully wired + regression fixed
+
+- WO evidence: MediaPicker upload (tech queue) + MediaGallery display
+  (tech queue, property-admin WO table, supervisor verify view).
+- Complaint attachments: portal + property-admin desk, upload + gallery.
+- Fake-data sweep COMPLETE: no remaining hardcoded ratings/scores/
+  notes/resolutionNotes in web UI (verified by grep).
+- Regression fixed: mobile offline sync maps ConflictException→CONFLICT;
+  phase7 + workflow-rules specs clean stale attendance. Full API suite
+  20/20 suites, 75/75 tests green.
+- Commits through 6b8e360.
