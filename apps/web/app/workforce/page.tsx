@@ -363,12 +363,13 @@ export default function WorkforcePage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() =>
+              onClick={() => {
+                const notes = window.prompt("Patrol observation notes:", "");
                 void runAction(
-                  () => apiRequest(`/operations-security/patrols/scan/${encodeURIComponent(patrolQr.trim())}`, { method: "POST", token, tenantId, body: { notes: "All clear" } }),
+                  () => apiRequest(`/operations-security/patrols/scan/${encodeURIComponent(patrolQr.trim())}`, { method: "POST", token, tenantId, body: { notes: notes?.trim() || undefined } }),
                   "Patrol checkpoint verified!"
-                )
-              }
+                );
+              }}
             >
               Verify Patrol Checkpoint
             </button>

@@ -708,7 +708,8 @@ export default function PropertyAdminPage() {
                     const raw = window.prompt("Quality score 1–100:", "90");
                     const score = raw ? Number.parseInt(raw, 10) : NaN;
                     if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
-                    void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: score, notes: "Supervisor QA inspection" } }), "Housekeeping QA verified.");
+                    const notes = window.prompt("Inspection notes:", "") ?? "";
+                    void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: score, notes: notes || undefined } }), "Housekeeping QA verified.");
                   }}>Verify QA</button>
                 )}
               </div>
