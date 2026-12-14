@@ -1,0 +1,642 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum OrgStatus {
+  PENDING_APPROVAL
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+enum OrgType {
+  FM_COMPANY
+  RESIDENTIAL_SOCIETY
+  CORPORATE
+  PROPERTY_DEVELOPER
+  HOSPITALITY
+}
+
+enum RoleTier {
+  PLATFORM
+  ORGANISATION
+  PROPERTY
+  WORKFORCE
+  OCCUPANT
+}
+
+enum ScopeType {
+  PLATFORM
+  ORGANISATION
+  BUSINESS_UNIT
+  PROPERTY
+  DEPARTMENT
+  UNIT
+  SELF
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  SUSPENDED_READONLY
+  CANCELLED
+}
+
+enum PropertyCategory {
+  RESIDENTIAL
+  COMMERCIAL
+  INDUSTRIAL
+  HOSPITALITY
+  MIXED_USE
+  IFM_SITE
+}
+
+enum UnitType {
+  APARTMENT
+  VILLA
+  OFFICE_SUITE
+  WORKSTATION_ZONE
+  RETAIL_SHOP
+  WAREHOUSE_BAY
+  HOTEL_ROOM
+  UTILITY_ROOM
+}
+
+enum OccupancyStatus {
+  VACANT
+  OWNER_OCCUPIED
+  TENANT_OCCUPIED
+  LEASED_OFFICE
+  UNDER_MAINTENANCE
+}
+
+// ==========================================
+// 9.1 IDENTITY & ACCESS
+// ==========================================
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  email          String     @unique @db.VarChar(255)
+  phone          String?    @db.VarChar(20)
+  passwordHash   String     @map("password_hash")
+  mfaEnabled     Boolean    @default(false) @map("mfa_enabled")
+  mfaSecretEnc   String?    @map("mfa_secret_enc")
+  isPlatformUser Boolean    @default(false) @map("is_platform_user")
+  status         UserStatus @default(ACTIVE)
+  lastLoginAt    DateTime?  @map("last_login_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  deletedAt      DateTime?  @map("deleted_at")
+
+  profile         UserProfile?
+  sessions        UserSession[]
+  memberships     OrganisationMember[]
+  roleAssignments UserRoleAssignment[]
+  loginAuditLogs  LoginAuditLog[]
+  consentRecords  ConsentRecord[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  fullName        String   @map("full_name") @db.VarChar(150)
+  preferredLocale String   @default("en-IN") @map("preferred_locale") @db.VarChar(16)
+  timezone        String   @default("Asia/Kolkata") @db.VarChar(64)
+  avatarKey       String?  @map("avatar_key")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  deviceName       String?   @map("device_name") @db.VarChar(120)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  userAgent        String?   @map("user_agent")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
+model Organisation {
+  id              String    @id @default(uuid()) @db.Uuid
+  name            String    @db.VarChar(160)
+  slug            String    @unique @db.VarChar(80)
+  legalName       String?   @map("legal_name") @db.VarChar(200)
+  orgType         OrgType   @map("org_type")
+  gstin           String?   @db.VarChar(20)
+  pan             String?   @db.VarChar(20)
+  status          OrgStatus @default(PENDING_APPROVAL)
+  defaultLocale   String    @default("en-IN") @map("default_locale") @db.VarChar(16)
+  defaultCurrency String    @default("INR") @map("default_currency") @db.VarChar(8)
+  defaultTimezone String    @default("Asia/Kolkata") @map("default_timezone") @db.VarChar(64)
+  brandingJson    Json?     @map("branding_json")
+  createdBy       String?   @map("created_by") @db.Uuid
+  updatedBy       String?   @map("updated_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  members           OrganisationMember[]
+  invitations       OrganisationInvitation[]
+  roles             Role[]
+  roleAssignments   UserRoleAssignment[]
+  subscriptions     OrganisationSubscription[]
+  entitlements      FeatureEntitlement[]
+  portfolios        PropertyPortfolio[]
+  clients           Client[]
+  properties        Property[]
+  serviceCategories ServiceCategory[]
+  settings          OrganisationSetting[]
+
+  @@index([status])
+  @@map("organisations")
+}
+
+model OrganisationMember {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  memberType String     @default("STAFF") @map("member_type") @db.VarChar(40)
+  status     UserStatus @default(ACTIVE)
+  joinedAt   DateTime   @default(now()) @map("joined_at")
+  createdBy  String?    @map("created_by") @db.Uuid
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("organisation_members")
+}
+
+model OrganisationInvitation {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  email      String    @db.VarChar(255)
+  fullName   String    @map("full_name") @db.VarChar(150)
+  roleCode   String    @map("role_code") @db.VarChar(60)
+  propertyId String?   @map("property_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  acceptedAt DateTime? @map("accepted_at")
+  createdBy  String?   @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, email])
+  @@map("organisation_invitations")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  code        String   @db.VarChar(60)
+  name        String   @db.VarChar(100)
+  tier        RoleTier
+  requiresMfa Boolean  @default(false) @map("requires_mfa")
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  organisation    Organisation?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+  assignments     UserRoleAssignment[]
+
+  @@unique([tenantId, code])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  domain      String   @db.VarChar(40)
+  resource    String   @db.VarChar(40)
+  action      String   @db.VarChar(40)
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String @id @default(uuid()) @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRoleAssignment {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  organisation Organisation? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  scopes       AccessScope[]
+
+  @@unique([tenantId, userId, roleId])
+  @@index([userId, tenantId])
+  @@map("user_role_assignments")
+}
+
+model AccessScope {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String?   @map("tenant_id") @db.Uuid
+  assignmentId  String    @map("assignment_id") @db.Uuid
+  scopeType     ScopeType @map("scope_type")
+  scopeEntityId String?   @map("scope_entity_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  assignment UserRoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scopeType, scopeEntityId])
+  @@map("access_scopes")
+}
+
+model LoginAuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  email     String   @db.VarChar(255)
+  success   Boolean
+  reason    String?  @db.VarChar(120)
+  ipAddress String?  @map("ip_address") @db.VarChar(64)
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([email, createdAt])
+  @@map("login_audit_logs")
+}
+
+model ConsentRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  purpose     String   @db.VarChar(80)
+  version     String   @db.VarChar(24)
+  accepted    Boolean
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  consentedAt DateTime @default(now()) @map("consented_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("consent_records")
+}
+
+// ==========================================
+// 9.2 SAAS & ENTITLEMENTS
+// ==========================================
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique @db.VarChar(40)
+  name         String   @db.VarChar(100)
+  description  String?
+  billingCycle String   @default("MONTHLY") @map("billing_cycle") @db.VarChar(20)
+  basePriceInr Decimal  @map("base_price_inr") @db.Decimal(12, 2)
+  isPublic     Boolean  @default(true) @map("is_public")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  features      PlanFeature[]
+  subscriptions OrganisationSubscription[]
+
+  @@map("subscription_plans")
+}
+
+model PlanFeature {
+  id         String  @id @default(uuid()) @db.Uuid
+  planId     String  @map("plan_id") @db.Uuid
+  featureKey String  @map("feature_key") @db.VarChar(80)
+  isEnabled  Boolean @default(true) @map("is_enabled")
+  limitValue Int?    @map("limit_value")
+
+  plan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, featureKey])
+  @@map("plan_features")
+}
+
+model OrganisationSubscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(TRIAL)
+  currentPeriodStart DateTime           @map("current_period_start")
+  currentPeriodEnd   DateTime           @map("current_period_end")
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([tenantId, status])
+  @@map("organisation_subscriptions")
+}
+
+model FeatureEntitlement {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  featureKey    String    @map("feature_key") @db.VarChar(80)
+  isEnabled     Boolean   @map("is_enabled")
+  limitValue    Int?      @map("limit_value")
+  effectiveFrom DateTime  @default(now()) @map("effective_from")
+  effectiveTo   DateTime? @map("effective_to")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, featureKey])
+  @@map("feature_entitlements")
+}
+
+// ==========================================
+// 9.3 CONFIGURABLE PROPERTY HIERARCHY
+// ==========================================
+
+model PropertyPortfolio {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String    @db.VarChar(150)
+  createdBy String?   @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  properties   Property[]
+
+  @@index([tenantId])
+  @@map("property_portfolios")
+}
+
+model Client {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  name         String    @db.VarChar(160)
+  gstin        String?   @db.VarChar(20)
+  contactName  String    @map("contact_name") @db.VarChar(120)
+  contactEmail String    @map("contact_email") @db.VarChar(255)
+  contactPhone String?   @map("contact_phone") @db.VarChar(20)
+  status       String    @default("ACTIVE") @db.VarChar(24)
+  createdBy    String?   @map("created_by") @db.Uuid
+  updatedBy    String?   @map("updated_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  properties   Property[]
+
+  @@index([tenantId])
+  @@map("clients")
+}
+
+model Property {
+  id              String           @id @default(uuid()) @db.Uuid
+  tenantId        String           @map("tenant_id") @db.Uuid
+  portfolioId     String?          @map("portfolio_id") @db.Uuid
+  clientId        String?          @map("client_id") @db.Uuid
+  name            String           @db.VarChar(160)
+  code            String           @db.VarChar(40)
+  category        PropertyCategory
+  addressLine1    String           @map("address_line1") @db.VarChar(200)
+  city            String           @db.VarChar(80)
+  state           String           @db.VarChar(80)
+  country         String           @default("India") @db.VarChar(80)
+  postalCode      String           @map("postal_code") @db.VarChar(16)
+  timezone        String           @default("Asia/Kolkata") @db.VarChar(64)
+  hierarchyConfig Json             @map("hierarchy_config")
+  status          String           @default("ACTIVE") @db.VarChar(24)
+  createdBy       String?          @map("created_by") @db.Uuid
+  updatedBy       String?          @map("updated_by") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  deletedAt       DateTime?        @map("deleted_at")
+
+  organisation Organisation       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  portfolio    PropertyPortfolio? @relation(fields: [portfolioId], references: [id], onDelete: SetNull)
+  client       Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sites        PropertySite[]
+  buildings    Building[]
+  towers       Tower[]
+  parking      ParkingSpace[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, category])
+  @@map("properties")
+}
+
+model PropertySite {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  name       String   @db.VarChar(120)
+  code       String   @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  property  Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  buildings Building[]
+
+  @@unique([tenantId, propertyId, code])
+  @@map("property_sites")
+}
+
+model Tower {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  name       String   @db.VarChar(120)
+  code       String   @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  property  Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  buildings Building[]
+
+  @@unique([tenantId, propertyId, code])
+  @@map("towers")
+}
+
+model Building {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  propertyId  String    @map("property_id") @db.Uuid
+  siteId      String?   @map("site_id") @db.Uuid
+  towerId     String?   @map("tower_id") @db.Uuid
+  name        String    @db.VarChar(120)
+  code        String    @db.VarChar(40)
+  totalFloors Int       @default(1) @map("total_floors")
+  createdBy   String?   @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  property Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  site     PropertySite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  tower    Tower?        @relation(fields: [towerId], references: [id], onDelete: SetNull)
+  floors   Floor[]
+
+  @@unique([tenantId, propertyId, code])
+  @@index([tenantId, propertyId])
+  @@map("buildings")
+}
+
+model Floor {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  buildingId  String    @map("building_id") @db.Uuid
+  floorNumber Int       @map("floor_number")
+  label       String    @db.VarChar(60)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  building Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  units    Unit[]
+
+  @@unique([tenantId, buildingId, floorNumber])
+  @@index([tenantId, buildingId])
+  @@map("floors")
+}
+
+model Unit {
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  floorId         String          @map("floor_id") @db.Uuid
+  unitNumber      String          @map("unit_number") @db.VarChar(40)
+  unitType        UnitType        @map("unit_type")
+  occupancyStatus OccupancyStatus @default(VACANT) @map("occupancy_status")
+  areaSqft        Decimal?        @map("area_sqft") @db.Decimal(10, 2)
+  createdBy       String?         @map("created_by") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  deletedAt       DateTime?       @map("deleted_at")
+
+  floor         Floor          @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  parkingSpaces ParkingSpace[]
+
+  @@unique([tenantId, floorId, unitNumber])
+  @@index([tenantId, occupancyStatus])
+  @@map("units")
+}
+
+model ParkingSpace {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  unitId     String?  @map("unit_id") @db.Uuid
+  slotCode   String   @map("slot_code") @db.VarChar(40)
+  slotType   String   @default("FOUR_WHEELER") @map("slot_type") @db.VarChar(30)
+  evEnabled  Boolean  @default(false) @map("ev_enabled")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unit     Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, propertyId, slotCode])
+  @@map("parking_spaces")
+}
+
+model ServiceCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  code      String   @db.VarChar(60)
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  organisation Organisation      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent       ServiceCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children     ServiceCategory[] @relation("CategoryTree")
+
+  @@unique([tenantId, code])
+  @@map("service_categories")
+}
+
+// ==========================================
+// 9.13 PLATFORM, SETTINGS & IMMUTABLE AUDIT
+// ==========================================
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(80)
+  entityId   String?  @map("entity_id") @db.Uuid
+  metadata   Json?
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique @db.VarChar(100)
+  valueJson Json     @map("value_json")
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model OrganisationSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String   @db.VarChar(100)
+  valueJson Json     @map("value_json")
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("organisation_settings")
+}

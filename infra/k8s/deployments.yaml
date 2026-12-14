@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facility360-api
+  labels:
+    app: facility360-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: facility360-api
+  template:
+    metadata:
+      labels:
+        app: facility360-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: api
+          image: facility360/api:latest
+          ports:
+            - containerPort: 4000
+          envFrom:
+            - secretRef:
+                name: facility360-api-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 4000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 4000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facility360-web
+  labels:
+    app: facility360-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: facility360-web
+  template:
+    metadata:
+      labels:
+        app: facility360-web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: web
+          image: facility360/web:latest
+          ports:
+            - containerPort: 3000
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "384Mi"
+            limits:
+              cpu: "750m"
+              memory: "768Mi"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: facility360-api-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: facility360-api
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-web-from-data-tier
+spec:
+  podSelector:
+    matchLabels:
+      app: facility360-web
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: facility360-api
+      ports:
+        - protocol: TCP
+          port: 4000
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
