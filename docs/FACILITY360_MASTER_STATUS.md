@@ -129,3 +129,16 @@ Backend chain is COMPLETE — no API changes needed:
 - Typecheck green. Next: drop `<MediaPicker category="WORK_ORDER_EVIDENCE"
   entityType="work_orders" entityId={wo.id}/>` into WO action UI and
   complaint forms; display via `GET /storage/media` + `getMediaUrl`.
+
+## Resume point — WO evidence UI wiring
+
+MediaPicker is ready (`components/MediaPicker.tsx`). To wire WO evidence:
+1. Technician-facing WO update UI needs a file input calling
+   `uploadMedia(file, auth, { category: "WORK_ORDER_EVIDENCE",
+   entityType: "work_orders", entityId: woId })`.
+2. Candidate locations: `app/workforce/page.tsx` (tech self-service) or a
+   WO detail drawer in `app/property-admin/page.tsx` (~line 598 WO table).
+3. Display: `GET /storage/media?entityType=work_orders&entityId=<id>` +
+   `getMediaUrl(key, auth)` thumbnails.
+4. Same pattern for complaints: `COMPLAINT_ATTACHMENT` /
+   `entityType: "complaints"` in portal ticket form + property-admin desk.
