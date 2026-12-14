@@ -119,3 +119,13 @@ Backend chain is COMPLETE — no API changes needed:
 - `confirmUploadSchema` accepts entityType+entityId; `assertCanAttach` already authorises `work_orders` and `complaints` entityTypes.
 - Display: `GET /storage/media?entityType=work_orders&entityId=<woId>` then `getMediaUrl(key)` per row.
 - UI work remaining: file input on WO detail/action in `property-admin/page.tsx` + thumbnail list; same pattern for complaints (`COMPLAINT_ATTACHMENT`).
+
+## Phase 3 — MediaPicker component + entity binding (DONE)
+
+- `lib/media.ts uploadMedia()` now accepts `entityType`/`entityId` and
+  passes them to `/storage/confirm` (was hardcoded `"pending"`).
+- New `components/MediaPicker.tsx`: reusable attach-evidence widget —
+  type/size validation, multi-file, thumbnails, remove, onChange keys.
+- Typecheck green. Next: drop `<MediaPicker category="WORK_ORDER_EVIDENCE"
+  entityType="work_orders" entityId={wo.id}/>` into WO action UI and
+  complaint forms; display via `GET /storage/media` + `getMediaUrl`.

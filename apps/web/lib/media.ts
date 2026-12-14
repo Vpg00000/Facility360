@@ -71,6 +71,8 @@ export async function uploadMedia(
   opts: {
     category?: UploadCategory;
     propertyId?: string;
+    entityType?: string;
+    entityId?: string;
     onProgress?: (pct: number) => void;
   } = {}
 ): Promise<UploadResult> {
@@ -95,7 +97,11 @@ export async function uploadMedia(
     method: "POST",
     token: auth.token,
     tenantId: auth.tenantId,
-    body: { objectKey: presign.objectKey, entityType: "pending" },
+    body: {
+      objectKey: presign.objectKey,
+      entityType: opts.entityType ?? "pending",
+      ...(opts.entityId ? { entityId: opts.entityId } : {}),
+    },
   });
 
   return { objectKey: presign.objectKey, mediaAttachmentId: confirmed.id };
