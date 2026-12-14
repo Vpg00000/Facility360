@@ -151,6 +151,5 @@ MediaPicker is ready (`components/MediaPicker.tsx`). To wire WO evidence:
 - "Verify & Close" PATCHes `{status:"COMPLETED"}` with NO
   completionNotes → now returns 400 under the new WO rules
   (REGRESSION introduced by e82fca3 — must fix next).
-Fix: prompt for real labourMinutes + completionNotes on submit;
-prompt for verification notes on close; add MediaPicker
-(WORK_ORDER_EVIDENCE/work_orders) beside Submit Proof.
+FIXED in 19315f8: prompts for real labourMinutes + completionNotes on
+submit; verification notes on close. MediaPicker evidence still TODO.
