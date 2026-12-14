@@ -15,6 +15,7 @@ import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 import { MediaPicker } from "../../components/MediaPicker";
+import { MediaGallery } from "../../components/MediaGallery";
 
 const NAV: NavItem[] = [
   { id: "attendance", label: "Shift & Attendance", icon: <Clock size={16} /> },
