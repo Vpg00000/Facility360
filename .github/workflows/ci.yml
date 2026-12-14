@@ -30,7 +30,7 @@ jobs:
       s3mock:
         # S3-compatible mock (MinIO images are no longer publicly pullable).
         # Accepts any credentials; the bucket is created by a workflow step.
-        image: adobe/s3mock:latest
+        image: adobe/s3mock:5.2.3
         ports:
           - 9090:9090
         options: >-
@@ -57,6 +57,7 @@ jobs:
           DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
       - run: pnpm typecheck
       - run: pnpm --filter @facility360/api build
+      - run: pnpm --filter @facility360/web test
       - run: NODE_ENV=production pnpm --filter @facility360/web build
       - run: pnpm --filter @facility360/realtime-gateway build
       - run: pnpm --filter @facility360/background-workers build

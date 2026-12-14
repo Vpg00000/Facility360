@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -46,10 +46,14 @@ export default function PropertyAdminPage() {
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("dashboard");
 
-  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  // Deep-link support: /page?tab=<id>&recordId=<id> opens a specific tab and
+  // highlights the record (used by global search and task centre).
+  const [recordId, setRecordId] = useState<string | null>(null);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab");
     if (t) setTab(t);
+    setRecordId(params.get("recordId"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +159,22 @@ export default function PropertyAdminPage() {
       setError(err instanceof Error ? err.message : "Failed to load property operations");
     }
   };
+
+  // Scroll the deep-linked record into view once its list has rendered.
+  const scrolledRef = useRef(false);
+  useEffect(() => {
+    if (!recordId || scrolledRef.current) return;
+    const el = document.getElementById(`rec-${recordId}`);
+    if (el) {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      scrolledRef.current = true;
+    }
+  }, [
+    recordId, tab,
+    occupants.length, visitors.length, complaints.length, workOrders.length,
+    pmSchedules.length, assets.length, employees.length, events.length,
+    amenities.length, notices.length,
+  ]);
 
   useEffect(() => {
     if (!loading && !token) router.push("/login");
@@ -290,6 +310,7 @@ export default function PropertyAdminPage() {
             <h3 style={{ marginTop: 0 }}>Unit Occupant Directory</h3>
             <ResponsiveTable
               rows={occupants}
+              highlightId={recordId}
               rowKey={(o) => o.id}
               emptyMessage="No occupants in this property yet."
               columns={[
@@ -336,6 +357,7 @@ export default function PropertyAdminPage() {
             <h3 style={{ marginTop: 0 }}>Visitor Gate Log</h3>
             <ResponsiveTable
               rows={visitors}
+              highlightId={recordId}
               rowKey={(v) => v.id}
               emptyMessage="No visitor passes issued yet."
               columns={[
@@ -377,6 +399,7 @@ export default function PropertyAdminPage() {
           </div>
           <ResponsiveTable
             rows={complaints}
+            highlightId={recordId}
             rowKey={(c) => c.id}
             emptyMessage="No complaints reported for this property."
             columns={[
@@ -481,7 +504,7 @@ export default function PropertyAdminPage() {
               <button type="submit" className="btn btn-primary">Publish Notice</button>
             </form>
             <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-              {notices.map((n) => <div key={n.id} style={{ fontSize: 13 }}><strong>{n.title}</strong> <span className="badge">{n.category}</span></div>)}
+              {notices.map((n) => <div key={n.id} id={recordId === n.id ? `rec-${n.id}` : undefined} className={recordId === n.id ? "record-hit" : undefined} style={{ fontSize: 13, padding: "4px 6px", borderRadius: 6 }}><strong>{n.title}</strong> <span className="badge">{n.category}</span></div>)}
             </div>
           </div>
 
@@ -496,7 +519,7 @@ export default function PropertyAdminPage() {
               <strong style={{ fontSize: 13 }}>Amenities ({amenities.length})</strong>
               <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
                 {amenities.map((a) => (
-                  <div key={a.id} style={{ fontSize: 13, display: "flex", justifyContent: "space-between" }}>
+                  <div key={a.id} id={recordId === a.id ? `rec-${a.id}` : undefined} className={recordId === a.id ? "record-hit" : undefined} style={{ fontSize: 13, display: "flex", justifyContent: "space-between", padding: "4px 6px", borderRadius: 6 }}>
                     <span>{a.name} <span className="badge">{a.category}</span></span>
                     <span style={{ color: "var(--text-muted)" }}>₹{Number(a.feePerSlotInr).toLocaleString("en-IN")}/slot</span>
                   </div>
@@ -509,7 +532,7 @@ export default function PropertyAdminPage() {
 
       {tab === "community" && selectedPropId && token && tenantId && (
         <div style={{ marginTop: 16 }}>
-          <CommunityManager token={token} tenantId={tenantId} propertyId={selectedPropId} />
+          <CommunityManager token={token} tenantId={tenantId} propertyId={selectedPropId} focusEventId={recordId} />
         </div>
       )}
       {tab === "work-orders" && (
@@ -568,6 +591,7 @@ export default function PropertyAdminPage() {
             <h3 style={{ marginTop: 0 }}>Active Work Orders &amp; PM Schedules ({pmSchedules.length} active plans)</h3>
             <ResponsiveTable
               rows={workOrders}
+              highlightId={recordId}
               rowKey={(wo) => wo.id}
               emptyMessage="No work orders issued yet."
               columns={[
@@ -582,6 +606,22 @@ export default function PropertyAdminPage() {
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED" } }), "Work order verified & closed.")}>Approve Completion</button>
                     ) : null,
                 },
+              ]}
+            />
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Preventive Maintenance Schedules</h3>
+            <ResponsiveTable
+              rows={pmSchedules}
+              rowKey={(s) => s.id}
+              highlightId={recordId}
+              emptyMessage="No preventive maintenance schedules configured."
+              columns={[
+                { key: "plan", label: "Schedule", primary: true, render: (s) => <strong>{s.title}</strong> },
+                { key: "asset", label: "Asset", render: (s) => s.asset.name },
+                { key: "frequency", label: "Frequency", render: (s) => <span className="badge">{s.frequency}</span> },
+                { key: "due", label: "Next Due", render: (s) => new Date(s.nextDueAt).toLocaleDateString("en-IN") },
               ]}
             />
           </div>
@@ -619,6 +659,7 @@ export default function PropertyAdminPage() {
             <h3 style={{ marginTop: 0 }}>Asset Registry</h3>
             <ResponsiveTable
               rows={assets}
+              highlightId={recordId}
               rowKey={(a) => a.id}
               emptyMessage="No assets registered yet."
               columns={[
@@ -656,10 +697,27 @@ export default function PropertyAdminPage() {
       )}
 
       {tab === "workforce" && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Workforce Directory &amp; Geo-Attendance</h3>
+        <>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Employee Directory</h3>
+            <ResponsiveTable
+              rows={employees}
+              rowKey={(e) => e.id}
+              highlightId={recordId}
+              emptyMessage="No employees found."
+              columns={[
+                { key: "emp", label: "Employee", primary: true, render: (e) => <strong>{e.user.profile?.fullName ?? e.employeeCode}</strong> },
+                { key: "code", label: "Code", render: (e) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{e.employeeCode}</span> },
+                { key: "dept", label: "Department", render: (e) => e.department },
+                { key: "desig", label: "Designation", render: (e) => e.designation },
+              ]}
+            />
+          </div>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Geo-Attendance</h3>
           <ResponsiveTable
             rows={attendance}
+            highlightId={recordId}
             rowKey={(a) => a.id}
             emptyMessage="No attendance records yet."
             columns={[
@@ -669,7 +727,8 @@ export default function PropertyAdminPage() {
               { key: "status", label: "Status", render: (a) => <span className="badge">{a.status}</span> },
             ]}
           />
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "sos" && (

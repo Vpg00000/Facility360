@@ -66,6 +66,7 @@ export class SearchService {
 
     await run("property", "Properties", PERMISSIONS.PROPERTY_READ, async (tx) => {
       const where = {
+        tenantId,
         ...(scopedProps === null ? {} : { id: { in: scopedProps } }),
         OR: [{ name: contains }, { code: contains }],
       };
@@ -80,6 +81,7 @@ export class SearchService {
     await run("complaint", "Complaints", PERMISSIONS.COMPLAINT_READ, async (tx) => {
       const rows = await tx.complaint.findMany({
         where: {
+          tenantId,
           ...propFilter,
           OR: [{ ticketNumber: contains }, { title: contains }],
         },
@@ -97,6 +99,7 @@ export class SearchService {
     await run("work_order", "Work Orders", PERMISSIONS.WORK_ORDER_READ, async (tx) => {
       const rows = await tx.workOrder.findMany({
         where: {
+          tenantId,
           ...propFilter,
           OR: [{ woNumber: contains }, { title: contains }],
         },
@@ -118,6 +121,7 @@ export class SearchService {
       const canApprove = has(PERMISSIONS.EVENT_APPROVE);
       const rows = await tx.communityEvent.findMany({
         where: {
+          tenantId,
           ...propFilter,
           AND: [
             { title: contains },
@@ -146,7 +150,7 @@ export class SearchService {
 
     await run("announcement", "Announcements", PERMISSIONS.NOTICE_READ, async (tx) => {
       const rows = await tx.announcementPost.findMany({
-        where: { ...propFilter, title: contains },
+        where: { tenantId, ...propFilter, title: contains },
         take: MAX_PER_GROUP,
         orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       });
@@ -160,7 +164,7 @@ export class SearchService {
 
     await run("amenity", "Amenities", PERMISSIONS.AMENITY_READ, async (tx) => {
       const rows = await tx.amenity.findMany({
-        where: { ...propFilter, name: contains },
+        where: { tenantId, ...propFilter, name: contains },
         take: MAX_PER_GROUP,
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
@@ -175,6 +179,7 @@ export class SearchService {
     await run("asset", "Assets", PERMISSIONS.ASSET_READ, async (tx) => {
       const rows = await tx.asset.findMany({
         where: {
+          tenantId,
           ...propFilter,
           OR: [{ name: contains }, { serialNumber: contains }, { locationLabel: contains }],
         },
@@ -192,6 +197,7 @@ export class SearchService {
     await run("visitor", "Visitors", PERMISSIONS.VISITOR_READ, async (tx) => {
       const rows = await tx.visitorInvitation.findMany({
         where: {
+          tenantId,
           ...propFilter,
           OR: [{ visitorName: contains }, { visitorPhone: contains }, { purpose: contains }],
         },
@@ -209,6 +215,7 @@ export class SearchService {
     await run("occupant", "Residents & Occupants", PERMISSIONS.OCCUPANT_READ, async (tx) => {
       const rows = await tx.propertyOccupancy.findMany({
         where: {
+          tenantId,
           ...propFilter,
           isActive: true,
           user: {
@@ -241,6 +248,7 @@ export class SearchService {
       const rows = await tx.employee.findMany({
         where: {
           AND: [
+            { tenantId },
             { status: "ACTIVE" },
             ...(scopedProps === null
               ? []
@@ -278,6 +286,7 @@ export class SearchService {
     await run("vendor", "Vendors", PERMISSIONS.ORG_CONTRACTS_READ, async (tx) => {
       const rows = await tx.vendor.findMany({
         where: {
+          tenantId,
           OR: [{ name: contains }, { contactName: contains }, { contactEmail: contains }],
         },
         take: MAX_PER_GROUP,
@@ -296,6 +305,7 @@ export class SearchService {
       // org-level invoices (propertyId null) are excluded for scoped users.
       const rows = await tx.invoice.findMany({
         where: {
+          tenantId,
           ...propFilter,
           OR: [
             { invoiceNumber: contains },

@@ -29,31 +29,32 @@ const PORTAL_ROLES = new Set([
   "DEPT_HEAD",
 ]);
 
-export function hrefFor(type: string, isStaff: boolean): string {
+export function hrefFor(type: string, isStaff: boolean, recordId?: string): string {
+  const rid = recordId ? `&recordId=${encodeURIComponent(recordId)}` : "";
   if (!isStaff) {
     switch (type) {
-      case "complaint": return "/portal?tab=complaints";
-      case "visitor": return "/portal?tab=visitors";
+      case "complaint": return `/portal?tab=complaints${rid}`;
+      case "visitor": return `/portal?tab=visitors${rid}`;
       case "event":
-      case "amenity": return "/portal?tab=amenities";
-      case "announcement": return "/portal?tab=notices";
-      default: return "/portal?tab=home";
+      case "amenity": return `/portal?tab=amenities${rid}`;
+      case "announcement": return `/portal?tab=notices${rid}`;
+      default: return `/portal?tab=home${rid}`;
     }
   }
   switch (type) {
-    case "property": return "/org-admin?tab=properties";
-    case "complaint": return "/property-admin?tab=complaints";
-    case "work_order": return "/property-admin?tab=work-orders";
+    case "property": return `/org-admin?tab=properties${rid}`;
+    case "complaint": return `/property-admin?tab=complaints${rid}`;
+    case "work_order": return `/property-admin?tab=work-orders${rid}`;
     case "event":
     case "announcement":
-    case "amenity": return "/property-admin?tab=community";
-    case "asset": return "/property-admin?tab=assets";
-    case "visitor": return "/property-admin?tab=visitors";
-    case "occupant": return "/property-admin?tab=occupants";
-    case "employee": return "/property-admin?tab=workforce";
-    case "vendor": return "/org-admin?tab=contracts_vendors";
-    case "invoice": return "/org-admin?tab=finance";
-    default: return "/property-admin?tab=dashboard";
+    case "amenity": return `/property-admin?tab=community${rid}`;
+    case "asset": return `/property-admin?tab=assets${rid}`;
+    case "visitor": return `/property-admin?tab=visitors${rid}`;
+    case "occupant": return `/property-admin?tab=occupants${rid}`;
+    case "employee": return `/property-admin?tab=workforce${rid}`;
+    case "vendor": return `/org-admin?tab=contracts_vendors${rid}`;
+    case "invoice": return `/org-admin?tab=finance${rid}`;
+    default: return `/property-admin?tab=dashboard${rid}`;
   }
 }
 
@@ -71,9 +72,13 @@ export function GlobalSearch({
   const [query, setQuery] = useState("");
   const [groups, setGroups] = useState<SearchGroup[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Monotonic request sequence — a slow earlier response must never
+  // overwrite results for a newer query.
+  const requestSeq = useRef(0);
 
   const isStaff = roles.some((r) => !PORTAL_ROLES.has(r));
 
@@ -101,23 +106,30 @@ export function GlobalSearch({
   // Debounced search
   useEffect(() => {
     if (!open || !token || !tenantId || query.trim().length < 2) {
+      requestSeq.current += 1;
       setGroups([]);
       setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);
+    setError(null);
+    const seq = ++requestSeq.current;
     const handle = setTimeout(async () => {
       try {
         const res = await apiRequest<{ groups: SearchGroup[] }>(
           `/search?q=${encodeURIComponent(query.trim())}`,
           { token, tenantId }
         );
+        if (seq !== requestSeq.current) return; // superseded by a newer query
         setGroups(res.groups);
         setSelected(0);
       } catch {
+        if (seq !== requestSeq.current) return;
         setGroups([]);
+        setError("Search is unavailable right now. Please try again.");
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     }, 250);
     return () => clearTimeout(handle);
@@ -129,9 +141,9 @@ export function GlobalSearch({
   );
 
   const go = useCallback(
-    (type: string) => {
+    (type: string, recordId?: string) => {
       setOpen(false);
-      router.push(hrefFor(type, isStaff));
+      router.push(hrefFor(type, isStaff, recordId));
     },
     [isStaff, router]
   );
@@ -149,7 +161,7 @@ export function GlobalSearch({
       setSelected((s) => Math.max(s - 1, 0));
     } else if (e.key === "Enter" && flat[selected]) {
       e.preventDefault();
-      go(flat[selected].group.type);
+      go(flat[selected].group.type, flat[selected].item.id);
     }
   };
 
@@ -212,7 +224,9 @@ export function GlobalSearch({
                 </div>
               )}
 
-              {query.trim().length >= 2 && !loading && flat.length === 0 && (
+              {error && <div className="search-hint" role="alert">{error}</div>}
+
+              {query.trim().length >= 2 && !loading && !error && flat.length === 0 && (
                 <div className="search-hint">No results for “{query.trim()}”.</div>
               )}
 
@@ -230,7 +244,7 @@ export function GlobalSearch({
                           data-idx={idx}
                           className={`search-result ${idx === selected ? "selected" : ""}`}
                           onMouseEnter={() => setSelected(idx)}
-                          onClick={() => go(g.type)}
+                          onClick={() => go(g.type, item.id)}
                         >
                           <Building2 size={14} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 2 }} />
                           <span style={{ minWidth: 0 }}>

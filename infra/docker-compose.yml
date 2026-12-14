@@ -35,7 +35,7 @@ services:
   #   node -e "...CreateBucketCommand({Bucket:'facility360-private'})..."
   # or run the "Create S3 mock test bucket" step from .github/workflows/ci.yml.
   s3mock:
-    image: adobe/s3mock:latest
+    image: adobe/s3mock:5.2.3
     container_name: facility360-s3mock
     restart: unless-stopped
     ports:

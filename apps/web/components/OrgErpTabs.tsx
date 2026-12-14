@@ -160,6 +160,7 @@ export function OrgErpTabs({
   tab,
   properties,
   clients,
+  highlightId,
   onNotice,
   onError,
 }: {
@@ -168,6 +169,8 @@ export function OrgErpTabs({
   tab: "contracts_vendors" | "procurement" | "finance";
   properties: PropertyOption[];
   clients: ClientOption[];
+  /** Deep-linked record id — matching vendor/invoice rows are highlighted. */
+  highlightId?: string | null;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
@@ -424,7 +427,7 @@ export function OrgErpTabs({
               <thead><tr><th>Vendor</th><th>Category</th><th>GSTIN</th><th>Contact</th></tr></thead>
               <tbody>
                 {vendors.map((v) => (
-                  <tr key={v.id}>
+                  <tr key={v.id} id={highlightId === v.id ? `rec-${v.id}` : undefined} className={highlightId === v.id ? "record-hit" : undefined}>
                     <td><strong>{v.name}</strong></td>
                     <td><span className="badge">{v.category}</span></td>
                     <td style={{ fontFamily: "monospace", fontSize: 12 }}>{v.gstin ?? "—"}</td>
@@ -681,7 +684,7 @@ export function OrgErpTabs({
             <thead><tr><th>Invoice #</th><th>Customer</th><th>Channel</th><th>GST Split</th><th>Total (INR)</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
               {invoices.map((inv) => (
-                <tr key={inv.id}>
+                <tr key={inv.id} id={highlightId === inv.id ? `rec-${inv.id}` : undefined} className={highlightId === inv.id ? "record-hit" : undefined}>
                   <td style={{ fontFamily: "monospace" }}>{inv.invoiceNumber}</td>
                   <td>{inv.customerName}</td>
                   <td><span className="badge">{inv.invoiceChannel}</span></td>

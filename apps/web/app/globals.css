@@ -282,3 +282,11 @@ th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform
   .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }
   .nav-item { width: auto; }
 }
+
+/* Deep-linked record highlight (global search / task centre) */
+.record-hit {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: rgba(89, 195, 180, 0.10);
+  scroll-margin-top: 80px;
+}

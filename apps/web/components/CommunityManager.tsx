@@ -56,10 +56,13 @@ export function CommunityManager({
   token,
   tenantId,
   propertyId,
+  focusEventId,
 }: {
   token: string;
   tenantId: string;
   propertyId: string;
+  /** When set (deep link), scroll to and highlight this event. */
+  focusEventId?: string | null;
 }) {
   const auth = { token, tenantId };
   const [events, setEvents] = useState<CommunityEvent[]>([]);
@@ -99,6 +102,13 @@ export function CommunityManager({
   }, [propertyId, token, tenantId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Deep-link: scroll to and highlight the focused event once loaded.
+  useEffect(() => {
+    if (!focusEventId || loading) return;
+    const el = document.getElementById(`rec-${focusEventId}`);
+    if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusEventId, loading, events]);
 
   const run = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true);
@@ -224,7 +234,7 @@ export function CommunityManager({
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {events.length === 0 && <div style={{ fontSize: 13, color: "var(--text-muted)" }}>No events yet.</div>}
           {events.map((ev) => (
-            <div key={ev.id} style={{ padding: 10, border: "1px solid var(--border)", borderRadius: 8, fontSize: 13 }}>
+            <div key={ev.id} id={focusEventId === ev.id ? `rec-${ev.id}` : undefined} className={focusEventId === ev.id ? "record-hit" : undefined} style={{ padding: 10, border: "1px solid var(--border)", borderRadius: 8, fontSize: 13 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <strong>{ev.title}</strong>
                 <span className={statusBadge(ev.status)}>{ev.status.replace(/_/g, " ")}</span>

@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -18,7 +18,15 @@ export class TasksController {
 
   @Get("calendar")
   async calendar(@CurrentUser() user: ServerAuthContext, @Query("days") days?: string) {
-    const data = await this.tasksService.calendar(user, days ? Number(days) : 30);
+    // Strict integer validation — Number("abc") is NaN and must never
+    // reach Prisma as an Invalid Date. Default horizon is 30 days,
+    // hard cap 90 to keep agenda queries bounded.
+    const raw = days ?? "30";
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 90) {
+      throw new BadRequestException("days must be an integer between 1 and 90");
+    }
+    const data = await this.tasksService.calendar(user, n);
     return { success: true, data };
   }
 }

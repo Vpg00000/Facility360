@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { DEFAULT_TIMEZONE, finiteNumber, recentDayKeys, timezoneLabel, zonedDateKey, zonedMonthKey } from "../lib/dates";
 import {
   Area,
   AreaChart,
@@ -22,10 +23,11 @@ import {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 const PALETTE = ["#59c3b4", "#60a5fa", "#fbbf24", "#f87171", "#a78bfa", "#34d399", "#f472b6", "#94a3b8"];
 
-function ChartCard({ title, children, empty }: { title: string; children: React.ReactNode; empty?: boolean }) {
+function ChartCard({ title, children, empty, caption }: { title: string; children: React.ReactNode; empty?: boolean; caption?: string }) {
   return (
     <div className="card">
       <h3 style={{ marginTop: 0, fontSize: 15 }}>{title}</h3>
+      {caption && <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: -6, marginBottom: 6 }}>{caption}</div>}
       {empty ? (
         <div style={{ height: 220, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 13 }}>
           No data recorded yet for this period.
@@ -79,7 +81,9 @@ export function ExpenseCategoryChart({ expenses }: { expenses: ExpenseLike[] }) 
   const rows = useMemo(() => {
     const byCat = new Map<string, number>();
     for (const e of expenses) {
-      byCat.set(e.category, (byCat.get(e.category) ?? 0) + Number(e.totalInr));
+      const amt = finiteNumber(e.totalInr);
+      if (amt === null) continue;
+      byCat.set(e.category, (byCat.get(e.category) ?? 0) + amt);
     }
     return [...byCat.entries()]
       .map(([name, value]) => ({ name, value }))
@@ -202,8 +206,8 @@ export function MonthlyBillingChart({ bills }: { bills: BillLike[] }) {
     for (const b of bills) {
       const key = b.billingMonth || "unknown";
       const row = byMonth.get(key) ?? { Billed: 0, Collected: 0 };
-      row.Billed += Number(b.totalInr) || 0;
-      row.Collected += Number(b.paidInr) || 0;
+      row.Billed += finiteNumber(b.totalInr) ?? 0;
+      row.Collected += finiteNumber(b.paidInr) ?? 0;
       byMonth.set(key, row);
     }
     return [...byMonth.entries()]
@@ -234,26 +238,20 @@ export interface AttendanceLike {
   status: string;
 }
 
-/** Daily workforce check-ins over the last 14 days. */
-export function DailyCheckinsChart({ attendance }: { attendance: AttendanceLike[] }) {
+/** Daily workforce check-ins over the last 14 days (in the reporting timezone). */
+export function DailyCheckinsChart({ attendance, timeZone = DEFAULT_TIMEZONE }: { attendance: AttendanceLike[]; timeZone?: string }) {
   const rows = useMemo(() => {
-    const days: string[] = [];
-    const today = new Date();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(d.getDate() - i);
-      days.push(d.toISOString().slice(0, 10));
-    }
+    const days = recentDayKeys(14, timeZone);
     const counts = new Map<string, number>(days.map((d) => [d, 0]));
     for (const a of attendance) {
-      const day = new Date(a.checkInAt).toISOString().slice(0, 10);
-      if (counts.has(day)) counts.set(day, (counts.get(day) ?? 0) + 1);
+      const day = zonedDateKey(a.checkInAt, timeZone);
+      if (day && counts.has(day)) counts.set(day, (counts.get(day) ?? 0) + 1);
     }
     return days.map((day) => ({ day: day.slice(5), CheckIns: counts.get(day) ?? 0 }));
-  }, [attendance]);
+  }, [attendance, timeZone]);
 
   return (
-    <ChartCard title="Workforce Check-ins — Last 14 Days" empty={rows.every((r) => r.CheckIns === 0)}>
+    <ChartCard title="Workforce Check-ins — Last 14 Days" caption={`Reporting timezone: ${timezoneLabel(timeZone)}`} empty={rows.every((r) => r.CheckIns === 0)}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
@@ -268,26 +266,31 @@ export function DailyCheckinsChart({ attendance }: { attendance: AttendanceLike[
 }
 
 /** One line per utility type; values are cumulative meter readings. */
-export function UtilityReadingsChart({ readings }: { readings: UtilityReadingLike[] }) {
+export function UtilityReadingsChart({ readings, timeZone = DEFAULT_TIMEZONE }: { readings: UtilityReadingLike[]; timeZone?: string }) {
   const { rows, types } = useMemo(() => {
-    const sorted = [...readings].sort(
+    const valid = readings.filter((r) => {
+      const t = new Date(r.recordedAt).getTime();
+      return !Number.isNaN(t) && finiteNumber(r.readingValue) !== null;
+    });
+    const sorted = [...valid].sort(
       (a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
     );
     const typeSet = [...new Set(sorted.map((r) => r.utilityType))];
-    // Pivot: one row per timestamp bucket (ISO day) with a column per utility type.
+    // Pivot: one row per timestamp bucket (calendar day in reporting tz).
     const byDay = new Map<string, Record<string, number | string>>();
     for (const r of sorted) {
-      const day = new Date(r.recordedAt).toISOString().slice(0, 10);
+      const day = zonedDateKey(r.recordedAt, timeZone);
+      if (!day) continue;
       const row = byDay.get(day) ?? { day };
-      // Keep the latest reading per type per day.
-      row[r.utilityType] = Number(r.readingValue);
+      // Keep the latest reading per type per day (sorted input ⇒ later wins).
+      row[r.utilityType] = finiteNumber(r.readingValue) ?? 0;
       byDay.set(day, row);
     }
     return { rows: [...byDay.values()].slice(-60), types: typeSet };
-  }, [readings]);
+  }, [readings, timeZone]);
 
   return (
-    <ChartCard title="Utility Meter Trends (latest reading per day)" empty={rows.length === 0 || types.length === 0}>
+    <ChartCard title="Utility Meter Trends (latest reading per day)" caption={`Reporting timezone: ${timezoneLabel(timeZone)}`} empty={rows.length === 0 || types.length === 0}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />

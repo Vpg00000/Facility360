@@ -21,6 +21,7 @@ import { PortalShell, NavItem } from "../../components/PortalShell";
 import { CommunityFeed } from "../../components/CommunityFeed";
 import { DepartmentsPanel } from "../../components/DepartmentsPanel";
 import { apiRequest } from "../../lib/api";
+import { zonedDateKey } from "../../lib/dates";
 import { useSession } from "../../lib/session";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 import { TaskCentre } from "../../components/TaskCentre";
@@ -51,12 +52,30 @@ export default function OccupantPortalPage() {
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("home");
 
-  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  // Deep-link support: /page?tab=<id>&recordId=<id> opens a specific tab and
+  // highlights the record (used by global search and task centre).
+  const [recordId, setRecordId] = useState<string | null>(null);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab");
     if (t) setTab(t);
+    setRecordId(params.get("recordId"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Scroll the deep-linked record into view once its list has rendered.
+  useEffect(() => {
+    if (!recordId) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(`rec-${recordId}`);
+      if (el || ++tries > 24) {
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [recordId, tab]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -104,13 +123,13 @@ export default function OccupantPortalPage() {
   const [cmpForm, setCmpForm] = useState({ title: "", description: "", priority: "MEDIUM" });
   const [bookForm, setBookForm] = useState({
     amenityId: "",
-    date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    date: zonedDateKey(new Date(Date.now() + 86400000)) ?? "",
     startHour: "17:00",
     endHour: "19:00",
   });
-  const [deskForm, setDeskForm] = useState({ workstationId: "", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
-  const [roomForm, setRoomForm] = useState({ meetingRoomId: "", title: "Team Standup", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), startHour: "10:00", endHour: "11:00", attendeeCount: 4 });
-  const [parkForm, setParkForm] = useState({ parkingSpaceId: "", vehicleNumber: "KA01AB1234", date: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
+  const [deskForm, setDeskForm] = useState({ workstationId: "", date: zonedDateKey(new Date(Date.now() + 86400000)) ?? "" });
+  const [roomForm, setRoomForm] = useState({ meetingRoomId: "", title: "Team Standup", date: zonedDateKey(new Date(Date.now() + 86400000)) ?? "", startHour: "10:00", endHour: "11:00", attendeeCount: 4 });
+  const [parkForm, setParkForm] = useState({ parkingSpaceId: "", vehicleNumber: "KA01AB1234", date: zonedDateKey(new Date(Date.now() + 86400000)) ?? "" });
   const [reqForm, setReqForm] = useState({ requestType: "PANTRY", title: "", description: "" });
 
   const activePropId = myUnits[0]?.property.id ?? "";
@@ -385,6 +404,7 @@ export default function OccupantPortalPage() {
             <h3 style={{ marginTop: 0 }}>My Visitor Invitations</h3>
             <ResponsiveTable
               rows={visitors}
+              highlightId={recordId}
               rowKey={(v) => v.id}
               emptyMessage="No visitor passes issued yet."
               columns={[
@@ -434,6 +454,7 @@ export default function OccupantPortalPage() {
             <h3 style={{ marginTop: 0 }}>My Tickets</h3>
             <ResponsiveTable
               rows={complaints}
+              highlightId={recordId}
               rowKey={(c) => c.id}
               emptyMessage="No complaints raised yet."
               columns={[
@@ -466,6 +487,7 @@ export default function OccupantPortalPage() {
           ) : (
             <ResponsiveTable
               rows={bills}
+              highlightId={recordId}
               rowKey={(b) => b.id}
               emptyMessage="No maintenance bills found."
               columns={[
@@ -523,7 +545,7 @@ export default function OccupantPortalPage() {
             <div style={{ marginTop: 14 }}>
               <strong style={{ fontSize: 13 }}>My Reservations</strong>
               {bookings.map((bk) => (
-                <div key={bk.id} style={{ fontSize: 12, marginTop: 6 }}>
+                <div key={bk.id} id={recordId === bk.id ? `rec-${bk.id}` : undefined} className={recordId === bk.id ? "record-hit" : undefined} style={{ fontSize: 12, marginTop: 6 }}>
                   {bk.amenity.name} &bull; <span style={{ fontFamily: "monospace" }}>{bk.qrToken}</span> ({bk.status})
                 </div>
               ))}
@@ -535,7 +557,7 @@ export default function OccupantPortalPage() {
             {events.map((ev) => {
               const myReg = ev.registrations.find((r) => r.userId === me.user.id);
               return (
-                <div key={ev.id} className="card" style={{ background: "var(--bg)", marginBottom: 10 }}>
+                <div key={ev.id} id={recordId === ev.id ? `rec-${ev.id}` : undefined} className={`card${recordId === ev.id ? " record-hit" : ""}`} style={{ background: "var(--bg)", marginBottom: 10 }}>
                   <strong>{ev.title}</strong>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0" }}>
                     {ev.location} &bull; {new Date(ev.startsAt).toLocaleDateString("en-IN")}
@@ -559,7 +581,7 @@ export default function OccupantPortalPage() {
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Community Notices</h3>
             {notices.map((n) => (
-              <div key={n.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
+              <div key={n.id} id={recordId === n.id ? `rec-${n.id}` : undefined} className={recordId === n.id ? "record-hit" : undefined} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
                 <strong>{n.title}</strong> <span className="badge">{n.category}</span>
                 <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "6px 0 0" }}>{n.body}</p>
               </div>

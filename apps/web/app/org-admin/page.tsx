@@ -142,12 +142,31 @@ export default function OrgAdminPage() {
   const { token, tenantId, me, loading } = useSession();
   const [tab, setTab] = useState("dashboard");
 
-  // Deep-link support: /page?tab=<id> opens a specific tab (used by global search).
+  // Deep-link support: /page?tab=<id>&recordId=<id> opens a specific tab and
+  // highlights the record (used by global search and task centre).
+  const [recordId, setRecordId] = useState<string | null>(null);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab");
     if (t) setTab(t);
+    setRecordId(params.get("recordId"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Scroll to a deep-linked record once its tab content has rendered
+  // (ERP tabs load asynchronously, so poll briefly).
+  useEffect(() => {
+    if (!recordId) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(`rec-${recordId}`);
+      if (el || ++tries > 24) {
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [recordId, tab]);
 
   const [org, setOrg] = useState<OrgDetails | null>(null);
   const [dashboard, setDashboard] = useState<PropDashboard | null>(null);
@@ -224,6 +243,14 @@ export default function OrgAdminPage() {
       void loadAll();
     }
   }, [loading, token, tenantId]);
+
+  // Deep link to a property: open its structure explorer automatically.
+  useEffect(() => {
+    if (tab === "properties" && recordId && properties.some((p) => p.id === recordId) && !selectedTree) {
+      void inspectProperty(recordId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, recordId, properties]);
 
   const inspectProperty = async (id: string) => {
     if (!token || !tenantId) return;
@@ -576,7 +603,8 @@ export default function OrgAdminPage() {
                 <button
                   key={p.id}
                   type="button"
-                  className={`btn btn-sm ${selectedTree?.id === p.id ? "btn-primary" : ""}`}
+                  id={recordId === p.id ? `rec-${p.id}` : undefined}
+                  className={`btn btn-sm ${selectedTree?.id === p.id ? "btn-primary" : ""} ${recordId === p.id ? "record-hit" : ""}`}
                   onClick={() => inspectProperty(p.id)}
                 >
                   {p.name} ({p.code})
@@ -774,6 +802,7 @@ export default function OrgAdminPage() {
           tab={tab}
           properties={properties}
           clients={clients}
+          highlightId={recordId}
           onNotice={(msg) => setNotice(msg || null)}
           onError={(msg) => setError(msg || null)}
         />

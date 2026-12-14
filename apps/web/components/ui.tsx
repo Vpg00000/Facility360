@@ -179,13 +179,18 @@ export function ResponsiveTable<T>({
   rowKey,
   rowStyle,
   emptyMessage = "No records found.",
+  highlightId,
 }: {
   columns: TableColumn<T>[];
   rows: T[];
   rowKey: (row: T) => string;
   rowStyle?: (row: T) => React.CSSProperties;
   emptyMessage?: string;
+  /** When set, the row whose rowKey matches is highlighted and given id `rec-<key>`. */
+  highlightId?: string | null;
 }) {
+  const hit = (row: T) => (highlightId && rowKey(row) === highlightId ? `rec-${highlightId}` : undefined);
+  const hitClass = (row: T) => (highlightId && rowKey(row) === highlightId ? " record-hit" : "");
   return (
     <div className="dt">
       <div className="dt-desktop">
@@ -200,7 +205,7 @@ export function ResponsiveTable<T>({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={rowKey(row)} style={rowStyle?.(row)}>
+                <tr key={rowKey(row)} id={hit(row)} className={hitClass(row).trim() || undefined} style={rowStyle?.(row)}>
                   {columns.map((c) => (
                     <td key={c.key}>{c.render(row)}</td>
                   ))}
@@ -226,7 +231,7 @@ export function ResponsiveTable<T>({
             const primary = columns.find((c) => c.primary) ?? columns[0];
             const rest = columns.filter((c) => c.key !== primary.key);
             return (
-              <div className="dt-card" key={rowKey(row)} style={rowStyle?.(row)}>
+              <div className={`dt-card${hitClass(row)}`} key={rowKey(row)} id={hit(row)} style={rowStyle?.(row)}>
                 <div className="dt-card-title">{primary.render(row)}</div>
                 {rest.map((c) => (
                   <div className="dt-field" key={c.key}>
