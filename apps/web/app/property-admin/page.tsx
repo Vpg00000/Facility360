@@ -26,6 +26,7 @@ import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/u
 import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
 import { TaskCentre } from "../../components/TaskCentre";
 import { MediaPicker } from "../../components/MediaPicker";
+import { MediaGallery } from "../../components/MediaGallery";
 
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Property Dashboard", icon: <LayoutDashboard size={16} /> },
@@ -406,7 +407,7 @@ export default function PropertyAdminPage() {
             columns={[
               {
                 key: "ticket", label: "Ticket", primary: true,
-                render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong></>,
+                render: (c) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{c.ticketNumber}</span> <strong>{c.title}</strong><MediaGallery auth={{ token, tenantId }} entityType="complaints" entityId={c.id} maxItems={3} /></>,
               },
               { key: "reporter", label: "Reporter", render: (c) => c.reportedBy.profile?.fullName ?? "—" },
               { key: "priority", label: "Priority", render: (c) => <span className="badge badge-warn">{c.priority}</span> },
