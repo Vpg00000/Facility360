@@ -357,6 +357,17 @@ export class EnterpriseService {
     );
   }
 
+  async listPrivacyRequests(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.dpdpPrivacyRequest.findMany({
+        where: { tenantId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      })
+    );
+  }
+
   async exportMyPersonalData(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
 

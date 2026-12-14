@@ -1,0 +1,125 @@
+import { apiRequest } from "./api";
+
+export interface AuthContext {
+  token?: string | null;
+  tenantId?: string | null;
+}
+
+export type UploadCategory =
+  | "FEED_IMAGE"
+  | "FEED_VIDEO"
+  | "COMPLAINT_ATTACHMENT"
+  | "WORK_ORDER_EVIDENCE"
+  | "DOCUMENT"
+  | "PROFILE_AVATAR"
+  | "EMPLOYEE_DOCUMENT"
+  | "VENDOR_DOCUMENT";
+
+export interface UploadResult {
+  objectKey: string;
+  mediaAttachmentId?: string;
+}
+
+interface PresignResponse {
+  uploadToken: string;
+  objectKey: string;
+  presignedUrl: string;
+  expiresAt: string;
+}
+
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // matches FEED_IMAGE cap
+
+export function isAllowedImage(file: File): boolean {
+  return ALLOWED_IMAGE_TYPES.has(file.type);
+}
+
+/**
+ * PUT the file directly to object storage using the presigned URL.
+ * Uses XHR so real upload progress is available.
+ */
+function putToStorage(
+  url: string,
+  file: File,
+  mimeType: string,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", mimeType);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`Storage upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("Network error during upload"));
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    xhr.send(file);
+  });
+}
+
+/**
+ * Full upload pipeline: presign -> PUT to S3/MinIO -> server-side confirm.
+ * Returns the confirmed object key to attach to a record.
+ */
+export async function uploadMedia(
+  file: File,
+  auth: AuthContext,
+  opts: {
+    category?: UploadCategory;
+    propertyId?: string;
+    onProgress?: (pct: number) => void;
+  } = {}
+): Promise<UploadResult> {
+  const category = opts.category ?? "FEED_IMAGE";
+
+  const presign = await apiRequest<PresignResponse>("/storage/presign", {
+    method: "POST",
+    token: auth.token,
+    tenantId: auth.tenantId,
+    body: {
+      category,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      sizeBytes: file.size,
+      propertyId: opts.propertyId,
+    },
+  });
+
+  await putToStorage(presign.presignedUrl, file, file.type || "application/octet-stream", opts.onProgress);
+
+  const confirmed = await apiRequest<{ id: string; originalKey: string }>("/storage/confirm", {
+    method: "POST",
+    token: auth.token,
+    tenantId: auth.tenantId,
+    body: { objectKey: presign.objectKey, entityType: "pending" },
+  });
+
+  return { objectKey: presign.objectKey, mediaAttachmentId: confirmed.id };
+}
+
+// Short-lived signed URL cache — avoids re-fetching for every render.
+const urlCache = new Map<string, { url: string; expiresAt: number }>();
+
+/**
+ * Resolve an authorised, short-lived signed URL for a stored object key.
+ * Returns null when storage is unavailable or access is denied.
+ */
+export async function getMediaUrl(key: string, auth: AuthContext): Promise<string | null> {
+  const cached = urlCache.get(key);
+  if (cached && cached.expiresAt > Date.now() + 30_000) return cached.url;
+
+  try {
+    const res = await apiRequest<{ url: string; expiresIn: number }>(
+      `/storage/url?key=${encodeURIComponent(key)}`,
+      { token: auth.token, tenantId: auth.tenantId }
+    );
+    urlCache.set(key, { url: res.url, expiresAt: Date.now() + res.expiresIn * 1000 });
+    return res.url;
+  } catch {
+    return null;
+  }
+}

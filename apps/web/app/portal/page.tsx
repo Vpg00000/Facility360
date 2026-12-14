@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { CommunityFeed } from "../../components/CommunityFeed";
+import { DepartmentsPanel } from "../../components/DepartmentsPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 
@@ -758,6 +759,7 @@ export default function OccupantPortalPage() {
       )}
 
       {tab === "directory" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Office Employee Directory</h3>
           <div className="table-wrap">
@@ -774,6 +776,15 @@ export default function OccupantPortalPage() {
               </tbody>
             </table>
           </div>
+        </div>
+        {token && tenantId && (
+          <DepartmentsPanel
+            token={token}
+            tenantId={tenantId}
+            propertyId={activePropId || undefined}
+            canManage={Boolean(me?.permissions.includes("workplace:spaces:manage") || me?.user.isPlatformUser)}
+          />
+        )}
         </div>
       )}
     </PortalShell>

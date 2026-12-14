@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Building2, CheckCheck, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Bell, Building2, CheckCheck, Languages, LogOut, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
+import { io, type Socket } from "socket.io-client";
 import { apiRequest } from "../lib/api";
 import { formatIstDate } from "../lib/i18n";
 import { useSession } from "../lib/session";
@@ -64,6 +65,31 @@ export function PortalShell({
     }
   }, [token, tenantId]);
 
+  // Realtime notifications via the realtime-gateway. Degrades silently —
+  // REST remains the source of truth; the bell refreshes on open/focus.
+  useEffect(() => {
+    if (!token || !me?.user?.id) return;
+    const url = process.env.NEXT_PUBLIC_REALTIME_URL ?? "http://localhost:4100";
+    let socket: Socket | null = null;
+    try {
+      socket = io(url, {
+        auth: { token },
+        transports: ["websocket"],
+        reconnection: true,
+      });
+      const onEvent = () => void loadNotifications();
+      socket.on("notification:new", onEvent);
+      socket.on("notification:broadcast", onEvent);
+    } catch {
+      socket = null;
+    }
+    return () => {
+      socket?.removeAllListeners();
+      socket?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, me?.user?.id]);
+
   const handleMarkAllRead = async () => {
     if (!token) return;
     await apiRequest("/notifications/read-all", { method: "POST", token, tenantId }).catch(
@@ -116,6 +142,10 @@ export function PortalShell({
           <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 8px 10px" }}>
             {me?.roles.join(", ") || t("authenticated")}
           </div>
+          <Link href="/settings" className="nav-item">
+            <Settings size={15} />
+            <span>Settings &amp; Security</span>
+          </Link>
           <button type="button" className="nav-item" onClick={handleLogout}>
             <LogOut size={15} />
             <span>{t("signOut")}</span>

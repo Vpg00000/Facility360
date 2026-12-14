@@ -15,6 +15,8 @@ import {
   createWorkplaceRequestSchema,
   CreateWorkstationInput,
   createWorkstationSchema,
+  UpdateDepartmentInput,
+  updateDepartmentSchema,
   ReserveParkingInput,
   reserveParkingSchema,
   UpdateWorkplaceRequestInput,
@@ -68,6 +70,17 @@ export class WorkplaceController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.workplaceService.createDepartment(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKPLACE_MANAGE)
+  @Patch("departments/:id")
+  async updateDepartment(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateDepartmentSchema)) body: UpdateDepartmentInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.workplaceService.updateDepartment(user, id, body);
     return { success: true, data };
   }
 

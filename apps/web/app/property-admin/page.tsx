@@ -18,6 +18,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
+import { CommunityManager } from "../../components/CommunityManager";
 import { FeedModerationPanel } from "../../components/FeedModerationPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
@@ -448,24 +449,30 @@ export default function PropertyAdminPage() {
           </div>
 
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Create Amenity &amp; Approve Events</h3>
+            <h3 style={{ marginTop: 0 }}>Create Amenity</h3>
             <form onSubmit={(e) => { e.preventDefault(); void handleAction(async () => { await apiRequest("/amenities", { method: "POST", token, tenantId, body: { propertyId: selectedPropId, ...amenityForm } }); setAmenityForm({ name: "", category: "CLUBHOUSE", capacity: 50, feePerSlotInr: 1000 }); }, "Amenity created."); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <input className="input" placeholder="Amenity Name" required value={amenityForm.name} onChange={(e) => setAmenityForm({ ...amenityForm, name: e.target.value })} />
               <input className="input" type="number" placeholder="Fee ₹" value={amenityForm.feePerSlotInr} onChange={(e) => setAmenityForm({ ...amenityForm, feePerSlotInr: Number(e.target.value) })} />
               <button type="submit" className="btn btn-primary">Add Amenity</button>
             </form>
             <div style={{ marginTop: 14 }}>
-              <strong style={{ fontSize: 13 }}>Events Approval Queue</strong>
-              {events.map((ev) => (
-                <div key={ev.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, fontSize: 13 }}>
-                  <span>{ev.title} ({ev.status})</span>
-                  {ev.status === "PENDING_APPROVAL" && (
-                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/community/events/${ev.id}/status`, { method: "PATCH", token, tenantId, body: { status: "PUBLISHED" } }), "Event published.")}>Approve &amp; Publish</button>
-                  )}
-                </div>
-              ))}
+              <strong style={{ fontSize: 13 }}>Amenities ({amenities.length})</strong>
+              <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                {amenities.map((a) => (
+                  <div key={a.id} style={{ fontSize: 13, display: "flex", justifyContent: "space-between" }}>
+                    <span>{a.name} <span className="badge">{a.category}</span></span>
+                    <span style={{ color: "var(--text-muted)" }}>₹{Number(a.feePerSlotInr).toLocaleString("en-IN")}/slot</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {tab === "community" && selectedPropId && token && tenantId && (
+        <div style={{ marginTop: 16 }}>
+          <CommunityManager token={token} tenantId={tenantId} propertyId={selectedPropId} />
         </div>
       )}
       {tab === "work-orders" && (

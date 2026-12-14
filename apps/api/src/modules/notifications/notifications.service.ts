@@ -1,16 +1,22 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { PERMISSIONS } from "@facility360/permissions";
 import {
+  BroadcastNotificationInput,
   SendNotificationInput,
   UpdateLocaleInput,
   UpdateNotificationPrefsInput,
 } from "@facility360/validation";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
+import { RealtimePublisher } from "../../common/realtime.publisher";
 import { requireTenantId } from "../../common/scope.helper";
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimePublisher
+  ) {}
 
   async listMyNotifications(ctx: ServerAuthContext) {
     if (!ctx.activeTenantId) {
@@ -35,6 +41,19 @@ export class NotificationsService {
   async sendNotification(ctx: ServerAuthContext, dto: SendNotificationInput) {
     const tenantId = requireTenantId(ctx);
     const targetUserId = dto.targetUserId ?? ctx.userId;
+
+    // Sending to another user requires a management-level permission;
+    // users may always notify themselves.
+    if (
+      targetUserId !== ctx.userId &&
+      !ctx.permissions.includes(PERMISSIONS.NOTICE_MANAGE) &&
+      !ctx.isPlatformUser
+    ) {
+      throw new ForbiddenException({
+        code: "NOTIFICATION_FORBIDDEN",
+        message: "You do not have permission to send notifications to other users.",
+      });
+    }
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       if (targetUserId !== ctx.userId) {
@@ -91,7 +110,129 @@ export class NotificationsService {
         },
       });
 
+      if (channelAllowed) {
+        this.realtime.publish({
+          type: "notification:new",
+          tenantId,
+          userId: targetUserId,
+          payload: {
+            id: notification.id,
+            title: notification.title,
+            category: notification.category,
+            channel: notification.channel,
+          },
+        });
+      }
+
       return { notification, deduplicated: false };
+    });
+  }
+
+  /**
+   * Broadcast a notification to organisation members, optionally scoped to a
+   * single property. Recipients are resolved from active organisation
+   * memberships plus active property occupancies. Requires NOTICE_MANAGE.
+   */
+  async broadcastNotification(ctx: ServerAuthContext, dto: BroadcastNotificationInput) {
+    const tenantId = requireTenantId(ctx);
+    if (
+      !ctx.permissions.includes(PERMISSIONS.NOTICE_MANAGE) &&
+      !ctx.isPlatformUser
+    ) {
+      throw new ForbiddenException({
+        code: "BROADCAST_FORBIDDEN",
+        message: "You do not have permission to broadcast notifications.",
+      });
+    }
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      // Resolve the recipient set.
+      const memberRows = await tx.organisationMember.findMany({
+        where: { tenantId, status: "ACTIVE" },
+        select: { userId: true },
+      });
+      const recipientIds = new Set(memberRows.map((m) => m.userId));
+
+      if (dto.propertyId) {
+        // Narrow to users with an access scope covering this property
+        // (property-scoped roles or org-wide scope) plus active occupancies.
+        const scoped = await tx.accessScope.findMany({
+          where: {
+            tenantId,
+            OR: [
+              { scopeType: "ORGANISATION" },
+              { scopeType: "PROPERTY", scopeEntityId: dto.propertyId },
+            ],
+          },
+          select: { assignment: { select: { userId: true } } },
+        });
+        const occupancyRows = await tx.propertyOccupancy.findMany({
+          where: { tenantId, propertyId: dto.propertyId, isActive: true, moveOutDate: null },
+          select: { userId: true },
+        });
+        const allowed = new Set<string>([
+          ...scoped.map((s) => s.assignment.userId),
+          ...occupancyRows.map((o) => o.userId),
+        ]);
+        for (const id of [...recipientIds]) {
+          if (!allowed.has(id)) recipientIds.delete(id);
+        }
+      }
+
+      // Apply per-user channel preferences.
+      const prefs = await tx.notificationPreference.findMany({
+        where: { tenantId, userId: { in: [...recipientIds] } },
+      });
+      const prefByUser = new Map(prefs.map((p) => [p.userId, p]));
+
+      const channelAllowed = (userId: string) => {
+        const p = prefByUser.get(userId);
+        switch (dto.channel) {
+          case "EMAIL": return p?.emailEnabled ?? true;
+          case "SMS": return p?.smsEnabled ?? false;
+          case "WHATSAPP": return p?.whatsappEnabled ?? false;
+          case "PUSH": return p?.pushEnabled ?? true;
+          default: return p?.inAppEnabled ?? true;
+        }
+      };
+
+      const targets = [...recipientIds].filter(channelAllowed);
+      const skipped = recipientIds.size - targets.length;
+
+      if (targets.length > 0) {
+        await tx.notification.createMany({
+          data: targets.map((userId) => ({
+            tenantId,
+            userId,
+            channel: dto.channel,
+            category: dto.category,
+            title: dto.title,
+            body: dto.body,
+            entityType: dto.entityType ?? null,
+            entityId: dto.entityId ?? null,
+            dedupeKey: dto.dedupeKey ?? null,
+            deliveryStatus: "DELIVERED",
+          })),
+        });
+
+        this.realtime.publish({
+          type: "notification:broadcast",
+          tenantId,
+          userIds: targets,
+          payload: {
+            title: dto.title,
+            category: dto.category,
+            channel: dto.channel,
+            recipientCount: targets.length,
+          },
+        });
+      }
+
+      return {
+        recipientCount: targets.length,
+        skippedByPreference: skipped,
+        scopedToProperty: dto.propertyId ?? null,
+      };
     });
   }
 

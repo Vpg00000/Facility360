@@ -383,6 +383,41 @@ export class AuthService {
     return { mfaEnabled: true };
   }
 
+  /**
+   * Disable MFA. Requires a currently-valid TOTP code so a stolen session
+   * alone cannot strip the second factor.
+   */
+  async disableMfa(userId: string, code: string) {
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user?.mfaEnabled || !user.mfaSecretEnc) {
+      throw new BadRequestException({
+        code: "MFA_NOT_ENABLED",
+        message: "MFA is not enabled for this account",
+      });
+    }
+    const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
+    const secret = decryptSecret(user.mfaSecretEnc, encKey);
+    if (!verifyTotp(secret, code)) {
+      throw new BadRequestException({
+        code: "INVALID_MFA_CODE",
+        message: "Verification code did not match",
+      });
+    }
+    await this.prisma.client.user.update({
+      where: { id: userId },
+      data: { mfaEnabled: false, mfaSecretEnc: null },
+    });
+    await this.auditService.record({
+      actorId: userId,
+      action: "MFA_DISABLED",
+      entityType: "User",
+      entityId: userId,
+    });
+    return { mfaEnabled: false };
+  }
+
   async getMe(authContext: ServerAuthContext) {
     const memberships = await this.prisma.withPlatform(async (tx) =>
       tx.organisationMember.findMany({
@@ -391,12 +426,18 @@ export class AuthService {
       })
     );
 
+    const userRecord = await this.prisma.client.user.findUnique({
+      where: { id: authContext.userId },
+      select: { mfaEnabled: true },
+    });
+
     return {
       user: {
         id: authContext.userId,
         email: authContext.email,
         fullName: authContext.fullName,
         isPlatformUser: authContext.isPlatformUser,
+        mfaEnabled: userRecord?.mfaEnabled ?? false,
       },
       activeTenantId: authContext.activeTenantId,
       activePropertyId: authContext.activePropertyId,

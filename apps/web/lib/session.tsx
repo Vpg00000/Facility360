@@ -16,6 +16,7 @@ export interface SessionUser {
   email: string;
   fullName: string;
   isPlatformUser: boolean;
+  mfaEnabled?: boolean;
 }
 
 export interface MePayload {

@@ -8,6 +8,7 @@ import { GlobalExceptionFilter } from "./common/http-exception.filter";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
 import { TenantPermissionGuard } from "./common/guards/tenant-permission.guard";
 import { PrismaService } from "./common/prisma.service";
+import { RealtimePublisher } from "./common/realtime.publisher";
 import { HealthController } from "./health.controller";
 import { AmenitiesController } from "./modules/amenities/amenities.controller";
 import { AmenitiesService } from "./modules/amenities/amenities.service";
@@ -103,6 +104,7 @@ import { StorageService } from "./modules/storage/storage.service";
   ],
   providers: [
     PrismaService,
+    RealtimePublisher,
     AuditService,
     EntitlementService,
     AuthService,

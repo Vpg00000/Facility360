@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
+  BroadcastNotificationInput,
+  broadcastNotificationSchema,
   SendNotificationInput,
   sendNotificationSchema,
   UpdateLocaleInput,
@@ -31,6 +33,15 @@ export class NotificationsController {
     @Body(new ZodValidationPipe(sendNotificationSchema)) body: SendNotificationInput
   ) {
     const data = await this.notificationsService.sendNotification(user, body);
+    return { success: true, data };
+  }
+
+  @Post("broadcast")
+  async broadcast(
+    @CurrentUser() user: ServerAuthContext,
+    @Body(new ZodValidationPipe(broadcastNotificationSchema)) body: BroadcastNotificationInput
+  ) {
+    const data = await this.notificationsService.broadcastNotification(user, body);
     return { success: true, data };
   }
 

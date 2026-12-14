@@ -37,10 +37,29 @@ io.use((socket, next) => {
 });
 
 const sub = new Redis({ host: redisHost, port: redisPort });
-sub.subscribe("facility360:sos", "facility360:gate");
+sub.subscribe("facility360:sos", "facility360:gate", "facility360:events");
 sub.on("message", (channel, message) => {
   try {
-    const evt = JSON.parse(message) as { tenantId?: string; propertyId?: string };
+    const evt = JSON.parse(message) as {
+      tenantId?: string;
+      propertyId?: string;
+      userId?: string;
+      userIds?: string[];
+      type?: string;
+    };
+
+    if (channel === "facility360:events") {
+      // Route to user-scoped rooms; never broadcast cross-user payloads broadly.
+      const targets = new Set<string>([
+        ...(evt.userId ? [evt.userId] : []),
+        ...(evt.userIds ?? []),
+      ]);
+      for (const uid of targets) {
+        io.to(`user:${uid}`).emit(evt.type ?? "event", evt);
+      }
+      return;
+    }
+
     if (evt.tenantId && evt.propertyId) {
       io.to(`tenant:${evt.tenantId}:property:${evt.propertyId}`).emit(channel, evt);
     }
@@ -50,6 +69,10 @@ sub.on("message", (channel, message) => {
 });
 
 io.on("connection", (socket) => {
+  const userId = socket.data.userId as string | undefined;
+  if (userId) {
+    void socket.join(`user:${userId}`);
+  }
   socket.on("subscribe:property", (payload: { tenantId: string; propertyId: string }) => {
     if (payload?.tenantId && payload?.propertyId) {
       socket.join(`tenant:${payload.tenantId}:property:${payload.propertyId}`);

@@ -76,6 +76,13 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
+  @RequirePermissions(PERMISSIONS.ORG_MEMBERS_MANAGE)
+  @Get("dpdp/requests")
+  async listPrivacyRequests(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.enterpriseService.listPrivacyRequests(user);
+    return { success: true, data };
+  }
+
   @Post("dpdp/export-my-data")
   async exportMyData(@CurrentUser() user: ServerAuthContext) {
     const data = await this.enterpriseService.exportMyPersonalData(user);

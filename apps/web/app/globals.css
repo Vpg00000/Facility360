@@ -123,6 +123,9 @@ th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform
   border: 1px solid rgba(52, 211, 153, 0.35); color: var(--success); font-size: 13px;
 }
 
+@keyframes f360-spin { to { transform: rotate(360deg); } }
+.spin { animation: f360-spin 0.9s linear infinite; }
+
 @media (max-width: 860px) {
   .app-layout { flex-direction: column; }
   .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }

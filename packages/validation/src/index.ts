@@ -393,6 +393,11 @@ export const createDepartmentSchema = z.object({
   code: z.string().min(2).max(30),
 });
 
+export const updateDepartmentSchema = z.object({
+  name: z.string().min(2).max(120).optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const createWorkstationSchema = z.object({
   propertyId: z.string().uuid(),
   floorId: z.string().uuid().optional(),
@@ -446,6 +451,7 @@ export const updateWorkplaceRequestSchema = z.object({
 });
 
 export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
+export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
 export type CreateWorkstationInput = z.infer<typeof createWorkstationSchema>;
 export type BookWorkstationInput = z.infer<typeof bookWorkstationSchema>;
 export type CreateMeetingRoomInput = z.infer<typeof createMeetingRoomSchema>;
@@ -755,6 +761,17 @@ export const sendNotificationSchema = z.object({
   dedupeKey: z.string().min(4).max(120).optional(),
 });
 
+export const broadcastNotificationSchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  channel: z.enum(["IN_APP", "EMAIL", "SMS", "WHATSAPP", "PUSH"]).default("IN_APP"),
+  category: z.enum(["COMPLAINT", "WORK_ORDER", "SLA", "VISITOR", "PAYMENT", "EVENT", "EMERGENCY", "GENERAL"]).default("GENERAL"),
+  title: z.string().min(2).max(160),
+  body: z.string().min(2).max(1000),
+  entityType: z.string().max(60).optional(),
+  entityId: z.string().uuid().optional(),
+  dedupeKey: z.string().min(4).max(120).optional(),
+});
+
 export const updateNotificationPrefsSchema = z.object({
   inAppEnabled: z.boolean().default(true),
   emailEnabled: z.boolean().default(true),
@@ -768,6 +785,7 @@ export const updateLocaleSchema = z.object({
 });
 
 export type SendNotificationInput = z.infer<typeof sendNotificationSchema>;
+export type BroadcastNotificationInput = z.infer<typeof broadcastNotificationSchema>;
 export type UpdateNotificationPrefsInput = z.infer<typeof updateNotificationPrefsSchema>;
 export type UpdateLocaleInput = z.infer<typeof updateLocaleSchema>;
 

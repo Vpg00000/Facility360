@@ -105,6 +105,16 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @Post("mfa/disable")
+  async disableMfa(
+    @Body(new ZodValidationPipe(mfaCodeSchema)) body: { code: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.authService.disableMfa(user.userId, body.code);
+    return { success: true, data };
+  }
+
+  @ApiBearerAuth()
   @Get("me")
   async getMe(@CurrentUser() user: ServerAuthContext) {
     const data = await this.authService.getMe(user);

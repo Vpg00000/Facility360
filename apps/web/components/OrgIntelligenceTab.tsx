@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Bot, Cpu, Gauge, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { DpdpAdminPanel } from "./DpdpAdminPanel";
 
 interface PropertyOption {
   id: string;
@@ -32,6 +33,14 @@ interface IntegrationRow {
   isEnabled: boolean;
   status: string;
   logs: Array<{ id: string; status: string; summary: string; createdAt: string }>;
+}
+
+interface AiInsightLog {
+  id: string;
+  question: string;
+  answerSummary: string;
+  financeRedacted: boolean;
+  createdAt: string;
 }
 
 interface AiResponse {
@@ -69,6 +78,7 @@ export function OrgIntelligenceTab({
   const [readings, setReadings] = useState<UtilityReadingRow[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationRow[]>([]);
   const [dpdpExportPreview, setDpdpExportPreview] = useState<string | null>(null);
+  const [insightHistory, setInsightHistory] = useState<AiInsightLog[]>([]);
 
   const [meterForm, setMeterForm] = useState({
     propertyId: properties[0]?.id ?? "",
@@ -89,12 +99,14 @@ export function OrgIntelligenceTab({
 
   const loadData = async () => {
     if (!token || !tenantId) return;
-    const [rRes, iRes] = await Promise.all([
+    const [rRes, iRes, hRes] = await Promise.all([
       apiRequest<UtilityReadingRow[]>("/enterprise/utilities/readings", { token, tenantId }).catch(() => []),
       apiRequest<IntegrationRow[]>("/enterprise/integrations", { token, tenantId }).catch(() => []),
+      apiRequest<AiInsightLog[]>("/enterprise/ai/insights", { token, tenantId }).catch(() => []),
     ]);
     setReadings(rRes);
     setIntegrations(iRes);
+    setInsightHistory(hRes);
     if (!meterForm.propertyId && properties[0]) {
       setMeterForm((m) => ({ ...m, propertyId: properties[0].id }));
     }
@@ -116,6 +128,16 @@ export function OrgIntelligenceTab({
         body: { question },
       });
       setAiResult(res);
+      setInsightHistory((prev) => [
+        {
+          id: res.insightId,
+          question: res.question,
+          answerSummary: res.estimatesAndRecommendations.join(" "),
+          financeRedacted: res.financeRedacted,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
     } catch (err) {
       onError(err instanceof Error ? err.message : "AI query failed");
     }
@@ -227,6 +249,28 @@ export function OrgIntelligenceTab({
         )}
       </div>
 
+      {insightHistory.length > 0 && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}><Bot size={16} style={{ verticalAlign: "middle" }} /> Insight History</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {insightHistory.slice(0, 8).map((h) => (
+              <div key={h.id} style={{ padding: 10, border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <strong style={{ fontSize: 13 }}>{h.question}</strong>
+                  <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                    {new Date(h.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  </span>
+                </div>
+                <div style={{ color: "var(--text-muted)", marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  {h.answerSummary || "Verified snapshot generated."}
+                  {h.financeRedacted ? " (Financial metrics redacted per RBAC.)" : ""}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}><Gauge size={16} style={{ verticalAlign: "middle" }} /> Smart Utilities &amp; IoT Anomaly Monitor</h3>
         <form onSubmit={handleRecordReading} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
@@ -306,6 +350,8 @@ export function OrgIntelligenceTab({
           )}
         </div>
       </div>
+
+      <DpdpAdminPanel token={token} tenantId={tenantId} onNotice={onNotice} onError={onError} />
     </>
   );
 }

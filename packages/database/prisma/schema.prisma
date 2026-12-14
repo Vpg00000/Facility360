@@ -1493,6 +1493,7 @@ model OfficeDepartment {
   propertyId String   @map("property_id") @db.Uuid
   name       String   @db.VarChar(120)
   code       String   @db.VarChar(30)
+  isActive   Boolean  @default(true) @map("is_active")
   createdAt  DateTime @default(now()) @map("created_at")
 
   organisation Organisation        @relation(fields: [tenantId], references: [id], onDelete: Cascade)

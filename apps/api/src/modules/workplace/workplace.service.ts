@@ -14,6 +14,7 @@ import {
   BookWorkstationInput,
   CreateDepartmentInput,
   CreateMeetingRoomInput,
+  UpdateDepartmentInput,
   CreateWorkplaceRequestInput,
   CreateWorkstationInput,
   ReserveParkingInput,
@@ -147,9 +148,30 @@ export class WorkplaceService {
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.officeDepartment.findMany({
         where: { tenantId, ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)) },
+        include: { _count: { select: { workstations: true } } },
         orderBy: { name: "asc" },
       })
     );
+  }
+
+  async updateDepartment(ctx: ServerAuthContext, departmentId: string, input: UpdateDepartmentInput) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const dept = await tx.officeDepartment.findFirst({
+        where: { id: departmentId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!dept) {
+        throw new NotFoundException({ code: "DEPARTMENT_NOT_FOUND", message: "Department not found" });
+      }
+      return tx.officeDepartment.update({
+        where: { id: departmentId },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        },
+        include: { _count: { select: { workstations: true } } },
+      });
+    });
   }
 
   async createDepartment(ctx: ServerAuthContext, input: CreateDepartmentInput) {

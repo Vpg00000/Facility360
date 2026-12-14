@@ -5,6 +5,8 @@ import {
   Camera,
   Flag,
   Heart,
+  ImagePlus,
+  Loader2,
   MessageCircle,
   MoreHorizontal,
   Plus,
@@ -18,8 +20,11 @@ import {
   Megaphone,
   Sparkles,
   Clock,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { getMediaUrl, isAllowedImage, MAX_IMAGE_BYTES, uploadMedia } from "../lib/media";
 
 // ---- Types ----
 
@@ -100,6 +105,16 @@ function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   );
 }
 
+interface PendingUpload {
+  id: string;
+  file: File;
+  previewUrl: string;
+  progress: number;
+  status: "uploading" | "done" | "error";
+  error?: string;
+  objectKey?: string;
+}
+
 // ---- Main component ----
 
 export function CommunityFeed({
@@ -126,8 +141,10 @@ export function CommunityFeed({
   const [composing, setComposing] = useState(false);
   const [composeText, setComposeText] = useState("");
   const [composeType, setComposeType] = useState("TEXT");
-  const [composeMedia, setComposeMedia] = useState<string[]>([]);
+  const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Comment state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
@@ -143,6 +160,58 @@ export function CommunityFeed({
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const auth = { token, tenantId };
+
+  const patchUpload = (id: string, patch: Partial<PendingUpload>) =>
+    setUploads((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+
+  const addFiles = useCallback(
+    (files: FileList | File[]) => {
+      const list = Array.from(files);
+      for (const file of list) {
+        if (!isAllowedImage(file)) {
+          setError(`"${file.name}" is not a supported image (JPEG, PNG or WebP only).`);
+          continue;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          setError(`"${file.name}" exceeds the 20 MB image limit.`);
+          continue;
+        }
+        const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const previewUrl = URL.createObjectURL(file);
+        setUploads((prev) => [
+          ...prev,
+          { id, file, previewUrl, progress: 0, status: "uploading" },
+        ]);
+        void uploadMedia(file, auth, {
+          category: "FEED_IMAGE",
+          propertyId,
+          onProgress: (pct) => patchUpload(id, { progress: pct }),
+        })
+          .then((res) => patchUpload(id, { status: "done", progress: 100, objectKey: res.objectKey }))
+          .catch((e) =>
+            patchUpload(id, {
+              status: "error",
+              error: e instanceof Error ? e.message : "Upload failed",
+            })
+          );
+      }
+    },
+    [token, tenantId, propertyId]
+  );
+
+  const removeUpload = (id: string) => {
+    setUploads((prev) => {
+      const target = prev.find((u) => u.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((u) => u.id !== id);
+    });
+  };
+
+  const uploadsInFlight = uploads.some((u) => u.status === "uploading");
+  const uploadsFailed = uploads.some((u) => u.status === "error");
+  const confirmedMediaKeys = uploads
+    .filter((u) => u.status === "done" && u.objectKey)
+    .map((u) => u.objectKey!);
 
   const loadFeed = useCallback(async (cursor?: string) => {
     setLoading(true);
@@ -236,7 +305,7 @@ export function CommunityFeed({
   };
 
   const submitPost = async () => {
-    if (!composeText.trim() && composeMedia.length === 0) return;
+    if ((!composeText.trim() && confirmedMediaKeys.length === 0) || uploadsInFlight || uploadsFailed) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -246,15 +315,16 @@ export function CommunityFeed({
           propertyId,
           postType: composeType,
           content: composeText || undefined,
-          mediaKeys: composeMedia,
+          mediaKeys: confirmedMediaKeys,
           visibility: "PROPERTY",
         },
         ...auth,
       });
+      uploads.forEach((u) => URL.revokeObjectURL(u.previewUrl));
       setComposing(false);
       setComposeText("");
       setComposeType("TEXT");
-      setComposeMedia([]);
+      setUploads([]);
       await loadFeed(); // Reload from top
     } catch (e) {
       setError(e instanceof Error ? e.message : "Post failed");
@@ -316,7 +386,16 @@ export function CommunityFeed({
               Share a post, photo, or announcement with your community...
             </button>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong style={{ fontSize: 14 }}>New Post</strong>
                 <button type="button" className="btn btn-sm" onClick={() => setComposing(false)}>
@@ -341,15 +420,105 @@ export function CommunityFeed({
                 value={composeText}
                 onChange={(e) => setComposeText(e.target.value)}
               />
+
+              {/* Media attachments */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  if (e.target.files?.length) addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach photos (JPEG, PNG, WebP — max 20 MB each)"
+                >
+                  <ImagePlus size={14} /> Add Photos
+                </button>
+                {uploads.length === 0 && (
+                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                    or drag &amp; drop images here
+                  </span>
+                )}
+              </div>
+
+              {uploads.length > 0 && (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {uploads.map((u) => (
+                    <div
+                      key={u.id}
+                      style={{
+                        position: "relative", width: 96, height: 96, borderRadius: 8,
+                        overflow: "hidden", border: "1px solid var(--border)",
+                        background: "var(--bg)",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={u.previewUrl}
+                        alt={u.file.name}
+                        style={{ width: "100%", height: "100%", objectFit: "cover", opacity: u.status === "done" ? 1 : 0.6 }}
+                      />
+                      {u.status === "uploading" && (
+                        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.45)", color: "#fff", fontSize: 11 }}>
+                          <Loader2 size={16} className="spin" />
+                          <span>{u.progress}%</span>
+                        </div>
+                      )}
+                      {u.status === "error" && (
+                        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(220,38,38,0.55)", color: "#fff", fontSize: 10, padding: 4, textAlign: "center" }}>
+                          {u.error ?? "Failed"}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeUpload(u.id)}
+                        aria-label={`Remove ${u.file.name}`}
+                        style={{
+                          position: "absolute", top: 4, right: 4, width: 20, height: 20,
+                          borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.6)",
+                          color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {dragOver && (
+                <div style={{ padding: 18, borderRadius: 8, border: "2px dashed var(--accent)", textAlign: "center", color: "var(--accent)", fontSize: 13 }}>
+                  Drop images to attach
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={submitting || (!composeText.trim() && composeMedia.length === 0)}
+                  disabled={
+                    submitting ||
+                    uploadsInFlight ||
+                    uploadsFailed ||
+                    (!composeText.trim() && confirmedMediaKeys.length === 0)
+                  }
                   onClick={submitPost}
                 >
                   <Send size={14} />
-                  {submitting ? "Posting..." : "Share Post"}
+                  {submitting
+                    ? "Posting..."
+                    : uploadsInFlight
+                      ? "Uploading..."
+                      : "Share Post"}
                 </button>
               </div>
             </div>
@@ -473,46 +642,7 @@ export function CommunityFeed({
 
             {/* Media grid */}
             {post.mediaKeys.length > 0 && (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: post.mediaKeys.length === 1 ? "1fr" : "repeat(2, 1fr)",
-                  gap: 4,
-                  marginBottom: 12,
-                  borderRadius: 8,
-                  overflow: "hidden",
-                }}
-              >
-                {post.mediaKeys.slice(0, 4).map((key, idx) => (
-                  <div
-                    key={key}
-                    style={{
-                      background: "var(--bg)",
-                      borderRadius: 6,
-                      aspectRatio: "16/10",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      position: "relative",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Camera size={20} color="var(--text-muted)" />
-                    <span style={{ position: "absolute", fontSize: 11, color: "var(--text-muted)" }}>
-                      {key.split("/").pop()?.slice(0, 20)}
-                    </span>
-                    {idx === 3 && post.mediaKeys.length > 4 && (
-                      <div style={{
-                        position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        color: "#fff", fontWeight: 700, fontSize: 20,
-                      }}>
-                        +{post.mediaKeys.length - 4}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <FeedMediaGrid keys={post.mediaKeys} auth={auth} />
             )}
 
             {/* Reaction summary */}
@@ -670,5 +800,197 @@ export function CommunityFeed({
         </div>
       )}
     </div>
+  );
+}
+
+// ---- Media grid with signed URLs + lightbox ----
+
+function FeedMediaItem({
+  objectKey,
+  auth,
+  onOpen,
+}: {
+  objectKey: string;
+  auth: { token: string; tenantId: string };
+  onOpen: () => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getMediaUrl(objectKey, auth).then((u) => {
+      if (cancelled) return;
+      if (u) setUrl(u);
+      else setFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, [objectKey, auth.token, auth.tenantId]);
+
+  if (failed) {
+    return (
+      <div style={{ aspectRatio: "16/10", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, color: "var(--text-muted)", background: "var(--bg)" }}>
+        <Camera size={22} />
+        <span style={{ fontSize: 11 }}>Media unavailable</span>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      style={{
+        width: "100%", aspectRatio: "16/10", padding: 0, border: "none",
+        background: "var(--bg)", cursor: "zoom-in", position: "relative", overflow: "hidden",
+      }}
+      aria-label="View image"
+    >
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={url}
+          alt="Community post attachment"
+          loading="lazy"
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Loader2 size={20} className="spin" color="var(--text-muted)" />
+        </div>
+      )}
+    </button>
+  );
+}
+
+function FeedMediaGrid({
+  keys,
+  auth,
+}: {
+  keys: string[];
+  auth: { token: string; tenantId: string };
+}) {
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  const shown = keys.slice(0, 4);
+
+  useEffect(() => {
+    if (lightbox === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightbox(null);
+      if (e.key === "ArrowLeft") setLightbox((i) => (i === null ? i : (i - 1 + keys.length) % keys.length));
+      if (e.key === "ArrowRight") setLightbox((i) => (i === null ? i : (i + 1) % keys.length));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightbox, keys.length]);
+
+  return (
+    <>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: keys.length === 1 ? "1fr" : "repeat(2, 1fr)",
+          gap: 4,
+          marginBottom: 12,
+          borderRadius: 8,
+          overflow: "hidden",
+        }}
+      >
+        {shown.map((key, idx) => (
+          <div key={key} style={{ position: "relative" }}>
+            <FeedMediaItem objectKey={key} auth={auth} onOpen={() => setLightbox(idx)} />
+            {idx === 3 && keys.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setLightbox(idx)}
+                style={{
+                  position: "absolute", inset: 0, border: "none", cursor: "pointer",
+                  background: "rgba(0,0,0,0.55)", color: "#fff",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontWeight: 700, fontSize: 20,
+                }}
+              >
+                +{keys.length - 4}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {lightbox !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image viewer"
+          onClick={() => setLightbox(null)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 100, background: "rgba(0,0,0,0.88)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(null)}
+            aria-label="Close"
+            style={{ position: "absolute", top: 16, right: 16, background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "50%", width: 40, height: 40, color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <X size={20} />
+          </button>
+          {keys.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous image"
+                onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i - 1 + keys.length) % keys.length)); }}
+                style={{ position: "absolute", left: 16, background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "50%", width: 44, height: 44, color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <button
+                type="button"
+                aria-label="Next image"
+                onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i + 1) % keys.length)); }}
+                style={{ position: "absolute", right: 16, background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "50%", width: 44, height: 44, color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
+                <ChevronRight size={22} />
+              </button>
+            </>
+          )}
+          <LightboxImage objectKey={keys[lightbox]} auth={auth} />
+          <div style={{ position: "absolute", bottom: 16, color: "#cbd5e1", fontSize: 12 }}>
+            {lightbox + 1} / {keys.length}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function LightboxImage({
+  objectKey,
+  auth,
+}: {
+  objectKey: string;
+  auth: { token: string; tenantId: string };
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void getMediaUrl(objectKey, auth).then((u) => { if (!cancelled) setUrl(u); });
+    return () => { cancelled = true; };
+  }, [objectKey, auth.token, auth.tenantId]);
+
+  if (!url) {
+    return <Loader2 size={32} className="spin" color="#fff" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt="Community post attachment"
+      onClick={(e) => e.stopPropagation()}
+      style={{ maxWidth: "92vw", maxHeight: "86vh", objectFit: "contain", borderRadius: 8 }}
+    />
   );
 }
