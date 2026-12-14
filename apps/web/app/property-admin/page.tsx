@@ -25,6 +25,7 @@ import { useSession } from "../../lib/session";
 import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/ui";
 import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
 import { TaskCentre } from "../../components/TaskCentre";
+import { MediaPicker } from "../../components/MediaPicker";
 
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Property Dashboard", icon: <LayoutDashboard size={16} /> },
@@ -411,6 +412,12 @@ export default function PropertyAdminPage() {
               { key: "priority", label: "Priority", render: (c) => <span className="badge badge-warn">{c.priority}</span> },
               { key: "status", label: "Status", render: (c) => <span className="badge badge-trial">{c.status}</span> },
               {
+                key: "attach", label: "Attach",
+                render: (c) => c.status !== "CLOSED" && c.status !== "RESOLVED" ? (
+                  <MediaPicker auth={{ token, tenantId }} category="COMPLAINT_ATTACHMENT" entityType="complaints" entityId={c.id} maxFiles={3} />
+                ) : null,
+              },
+              {
                 key: "actions", label: "Workflow",
                 render: (c) => (
                   <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
@@ -418,7 +425,11 @@ export default function PropertyAdminPage() {
                       <button type="button" className="btn btn-sm" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "IN_PROGRESS" } }), "Complaint moved to IN_PROGRESS.")}>Start Work</button>
                     )}
                     {(c.status === "IN_PROGRESS" || c.status === "REOPENED") && (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: "Resolved by site team" } }), "Complaint marked RESOLVED.")}>Resolve</button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => {
+                        const notes = window.prompt("Resolution notes (what was done):", "");
+                        if (!notes?.trim()) { setError("Resolution notes are required."); return; }
+                        void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: notes.trim() } }), "Complaint marked RESOLVED.");
+                      }}>Resolve</button>
                     )}
                   </span>
                 ),
