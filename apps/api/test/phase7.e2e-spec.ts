@@ -2,9 +2,11 @@ import request from "supertest";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { AppModule } from "../src/app.module";
+import { PrismaService } from "../src/common/prisma.service";
 
 describe("Phase 7 Mobile Applications & Idempotent Offline Sync (e2e)", () => {
   let app: INestApplication;
+  let prisma!: PrismaService;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -14,6 +16,7 @@ describe("Phase 7 Mobile Applications & Idempotent Offline Sync (e2e)", () => {
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix("api/v1");
     await app.init();
+    prisma = app.get(PrismaService);
   });
 
   afterAll(async () => {
@@ -65,6 +68,11 @@ describe("Phase 7 Mobile Applications & Idempotent Offline Sync (e2e)", () => {
     expect(residentBoot.body.data.experience).toBe("CUSTOMER_RESIDENT");
 
     // 3. Idempotent Offline Sync Batch (ATTENDANCE_CHECKIN applied once, deduplicated on replay)
+    // Clear stale open attendance left by other suites — check-in is unique per employee.
+    await prisma.withPlatform(async (tx) => {
+      const emp = await tx.employee.findFirst({ where: { user: { email: "tech@uvg.example" } } });
+      if (emp) await tx.attendanceRecord.deleteMany({ where: { employeeId: emp.id, checkOutAt: null } });
+    });
     const idemKey = `offline_att_${Date.now()}`;
     const payload = {
       mutations: [

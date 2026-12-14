@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma } from "@facility360/database";
 import { resolveMobileExperience } from "@facility360/mobile-sdk";
 import { PERMISSIONS } from "@facility360/permissions";
@@ -177,7 +177,7 @@ export class MobileService {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to apply offline mutation";
-        const isConflict = err instanceof ForbiddenException || message.includes("not found");
+        const isConflict = err instanceof ForbiddenException || err instanceof ConflictException || message.includes("not found");
         results.push({
           idempotencyKey: mutation.idempotencyKey,
           status: isConflict ? "CONFLICT" : "ERROR",

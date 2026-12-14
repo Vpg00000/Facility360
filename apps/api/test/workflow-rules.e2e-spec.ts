@@ -64,6 +64,11 @@ describe("Workflow integrity rules", () => {
   });
 
   afterAll(async () => {
+    // Leave no open attendance behind for other suites.
+    await prisma.withPlatform(async (tx) => {
+      const emp = await tx.employee.findFirst({ where: { user: { email: "tech@uvg.example" } } });
+      if (emp) await tx.attendanceRecord.deleteMany({ where: { employeeId: emp.id, checkOutAt: null } });
+    });
     await app.close();
   });
 
