@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   createMemoryQueueStorage,
   OfflineMutationQueue,
@@ -72,5 +74,23 @@ describe("Phase 7 @facility360/mobile-sdk Role Router, Deep Links & Offline Queu
     expect(onlinePass.items.find((i) => i.idempotencyKey === "key-2")?.lastError).toBe(
       "Work order not found"
     );
+  });
+
+  it("enforces SecureStore refresh token storage, server logout, MFA & org picker in apps/mobile", () => {
+    const mobileApiSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../mobile/src/lib/mobile-api.ts"),
+      "utf8"
+    );
+    const mobileAppSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../mobile/App.tsx"),
+      "utf8"
+    );
+
+    expect(mobileApiSrc).toMatch(/expo-secure-store/);
+    expect(mobileApiSrc).not.toMatch(/AsyncStorage\.(set|get)Item\(REFRESH_STORAGE_KEY/);
+    expect(mobileApiSrc).toMatch(/\/auth\/logout/);
+    expect(mobileAppSrc).toMatch(/ORG_PICKER/);
+    expect(mobileAppSrc).toMatch(/\/auth\/mfa\/challenge/);
+    expect(mobileAppSrc).toMatch(/mobileLogout/);
   });
 });

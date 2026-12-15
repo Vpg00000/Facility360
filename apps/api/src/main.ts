@@ -29,6 +29,7 @@ async function bootstrap() {
       "Authorization",
       "X-Tenant-Id",
       "X-Property-Id",
+      "X-CSRF-Token",
       "Idempotency-Key",
       "X-Request-Id",
     ],

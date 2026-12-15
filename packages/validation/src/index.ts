@@ -11,14 +11,26 @@ import {
 
 export const uuidSchema = z.string().uuid();
 
-export const loginSchema = z.object({
-  email: z.string().email().max(255),
-  password: z.string().min(8).max(128),
-  mfaCode: z
-    .string()
-    .regex(/^(\d{6}|[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4})$/)
-    .optional(),
-});
+export const strongPasswordSchema = z
+  .string()
+  .min(10, "Password or passphrase must be at least 10 characters")
+  .max(128, "Password must be at most 128 characters");
+
+export const loginSchema = z
+  .object({
+    email: z.string().email().max(255).optional(),
+    identifier: z.string().min(3).max(255).optional(),
+    password: z.string().min(8).max(128),
+    mfaCode: z
+      .string()
+      .regex(/^(\d{6}|[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4})$/)
+      .optional(),
+    deviceName: z.string().min(1).max(120).optional(),
+    deviceId: z.string().min(1).max(120).optional(),
+  })
+  .refine((d) => Boolean(d.email || d.identifier), {
+    message: "Email or phone identifier is required",
+  });
 
 export const RESERVED_TENANT_SLUGS = new Set([
   "www",
@@ -1237,6 +1249,85 @@ export const createTenantDomainSchema = z.object({
     .refine((v) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(v), "Invalid domain hostname"),
   isPrimary: z.boolean().optional(),
 });
+
+// ==========================================
+// MASTER PROMPT 03: AUTHENTICATION, VERIFICATION & SESSIONS
+// ==========================================
+
+export const mfaChallengeSchema = z.object({
+  challengeToken: z.string().min(20).max(128),
+  code: z
+    .string()
+    .regex(/^(\d{6}|[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4})$/),
+  deviceName: z.string().min(1).max(120).optional(),
+  deviceId: z.string().min(1).max(120).optional(),
+});
+
+export const forgotPasswordSchema = z.object({
+  identifier: z.string().min(3).max(255),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(16).max(128),
+  newPassword: strongPasswordSchema,
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: strongPasswordSchema,
+  revokeOtherSessions: z.boolean().default(true),
+});
+
+export const requestActivationSchema = z.object({
+  email: z.string().email().max(255),
+});
+
+export const completeActivationSchema = z.object({
+  token: z.string().min(16).max(128),
+  password: strongPasswordSchema,
+  fullName: z.string().min(2).max(120).optional(),
+  consentAccepted: z.literal(true, {
+    errorMap: () => ({ message: "Privacy consent acceptance is required" }),
+  }),
+});
+
+export const startEmailVerificationSchema = z.object({
+  email: z.string().email().max(255).optional(),
+});
+
+export const completeEmailVerificationSchema = z.object({
+  token: z.string().min(16).max(128),
+});
+
+export const startPhoneVerificationSchema = z.object({
+  phone: z.string().regex(/^\+?[1-9]\d{7,14}$/, "Valid E.164 phone number is required"),
+});
+
+export const verifyPhoneOtpSchema = z.object({
+  phone: z.string().regex(/^\+?[1-9]\d{7,14}$/, "Valid E.164 phone number is required"),
+  code: z.string().regex(/^\d{6}$/, "6-digit OTP code is required"),
+});
+
+export const renameDeviceSchema = z.object({
+  deviceName: z.string().min(1).max(120),
+});
+
+export const platformUserLifecycleSchema = z.object({
+  reason: z.string().max(500).optional(),
+});
+
+export type MfaChallengeInput = z.infer<typeof mfaChallengeSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type RequestActivationInput = z.infer<typeof requestActivationSchema>;
+export type CompleteActivationInput = z.infer<typeof completeActivationSchema>;
+export type StartEmailVerificationInput = z.infer<typeof startEmailVerificationSchema>;
+export type CompleteEmailVerificationInput = z.infer<typeof completeEmailVerificationSchema>;
+export type StartPhoneVerificationInput = z.infer<typeof startPhoneVerificationSchema>;
+export type VerifyPhoneOtpInput = z.infer<typeof verifyPhoneOtpSchema>;
+export type RenameDeviceInput = z.infer<typeof renameDeviceSchema>;
+export type PlatformUserLifecycleInput = z.infer<typeof platformUserLifecycleSchema>;
 
 export type RegistrationDraftSaveInput = z.infer<typeof registrationDraftSaveSchema>;
 export type RegistrationDraftVerifyEmailInput = z.infer<typeof registrationDraftVerifyEmailSchema>;

@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft, UserCheck } from "lucide-react";
 import { acceptInvitationSchema } from "@facility360/validation";
 import { apiRequest } from "../../lib/api";
+import { resolvePostLoginRoute } from "../../lib/auth-routing";
 import { useSession } from "../../lib/session";
 
 interface AcceptInvitationResponse {
@@ -54,16 +55,8 @@ function AcceptInviteForm() {
         method: "POST",
         body: parsed.data,
       });
-      setSessionTokens(res.accessToken, res.refreshToken, res.organisation.id);
-      if (["TECHNICIAN", "HOUSEKEEPING_STAFF", "SECURITY_GUARD", "SITE_SUPERVISOR", "STOREKEEPER"].includes(res.roleCode)) {
-        router.push("/workforce");
-      } else if (["PROPERTY_MANAGER", "FACILITY_MANAGER", "SOCIETY_ADMIN"].includes(res.roleCode)) {
-        router.push("/property-admin");
-      } else if (res.roleCode.startsWith("ORG_")) {
-        router.push("/org-admin");
-      } else {
-        router.push("/portal");
-      }
+      setSessionTokens(res.accessToken, null, res.organisation.id);
+      router.push(resolvePostLoginRoute({ isPlatformUser: false, roles: [res.roleCode] }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept invitation");
     } finally {

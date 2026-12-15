@@ -5,6 +5,7 @@ import {
   OrgStatus,
   SubscriptionStatus,
   SupportTicketStatus,
+  UserStatus,
 } from "@facility360/database";
 import {
   PlatformLifecycleTransitionInput,
@@ -16,6 +17,7 @@ import {
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { SessionSecurityService } from "../auth/session-security.service";
 import { StorageService } from "../storage/storage.service";
 
 @Injectable()
@@ -23,7 +25,8 @@ export class PlatformService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    @Optional() private readonly storageService?: StorageService
+    @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly sessionSecurity?: SessionSecurityService
   ) {}
 
   async getDashboard() {
@@ -665,6 +668,88 @@ export class PlatformService {
     });
 
     return signed;
+  }
+
+  async listUsers(limit = 50) {
+    return this.prisma.withPlatform((tx) =>
+      tx.user.findMany({
+        where: { deletedAt: null },
+        take: Math.min(limit, 200),
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          status: true,
+          isPlatformUser: true,
+          mfaEnabled: true,
+          emailVerified: true,
+          phoneVerified: true,
+          failedLoginCount: true,
+          lockedUntil: true,
+          lastLoginAt: true,
+          createdAt: true,
+          profile: { select: { fullName: true } },
+        },
+      })
+    );
+  }
+
+  async updateUserAccountState(
+    userId: string,
+    action: "LOCK" | "UNLOCK" | "SUSPEND" | "REACTIVATE",
+    actorId: string,
+    reason?: string
+  ) {
+    const updated = await this.prisma.withPlatform(async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target || target.deletedAt) throw new NotFoundException("User not found");
+      if (target.id === actorId && (action === "LOCK" || action === "SUSPEND")) {
+        throw new BadRequestException("Cannot lock or suspend your own active platform account");
+      }
+
+      const data =
+        action === "LOCK"
+          ? { status: UserStatus.LOCKED, lockedUntil: new Date(Date.now() + 24 * 60 * 60 * 1000), suspensionReason: reason ?? null }
+          : action === "UNLOCK"
+            ? { status: UserStatus.ACTIVE, lockedUntil: null, failedLoginCount: 0 }
+            : action === "SUSPEND"
+              ? { status: UserStatus.SUSPENDED, suspendedAt: new Date(), suspensionReason: reason ?? null }
+              : { status: UserStatus.ACTIVE, suspendedAt: null, suspensionReason: null, lockedUntil: null, failedLoginCount: 0 };
+
+      return tx.user.update({
+        where: { id: userId },
+        data,
+        select: { id: true, email: true, status: true, lockedUntil: true, suspendedAt: true },
+      });
+    });
+
+    if ((action === "LOCK" || action === "SUSPEND") && this.sessionSecurity) {
+      await this.sessionSecurity.revokeAllUserSessions(userId, `PLATFORM_${action}`);
+    }
+
+    await this.auditService.record({
+      actorId,
+      action: `PLATFORM_USER_${action}`,
+      entityType: "User",
+      entityId: userId,
+      metadata: { reason, status: updated.status },
+    });
+
+    return updated;
+  }
+
+  async revokeAllUserSessionsForPlatform(userId: string, actorId: string) {
+    if (!this.sessionSecurity) return { revokedCount: 0 };
+    const res = await this.sessionSecurity.revokeAllUserSessions(userId, "PLATFORM_FORCE_LOGOUT");
+    await this.auditService.record({
+      actorId,
+      action: "PLATFORM_USER_SESSIONS_REVOKED",
+      entityType: "User",
+      entityId: userId,
+      metadata: { revokedCount: res.revokedCount },
+    });
+    return res;
   }
 
   async listRecentAuditLogs(limit = 50) {

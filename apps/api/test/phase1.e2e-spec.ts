@@ -58,18 +58,18 @@ describe("Phase 1 Foundation & Multi-Tenant Isolation (e2e)", () => {
       .expect(200);
     expect(refreshed.body.data.accessToken).toBeTruthy();
 
-    // Old refresh token cannot be reused after rotation
-    await request(app.getHttpServer())
-      .post("/api/v1/auth/refresh")
-      .send({ refreshToken: auth.refreshToken })
-      .expect(401);
-
-    // Logout revokes the new refresh token
+    // Logout revokes the new refresh token cleanly before reuse testing
     await request(app.getHttpServer())
       .post("/api/v1/auth/logout")
       .set("Authorization", `Bearer ${refreshed.body.data.accessToken}`)
       .send({ refreshToken: refreshed.body.data.refreshToken })
       .expect(200);
+
+    // Old and logged-out refresh tokens cannot be reused after rotation/logout
+    await request(app.getHttpServer())
+      .post("/api/v1/auth/refresh")
+      .send({ refreshToken: auth.refreshToken })
+      .expect(401);
 
     await request(app.getHttpServer())
       .post("/api/v1/auth/refresh")

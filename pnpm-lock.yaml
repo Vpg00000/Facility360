@@ -156,6 +156,9 @@ importers:
       expo-notifications:
         specifier: ~0.31.0
         version: 0.31.5(expo@53.0.27(@babel/core@7.29.19)(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
+      expo-secure-store:
+        specifier: ~14.2.4
+        version: 14.2.4(expo@53.0.27(@babel/core@7.29.19)(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))
       expo-status-bar:
         specifier: ~2.2.3
         version: 2.2.3(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
@@ -3802,6 +3805,11 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
+
+  expo-secure-store@14.2.4:
+    resolution: {integrity: sha512-ePaz4fnTitJJZjAiybaVYGfLWWyaEtepZC+vs9ZBMhQMfG5HUotIcVsDaSo3FnwpHmgwsLVPY2qFeryI6AtULw==}
+    peerDependencies:
+      expo: '*'
 
   expo-status-bar@2.2.3:
     resolution: {integrity: sha512-+c8R3AESBoduunxTJ8353SqKAKpxL6DvcD8VKBuh81zzJyUUbfB4CVjr1GufSJEKsMzNPXZU+HJwXx7Xh7lx8Q==}
@@ -10565,6 +10573,10 @@ snapshots:
       react-native: 0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1)
     transitivePeerDependencies:
       - supports-color
+
+  expo-secure-store@14.2.4(expo@53.0.27(@babel/core@7.29.19)(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)):
+    dependencies:
+      expo: 53.0.27(@babel/core@7.29.19)(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
 
   expo-status-bar@2.2.3(react-native@0.79.7(@babel/core@7.29.19)(@types/react@19.3.3)(react@19.3.1))(react@19.3.1):
     dependencies:

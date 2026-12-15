@@ -1,10 +1,10 @@
-import argon2 from "argon2";
 import crypto from "crypto";
 import {
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { OccupancyRole, OccupancyStatus, Prisma, ScopeType, UserStatus } from "@facility360/database";
 import { CreateOccupantInput } from "@facility360/validation";
@@ -16,12 +16,15 @@ import {
   requireTenantId,
 } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
+import { hashPassword, normalizeEmail, normalizePhone } from "../auth/password-policy.util";
+import { TokenVerificationService } from "../auth/token-verification.service";
 
 @Injectable()
 export class OccupantsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    @Optional() private readonly tokenVerification?: TokenVerificationService
   ) {}
 
   async listOccupants(ctx: ServerAuthContext, propertyId?: string) {
@@ -87,7 +90,8 @@ export class OccupantsService {
   async createOccupant(ctx: ServerAuthContext, input: CreateOccupantInput) {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, input.propertyId);
-    const email = input.email.toLowerCase().trim();
+    const email = normalizeEmail(input.email);
+    const phoneNormalized = input.phone ? normalizePhone(input.phone) : null;
 
     const roleCodeMap: Record<OccupancyRole, string> = {
       OWNER: "PROPERTY_OWNER",
@@ -97,9 +101,9 @@ export class OccupantsService {
       OFFICE_EMPLOYEE: "OFFICE_EMPLOYEE",
     };
 
-    const tempPasswordHash = await argon2.hash(crypto.randomBytes(16).toString("hex"));
+    const tempPasswordHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
 
-    const occupancy = await this.prisma.withPlatform(async (tx) => {
+    const result = await this.prisma.withPlatform(async (tx) => {
       const unit = await tx.unit.findFirst({
         where: { id: input.unitId, tenantId, floor: { building: { propertyId: input.propertyId } } },
       });
@@ -110,19 +114,23 @@ export class OccupantsService {
         });
       }
 
+      let createdNewUser = false;
       let user = await tx.user.findUnique({ where: { email } });
       if (!user) {
         user = await tx.user.create({
           data: {
             email,
+            emailNormalized: email,
             phone: input.phone,
+            phoneNormalized,
             passwordHash: tempPasswordHash,
-            status: UserStatus.ACTIVE,
+            status: UserStatus.PENDING_ACTIVATION,
             profile: {
               create: { fullName: input.fullName, preferredLocale: "en-IN", timezone: "Asia/Kolkata" },
             },
           },
         });
+        createdNewUser = true;
       }
 
       await tx.organisationMember.upsert({
@@ -201,7 +209,7 @@ export class OccupantsService {
         });
       }
 
-      return created;
+      return { created, user, createdNewUser };
     });
 
     await this.auditService.record({
@@ -209,11 +217,31 @@ export class OccupantsService {
       actorId: ctx.userId,
       action: "OCCUPANT_MOVED_IN",
       entityType: "PropertyOccupancy",
-      entityId: occupancy.id,
+      entityId: result.created.id,
       metadata: { unitId: input.unitId, role: input.occupancyRole },
     });
 
-    return occupancy;
+    if (
+      (result.createdNewUser ||
+        result.user.status === UserStatus.PENDING_ACTIVATION ||
+        result.user.status === UserStatus.INVITED) &&
+      this.tokenVerification
+    ) {
+      const activation = await this.tokenVerification.issueActivationForUser({
+        userId: result.user.id,
+        email: result.user.email,
+        tenantId,
+        createdBy: ctx.userId,
+      });
+      return {
+        ...result.created,
+        activationStatus: "PENDING_ACTIVATION",
+        deliveryStatus: activation.deliveryStatus,
+        ...(activation.devPreviewToken ? { devActivationToken: activation.devPreviewToken } : {}),
+      };
+    }
+
+    return result.created;
   }
 
   async updateDelegatedPermissions(

@@ -15,6 +15,7 @@ import { AuthenticatedContext } from "@facility360/shared-types";
 import { ALLOW_RESTRICTED_TENANT_KEY, IS_PUBLIC_KEY } from "../decorators";
 import { PrismaService } from "../prisma.service";
 import { TenantDomainService } from "../../modules/organisations/tenant-domain.service";
+import { ACCESS_COOKIE_NAME, CSRF_COOKIE_NAME } from "../../modules/auth/session-security.service";
 
 export interface ServerAuthContext extends AuthenticatedContext {
   allowedPropertyIds: string[] | null;
@@ -45,14 +46,34 @@ export class JwtAuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers.authorization as string | undefined;
-    if (!authHeader?.startsWith("Bearer ")) {
+    const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+    const cookieToken = !bearerToken
+      ? ((request.cookies?.[ACCESS_COOKIE_NAME] as string | undefined) ?? null)
+      : null;
+    const token = bearerToken ?? cookieToken;
+
+    if (!token) {
       throw new UnauthorizedException({
         code: "MISSING_TOKEN",
-        message: "Authorization bearer token is required",
+        message: "Authorization token or session cookie is required",
       });
     }
 
-    const token = authHeader.slice(7);
+    // Double-submit CSRF enforcement for cookie-authenticated state-changing requests
+    if (!bearerToken && cookieToken) {
+      const method = String(request.method || "GET").toUpperCase();
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        const csrfCookie = request.cookies?.[CSRF_COOKIE_NAME] as string | undefined;
+        const csrfHeader = request.headers["x-csrf-token"] as string | undefined;
+        if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader) {
+          throw new ForbiddenException({
+            code: "INVALID_CSRF_TOKEN",
+            message: "Missing or invalid CSRF protection token",
+          });
+        }
+      }
+    }
+
     let payload: {
       sub: string;
       email: string;
@@ -62,6 +83,8 @@ export class JwtAuthGuard implements CanActivate {
     try {
       payload = await this.jwtService.verifyAsync(token, {
         secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
+        issuer: this.configService.get<string>("JWT_ISSUER") ?? "facility360-api",
+        audience: this.configService.get<string>("JWT_AUDIENCE") ?? "facility360-clients",
       });
     } catch {
       throw new UnauthorizedException({
@@ -125,6 +148,7 @@ export class JwtAuthGuard implements CanActivate {
             activeTenantId: true,
             revokedAt: true,
             expiresAt: true,
+            lastActivityAt: true,
           },
         });
         if (
@@ -136,6 +160,12 @@ export class JwtAuthGuard implements CanActivate {
           throw new UnauthorizedException({
             code: "SESSION_REVOKED",
             message: "Session has been revoked or expired",
+          });
+        }
+        if (Date.now() - session.lastActivityAt.getTime() > 60_000) {
+          await tx.userSession.update({
+            where: { id: session.id },
+            data: { lastActivityAt: new Date() },
           });
         }
         request.__sessionActiveTenantId = session.activeTenantId;
@@ -162,10 +192,32 @@ export class JwtAuthGuard implements CanActivate {
         },
       });
 
-      if (!user || user.status !== "ACTIVE" || user.deletedAt) {
+      if (!user || user.deletedAt) {
         throw new UnauthorizedException({
           code: "USER_INACTIVE",
           message: "User account is inactive",
+        });
+      }
+      if (user.status === "INVITED" || user.status === "PENDING_ACTIVATION") {
+        throw new UnauthorizedException({
+          code: "USER_ACTIVATION_REQUIRED",
+          message: "Account activation is required before accessing protected resources",
+        });
+      }
+      if (user.status === "LOCKED" && user.lockedUntil && user.lockedUntil > new Date()) {
+        throw new UnauthorizedException({
+          code: "USER_LOCKED",
+          message: "Account is temporarily locked",
+        });
+      }
+      if (
+        user.status === "SUSPENDED" ||
+        user.status === "DISABLED" ||
+        user.status === "DEACTIVATED"
+      ) {
+        throw new ForbiddenException({
+          code: "USER_SUSPENDED",
+          message: `Account is currently ${user.status.toLowerCase()}`,
         });
       }
 

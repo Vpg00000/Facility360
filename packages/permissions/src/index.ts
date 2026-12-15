@@ -15,6 +15,8 @@ export const PERMISSIONS = {
   PLATFORM_SUPPORT_IMPERSONATE: "platform:support:impersonate",
   PLATFORM_KYC_REVIEW: "platform:kyc:review",
   PLATFORM_DOMAINS_MANAGE: "platform:domains:manage",
+  PLATFORM_USERS_MANAGE: "platform:users:manage",
+  PLATFORM_SECURITY_READ: "platform:security:read",
 
   // Organisation & IAM
   ORG_PROFILE_READ: "org:profile:read",
@@ -155,6 +157,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.PLATFORM_PRIVACY_MANAGE,
       PERMISSIONS.PLATFORM_KYC_REVIEW,
       PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+      PERMISSIONS.PLATFORM_USERS_MANAGE,
+      PERMISSIONS.PLATFORM_SECURITY_READ,
     ],
   },
   {
@@ -169,6 +173,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
       PERMISSIONS.PLATFORM_KYC_REVIEW,
       PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+      PERMISSIONS.PLATFORM_USERS_MANAGE,
     ],
   },
   {

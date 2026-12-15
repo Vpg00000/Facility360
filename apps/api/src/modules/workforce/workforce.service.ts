@@ -1,10 +1,10 @@
-import argon2 from "argon2";
 import crypto from "crypto";
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { AttendanceStatus, ScopeType, UserStatus } from "@facility360/database";
 import { PERMISSIONS, hasAnyPermission } from "@facility360/permissions";
@@ -20,6 +20,8 @@ import {
   propertyScopeWhere,
   requireTenantId,
 } from "../../common/scope.helper";
+import { hashPassword, normalizeEmail, normalizePhone } from "../auth/password-policy.util";
+import { TokenVerificationService } from "../auth/token-verification.service";
 
 function haversineMeters(
   lat1: number,
@@ -39,7 +41,10 @@ function haversineMeters(
 
 @Injectable()
 export class WorkforceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly tokenVerification?: TokenVerificationService
+  ) {}
 
   async listEmployees(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
@@ -65,10 +70,11 @@ export class WorkforceService {
     const tenantId = requireTenantId(ctx);
     if (input.primaryPropertyId) assertPropertyAccess(ctx, input.primaryPropertyId);
 
-    const email = input.email.toLowerCase().trim();
-    const tempHash = await argon2.hash(crypto.randomBytes(16).toString("hex"));
+    const email = normalizeEmail(input.email);
+    const phoneNormalized = input.phone ? normalizePhone(input.phone) : null;
+    const tempHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
 
-    return this.prisma.withPlatform(async (tx) => {
+    const result = await this.prisma.withPlatform(async (tx) => {
       const existingCode = await tx.employee.findUnique({
         where: { tenantId_employeeCode: { tenantId, employeeCode: input.employeeCode } },
       });
@@ -79,19 +85,23 @@ export class WorkforceService {
         });
       }
 
+      let createdNewUser = false;
       let user = await tx.user.findUnique({ where: { email } });
       if (!user) {
         user = await tx.user.create({
           data: {
             email,
+            emailNormalized: email,
             phone: input.phone,
+            phoneNormalized,
             passwordHash: tempHash,
-            status: UserStatus.ACTIVE,
+            status: UserStatus.PENDING_ACTIVATION,
             profile: {
               create: { fullName: input.fullName, preferredLocale: "en-IN", timezone: "Asia/Kolkata" },
             },
           },
         });
+        createdNewUser = true;
       }
 
       await tx.organisationMember.upsert({
@@ -120,7 +130,7 @@ export class WorkforceService {
         }
       }
 
-      return tx.employee.create({
+      const employee = await tx.employee.create({
         data: {
           tenantId,
           userId: user.id,
@@ -129,9 +139,32 @@ export class WorkforceService {
           designation: input.designation,
           primaryPropertyId: input.primaryPropertyId ?? null,
         },
-        include: { user: { select: { id: true, email: true, profile: { select: { fullName: true } } } } },
+        include: { user: { select: { id: true, email: true, status: true, profile: { select: { fullName: true } } } } },
       });
+      return { employee, user, createdNewUser };
     });
+
+    if (
+      (result.createdNewUser ||
+        result.user.status === UserStatus.PENDING_ACTIVATION ||
+        result.user.status === UserStatus.INVITED) &&
+      this.tokenVerification
+    ) {
+      const activation = await this.tokenVerification.issueActivationForUser({
+        userId: result.user.id,
+        email: result.user.email,
+        tenantId,
+        createdBy: ctx.userId,
+      });
+      return {
+        ...result.employee,
+        activationStatus: "PENDING_ACTIVATION",
+        deliveryStatus: activation.deliveryStatus,
+        ...(activation.devPreviewToken ? { devActivationToken: activation.devPreviewToken } : {}),
+      };
+    }
+
+    return result.employee;
   }
 
   async listShifts(ctx: ServerAuthContext, propertyId?: string) {

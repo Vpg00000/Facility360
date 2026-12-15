@@ -742,8 +742,12 @@ export class EnterpriseService {
         where: { id: targetUserId },
         data: {
           email: anonymisedEmail,
+          emailNormalized: anonymisedEmail,
           phone: null,
+          phoneNormalized: null,
+          displayName: "Anonymised Data Principal",
           status: "DEACTIVATED",
+          deactivatedAt: new Date(),
           mfaEnabled: false,
           mfaSecretEnc: null,
           mfaPendingSecretEnc: null,

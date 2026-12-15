@@ -1,16 +1,29 @@
 import React, { useEffect, useState } from "react";
-import { Linking, SafeAreaView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Linking, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as LocalAuthentication from "expo-local-authentication";
 import { MobileExperience, parseDeepLink, resolveMobileExperience } from "@facility360/mobile-sdk";
 import {
+  getMobileActiveTenant,
+  MobileApiError,
+  mobileLogout,
+  mobileLogoutAll,
   mobileOfflineQueue,
   mobileRequest,
+  refreshMobileToken,
   registerMobileTokenListener,
+  setMobileActiveTenant,
   setMobileRefreshToken,
 } from "./src/lib/mobile-api";
 import { CustomerScreen } from "./src/screens/CustomerScreen";
 import { WorkforceScreen } from "./src/screens/WorkforceScreen";
+
+interface OrgSummary {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+}
 
 interface BootstrapResponse {
   userId: string;
@@ -23,15 +36,29 @@ interface BootstrapResponse {
   properties: Array<{ id: string; name: string; code: string; category: string }>;
 }
 
+type AuthView = "LOGIN" | "MFA" | "FORGOT" | "ACTIVATE" | "ORG_PICKER";
+
 export default function App() {
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+
+  const [authView, setAuthView] = useState<AuthView>("LOGIN");
+  const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [activationToken, setActivationToken] = useState("");
+  const [activationPwd, setActivationPwd] = useState("");
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
   const [token, setToken] = useState<string | null>(null);
   const [tenantId, setTenantId] = useState<string | null>(null);
+  const [organisations, setOrganisations] = useState<OrgSummary[]>([]);
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
   const [selectedPropIdx, setSelectedPropIdx] = useState(0);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refreshQueueCount = async () => {
@@ -39,9 +66,79 @@ export default function App() {
     setPendingOfflineCount(items.filter((i) => i.status === "PENDING").length);
   };
 
+  const enterOrganisation = async (accessToken: string, orgId: string) => {
+    const switched = await mobileRequest<{ accessToken: string; refreshToken?: string; activeTenantId: string }>(
+      "/auth/switch-organisation",
+      {
+        method: "POST",
+        token: accessToken,
+        body: { tenantId: orgId },
+      }
+    );
+    if (switched.refreshToken) {
+      await setMobileRefreshToken(switched.refreshToken);
+    }
+    await setMobileActiveTenant(switched.activeTenantId);
+    const boot = await mobileRequest<BootstrapResponse>("/mobile/bootstrap", {
+      token: switched.accessToken,
+      tenantId: switched.activeTenantId,
+    });
+    setToken(switched.accessToken);
+    setTenantId(switched.activeTenantId);
+    setBootstrap(boot);
+    setSelectedPropIdx(0);
+  };
+
+  const restoreExistingSession = async () => {
+    try {
+      const restoredAccess = await refreshMobileToken();
+      if (!restoredAccess) return;
+      const savedTenant = await getMobileActiveTenant();
+      const me = await mobileRequest<{
+        activeTenantId: string | null;
+        organisations: OrgSummary[];
+      }>("/auth/me", { token: restoredAccess, tenantId: savedTenant });
+
+      setOrganisations(me.organisations);
+      const chosenTenant =
+        (savedTenant && me.organisations.find((o) => o.id === savedTenant)?.id) ||
+        me.activeTenantId ||
+        (me.organisations.length === 1 ? me.organisations[0].id : null);
+
+      if (!chosenTenant && me.organisations.length > 1) {
+        setToken(restoredAccess);
+        setAuthView("ORG_PICKER");
+        return;
+      }
+      if (chosenTenant) {
+        const boot = await mobileRequest<BootstrapResponse>("/mobile/bootstrap", {
+          token: restoredAccess,
+          tenantId: chosenTenant,
+        });
+        setToken(restoredAccess);
+        setTenantId(chosenTenant);
+        setBootstrap(boot);
+      }
+    } catch {
+      await setMobileRefreshToken(null);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   useEffect(() => {
     void refreshQueueCount();
-    registerMobileTokenListener((next) => setToken(next));
+    void restoreExistingSession();
+    registerMobileTokenListener((next) => {
+      if (!next) {
+        setToken(null);
+        setBootstrap(null);
+        setTenantId(null);
+        setAuthView("LOGIN");
+      } else {
+        setToken(next);
+      }
+    });
     const sub = Linking.addEventListener("url", ({ url }) => {
       const parsed = parseDeepLink(url);
       setDeepLinkNotice(`Deep link opened: ${parsed.target} ${parsed.entityId ?? ""}`);
@@ -52,49 +149,142 @@ export default function App() {
     };
   }, []);
 
+  const handleAuthResponse = async (loginRes: {
+    accessToken: string;
+    refreshToken?: string;
+    activeTenantId?: string | null;
+    organisations: OrgSummary[];
+  }) => {
+    await setMobileRefreshToken(loginRes.refreshToken ?? null);
+    setOrganisations(loginRes.organisations);
+
+    if (loginRes.organisations.length > 1 && !loginRes.activeTenantId) {
+      setToken(loginRes.accessToken);
+      setAuthView("ORG_PICKER");
+      return;
+    }
+
+    const activeTenant = loginRes.activeTenantId ?? loginRes.organisations[0]?.id ?? null;
+    if (!activeTenant) {
+      setError("No active organisation membership found for this account.");
+      return;
+    }
+    await setMobileActiveTenant(activeTenant);
+    const boot = await mobileRequest<BootstrapResponse>("/mobile/bootstrap", {
+      token: loginRes.accessToken,
+      tenantId: activeTenant,
+    });
+    setToken(loginRes.accessToken);
+    setTenantId(activeTenant);
+    setBootstrap(boot);
+  };
+
   const handleLogin = async () => {
     setError(null);
+    setAuthNotice(null);
     try {
-      // Biometric is a convenience pre-check only — the password below is the
-      // actual authentication. A biometric error or cancellation must NEVER be
-      // treated as success; we surface it and fall back to password sign-in.
       const bioSupported = await LocalAuthentication.hasHardwareAsync().catch(() => false);
       if (bioSupported) {
         const bioResult = await LocalAuthentication.authenticateAsync({
           promptMessage: "Unlock FACILITY360",
           fallbackLabel: "Use Password",
         }).catch(() => null);
-        if (bioResult === null) {
-          setError("Biometric check failed — continuing with password sign-in.");
-        } else if (!bioResult.success) {
-          setError("Biometric authentication was not completed — continuing with password sign-in.");
+        if (bioResult === null || !bioResult.success) {
+          setAuthNotice("Continuing with password verification.");
         }
       }
 
       const loginRes = await mobileRequest<{
         accessToken: string;
         refreshToken?: string;
-        organisations: Array<{ id: string }>;
+        activeTenantId?: string | null;
+        organisations: OrgSummary[];
       }>("/auth/login", {
         method: "POST",
-        body: { email, password },
+        body: { identifier: identifier.trim(), password, deviceName: "FACILITY360 Mobile" },
       });
-
-      await setMobileRefreshToken(loginRes.refreshToken ?? null);
-
-      const activeTenant = loginRes.organisations[0]?.id ?? null;
-      const boot = await mobileRequest<BootstrapResponse>("/mobile/bootstrap", {
-        token: loginRes.accessToken,
-        tenantId: activeTenant,
-      });
-
-      setToken(loginRes.accessToken);
-      setTenantId(activeTenant);
-      setBootstrap(boot);
+      await handleAuthResponse(loginRes);
     } catch (err) {
+      if (err instanceof MobileApiError && err.code === "MFA_REQUIRED") {
+        const details = err.details as { challengeToken?: string } | undefined;
+        if (details?.challengeToken) {
+          setMfaChallengeToken(details.challengeToken);
+          setAuthView("MFA");
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "Login failed");
     }
   };
+
+  const handleVerifyMfa = async () => {
+    if (!mfaChallengeToken) return;
+    setError(null);
+    try {
+      const res = await mobileRequest<{
+        accessToken: string;
+        refreshToken?: string;
+        activeTenantId?: string | null;
+        organisations: OrgSummary[];
+      }>("/auth/mfa/challenge", {
+        method: "POST",
+        body: { challengeToken: mfaChallengeToken, code: mfaCode.trim(), deviceName: "FACILITY360 Mobile" },
+      });
+      await handleAuthResponse(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "MFA failed");
+    }
+  };
+
+  const handleSignOut = async (allDevices = false) => {
+    if (allDevices) await mobileLogoutAll(token);
+    else await mobileLogout(token);
+    setToken(null);
+    setTenantId(null);
+    setBootstrap(null);
+    setOrganisations([]);
+    setMfaChallengeToken(null);
+    setMfaCode("");
+    setAuthView("LOGIN");
+  };
+
+  if (restoring) {
+    return (
+      <SafeAreaView style={styles.screen}>
+        <StatusBar style="light" />
+        <View style={styles.loginCard}>
+          <Text style={styles.brand}>FACILITY360 MOBILE</Text>
+          <Text style={styles.subtitle}>Restoring secure session…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (authView === "ORG_PICKER" && token && !bootstrap) {
+    return (
+      <SafeAreaView style={styles.screen}>
+        <StatusBar style="light" />
+        <ScrollView contentContainerStyle={styles.loginCard}>
+          <Text style={styles.brand}>Select Organisation</Text>
+          <Text style={styles.subtitle}>Choose which organisation workspace to open.</Text>
+          {error && <Text style={styles.errorText}>{error}</Text>}
+          {organisations.map((org) => (
+            <TouchableOpacity
+              key={org.id}
+              style={styles.orgRow}
+              onPress={() => void enterOrganisation(token, org.id).catch((e) => setError(e.message))}
+            >
+              <Text style={styles.btnText}>{org.name}</Text>
+              <Text style={styles.subtitle}>{org.status}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => void handleSignOut(false)}>
+            <Text style={styles.btnText}>Cancel &amp; Sign Out</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   if (!token || !tenantId || !bootstrap) {
     return (
@@ -102,27 +292,132 @@ export default function App() {
         <StatusBar style="light" />
         <View style={styles.loginCard}>
           <Text style={styles.brand}>FACILITY360 MOBILE</Text>
-          <Text style={styles.subtitle}>One Maintainable Codebase • Role-Adaptive</Text>
+          <Text style={styles.subtitle}>Secure Multi-Tenant Workforce &amp; Resident App</Text>
           {error && <Text style={styles.errorText}>{error}</Text>}
-          <TextInput
-            style={styles.input}
-            autoCapitalize="none"
-            placeholder="Email"
-            placeholderTextColor="#64748b"
-            value={email}
-            onChangeText={setEmail}
-          />
-          <TextInput
-            style={styles.input}
-            secureTextEntry
-            placeholder="Password"
-            placeholderTextColor="#64748b"
-            value={password}
-            onChangeText={setPassword}
-          />
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
-            <Text style={styles.btnText}>Sign In</Text>
-          </TouchableOpacity>
+          {authNotice && <Text style={styles.noticeText}>{authNotice}</Text>}
+
+          {authView === "MFA" ? (
+            <>
+              <Text style={styles.subtitle}>Enter 6-digit authenticator code or recovery code:</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="123456 or A1B2-C3D4-E5F6"
+                placeholderTextColor="#64748b"
+                value={mfaCode}
+                onChangeText={setMfaCode}
+              />
+              <TouchableOpacity style={styles.primaryBtn} onPress={handleVerifyMfa}>
+                <Text style={styles.btnText}>Verify MFA</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.linkBtn} onPress={() => { setAuthView("LOGIN"); setMfaChallengeToken(null); }}>
+                <Text style={styles.linkText}>Back to Sign In</Text>
+              </TouchableOpacity>
+            </>
+          ) : authView === "FORGOT" ? (
+            <>
+              <TextInput
+                style={styles.input}
+                autoCapitalize="none"
+                placeholder="Registered Email or Phone"
+                placeholderTextColor="#64748b"
+                value={forgotIdentifier}
+                onChangeText={setForgotIdentifier}
+              />
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={async () => {
+                  setError(null);
+                  try {
+                    const res = await mobileRequest<{ message: string }>("/auth/forgot-password", {
+                      method: "POST",
+                      body: { identifier: forgotIdentifier.trim() },
+                    });
+                    setAuthNotice(res.message);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "Failed");
+                  }
+                }}
+              >
+                <Text style={styles.btnText}>Send Reset Link</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.linkBtn} onPress={() => setAuthView("LOGIN")}>
+                <Text style={styles.linkText}>Back to Sign In</Text>
+              </TouchableOpacity>
+            </>
+          ) : authView === "ACTIVATE" ? (
+            <>
+              <TextInput
+                style={styles.input}
+                autoCapitalize="none"
+                placeholder="Activation Token"
+                placeholderTextColor="#64748b"
+                value={activationToken}
+                onChangeText={setActivationToken}
+              />
+              <TextInput
+                style={styles.input}
+                secureTextEntry
+                placeholder="Create Password (10+ chars)"
+                placeholderTextColor="#64748b"
+                value={activationPwd}
+                onChangeText={setActivationPwd}
+              />
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={async () => {
+                  setError(null);
+                  try {
+                    await mobileRequest("/auth/activation/complete", {
+                      method: "POST",
+                      body: { token: activationToken.trim(), password: activationPwd, consentAccepted: true },
+                    });
+                    setAuthNotice("Account activated! Sign in with your new password.");
+                    setAuthView("LOGIN");
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "Activation failed");
+                  }
+                }}
+              >
+                <Text style={styles.btnText}>Activate Account</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.linkBtn} onPress={() => setAuthView("LOGIN")}>
+                <Text style={styles.linkText}>Back to Sign In</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <TextInput
+                style={styles.input}
+                autoCapitalize="none"
+                placeholder="Email or Phone (+91...)"
+                placeholderTextColor="#64748b"
+                value={identifier}
+                onChangeText={setIdentifier}
+              />
+              <TextInput
+                style={styles.input}
+                secureTextEntry={!showPwd}
+                placeholder="Password"
+                placeholderTextColor="#64748b"
+                value={password}
+                onChangeText={setPassword}
+              />
+              <TouchableOpacity style={styles.linkBtn} onPress={() => setShowPwd((s) => !s)}>
+                <Text style={styles.linkText}>{showPwd ? "Hide Password" : "Show Password"}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
+                <Text style={styles.btnText}>Sign In</Text>
+              </TouchableOpacity>
+              <View style={styles.quickRow}>
+                <TouchableOpacity onPress={() => { setError(null); setAuthView("FORGOT"); }}>
+                  <Text style={styles.linkText}>Forgot Password?</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setError(null); setAuthView("ACTIVATE"); }}>
+                  <Text style={styles.linkText}>Activate Account</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
         </View>
       </SafeAreaView>
     );
@@ -130,24 +425,35 @@ export default function App() {
 
   const resolved = resolveMobileExperience(bootstrap.roles);
   const activeProperty = bootstrap.properties[selectedPropIdx] ?? bootstrap.properties[0];
+  const activeOrg = organisations.find((o) => o.id === tenantId);
 
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
       <View style={styles.header}>
         <View>
-          <Text style={styles.brand}>{resolved.appVariant} • {resolved.experience}</Text>
+          <Text style={styles.brand}>
+            {activeOrg ? `${activeOrg.name} • ` : ""}
+            {resolved.experience}
+          </Text>
           <Text style={styles.subtitle}>{bootstrap.email} • Offline Queue: {pendingOfflineCount}</Text>
         </View>
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={() => {
-            setToken(null);
-            setBootstrap(null);
-          }}
-        >
-          <Text style={styles.btnText}>Sign Out</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {organisations.length > 1 && (
+            <TouchableOpacity
+              style={styles.logoutBtn}
+              onPress={() => {
+                setBootstrap(null);
+                setAuthView("ORG_PICKER");
+              }}
+            >
+              <Text style={styles.btnText}>Switch Org</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => void handleSignOut(false)}>
+            <Text style={styles.btnText}>Sign Out</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {deepLinkNotice && (
@@ -200,16 +506,20 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#020617" },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 14, borderBottomWidth: 1, borderBottomColor: "#1e293b" },
   loginCard: { margin: 20, padding: 20, backgroundColor: "#0f172a", borderRadius: 14, borderWidth: 1, borderColor: "#1e293b" },
+  orgRow: { backgroundColor: "#1e293b", padding: 12, borderRadius: 8, marginBottom: 8 },
   brand: { color: "#14b8a6", fontSize: 16, fontWeight: "800" },
   subtitle: { color: "#94a3b8", fontSize: 12, marginTop: 2, marginBottom: 10 },
   input: { backgroundColor: "#020617", color: "#f8fafc", borderWidth: 1, borderColor: "#334155", borderRadius: 8, padding: 12, marginBottom: 10 },
   primaryBtn: { backgroundColor: "#0f766e", borderRadius: 8, padding: 13, alignItems: "center", marginTop: 4 },
-  logoutBtn: { backgroundColor: "#334155", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  logoutBtn: { backgroundColor: "#334155", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" },
+  linkBtn: { paddingVertical: 6 },
+  linkText: { color: "#38bdf8", fontSize: 12, fontWeight: "600" },
   btnText: { color: "#ffffff", fontWeight: "700", fontSize: 13 },
-  quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, marginTop: 10 },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, paddingHorizontal: 4, marginTop: 10 },
   presetChip: { backgroundColor: "#1e293b", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
   activeChip: { backgroundColor: "#0f766e" },
   chipText: { color: "#e2e8f0", fontSize: 12 },
   deepLinkBanner: { backgroundColor: "#1e3a8a", padding: 8, marginHorizontal: 14, borderRadius: 8, marginTop: 8 },
   errorText: { color: "#fca5a5", marginBottom: 8, fontSize: 13 },
+  noticeText: { color: "#6ee7b7", marginBottom: 8, fontSize: 13 },
 });

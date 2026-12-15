@@ -6,6 +6,7 @@ import { Bell, Building2, Megaphone, ShieldCheck } from "lucide-react";
 import QRCode from "qrcode";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { AccountSecurityPanel } from "../../components/AccountSecurityPanel";
 import { PageLoader } from "../../components/ui";
 
 interface NotifPrefs {
@@ -525,6 +526,8 @@ export default function SettingsPage() {
           <Building2 size={13} /> Recovery codes are single-use. If you lose both your authenticator and all recovery codes, contact your organisation administrator.
         </div>
       </section>
+
+      <AccountSecurityPanel />
     </main>
   );
 }

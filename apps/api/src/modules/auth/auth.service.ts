@@ -1,9 +1,10 @@
 import crypto from "crypto";
-import argon2 from "argon2";
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   Optional,
@@ -21,7 +22,9 @@ import {
 } from "@facility360/database";
 import {
   AcceptInvitationInput,
+  ChangePasswordInput,
   LoginInput,
+  MfaChallengeInput,
   RegisterOrganisationInput,
   RegistrationDraftSaveInput,
   RegistrationDraftVerifyEmailInput,
@@ -32,6 +35,16 @@ import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { RealtimePublisher } from "../../common/realtime.publisher";
 import { AuditService } from "../audit/audit.service";
 import { TenantDomainService } from "../organisations/tenant-domain.service";
+import { AuthNotificationsService } from "./auth-notifications.service";
+import {
+  hashPassword,
+  needsPasswordRehash,
+  normalizeEmail,
+  normalizePhone,
+  validatePasswordStrength,
+  verifyPassword,
+} from "./password-policy.util";
+import { SessionSecurityService } from "./session-security.service";
 import {
   decryptSecret,
   encryptSecret,
@@ -52,6 +65,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
     private readonly realtime: RealtimePublisher,
+    private readonly sessionSecurity: SessionSecurityService,
+    private readonly authNotifications: AuthNotificationsService,
     @Optional() private readonly domainService?: TenantDomainService
   ) {}
 
@@ -251,7 +266,7 @@ export class AuthService {
   }
 
   async registerOrganisation(input: RegisterOrganisationInput, ipAddress?: string) {
-    const email = input.ownerEmail.toLowerCase().trim();
+    const email = normalizeEmail(input.ownerEmail);
     const slug = input.slug.toLowerCase().trim();
     if (RESERVED_TENANT_SLUGS.has(slug)) {
       throw new BadRequestException({
@@ -260,7 +275,9 @@ export class AuthService {
       });
     }
 
-    const passwordHash = await argon2.hash(input.password);
+    validatePasswordStrength(input.password);
+    const passwordHash = await hashPassword(input.password);
+    const phoneNormalized = input.ownerPhone ? normalizePhone(input.ownerPhone) : null;
 
     const created = await this.prisma.withPlatform(async (tx) => {
       const existingOrg = await tx.organisation.findUnique({ where: { slug } });
@@ -296,8 +313,13 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           email,
+          emailNormalized: email,
           phone: input.ownerPhone,
+          phoneNormalized,
+          displayName: input.ownerFullName,
           passwordHash,
+          passwordChangedAt: new Date(),
+          emailVerified: false,
           status: UserStatus.ACTIVE,
           profile: {
             create: {
@@ -305,6 +327,9 @@ export class AuthService {
               preferredLocale: "en-IN",
               timezone: "Asia/Kolkata",
             },
+          },
+          passwordHistory: {
+            create: { passwordHash },
           },
           consentRecords: {
             create: {
@@ -457,11 +482,29 @@ export class AuthService {
     userAgent?: string,
     hostHeader?: string
   ) {
-    const email = input.email.toLowerCase().trim();
+    const rawIdentifier = (input.identifier ?? input.email ?? "").trim();
+    const isEmail = rawIdentifier.includes("@");
+    const emailNorm = isEmail ? normalizeEmail(rawIdentifier) : "";
+    const phoneNorm = !isEmail ? normalizePhone(rawIdentifier) : "";
 
-    const user = await this.prisma.withPlatform(async (tx) =>
-      tx.user.findUnique({
-        where: { email },
+    const user = await this.prisma.withPlatform(async (tx) => {
+      if (isEmail) {
+        return tx.user.findFirst({
+          where: {
+            OR: [{ emailNormalized: emailNorm }, { email: emailNorm }],
+          },
+          include: {
+            profile: true,
+            memberships: {
+              where: { status: "ACTIVE" },
+              include: { organisation: true },
+            },
+          },
+        });
+      }
+      const matches = await tx.user.findMany({
+        where: { phoneNormalized: phoneNorm, deletedAt: null },
+        take: 2,
         include: {
           profile: true,
           memberships: {
@@ -469,85 +512,133 @@ export class AuthService {
             include: { organisation: true },
           },
         },
-      })
-    );
+      });
+      // Ambiguous phone match fails safely without exposing accounts
+      return matches.length === 1 ? matches[0] : null;
+    });
 
-    if (!user || user.deletedAt || user.status !== UserStatus.ACTIVE) {
+    if (!user || user.deletedAt) {
       await this.prisma.client.loginAuditLog.create({
         data: {
-          email,
+          email: rawIdentifier.slice(0, 255),
           success: false,
-          reason: "USER_NOT_FOUND_OR_INACTIVE",
+          reason: "USER_NOT_FOUND",
           ipAddress,
           userAgent,
         },
       });
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
-        message: "Invalid email or password",
+        message: "Invalid credentials",
       });
     }
 
-    const passwordValid = await argon2.verify(user.passwordHash, input.password);
-    if (!passwordValid) {
+    if (user.status === UserStatus.INVITED || user.status === UserStatus.PENDING_ACTIVATION) {
       await this.prisma.client.loginAuditLog.create({
         data: {
           userId: user.id,
-          email,
+          email: user.email,
           success: false,
-          reason: "INVALID_PASSWORD",
+          reason: "ACCOUNT_ACTIVATION_REQUIRED",
           ipAddress,
           userAgent,
         },
       });
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
-        message: "Invalid email or password",
+        message: "Invalid credentials or account activation pending",
       });
     }
 
-    if (user.mfaEnabled) {
-      if (!input.mfaCode) {
-        throw new UnauthorizedException({
-          code: "MFA_REQUIRED",
-          message: "6-digit MFA code or recovery code is required",
+    if (
+      user.status === UserStatus.SUSPENDED ||
+      user.status === UserStatus.DISABLED ||
+      user.status === UserStatus.DEACTIVATED
+    ) {
+      await this.prisma.client.loginAuditLog.create({
+        data: {
+          userId: user.id,
+          email: user.email,
+          success: false,
+          reason: `ACCOUNT_${user.status}`,
+          ipAddress,
+          userAgent,
+        },
+      });
+      throw new ForbiddenException({
+        code: "ACCOUNT_INACTIVE",
+        message: `Account is currently ${user.status.toLowerCase()}. Contact your administrator.`,
+      });
+    }
+
+    // Enforce progressive cooldown lock
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new HttpException(
+        {
+          code: "ACCOUNT_LOCKED",
+          message: "Too many failed sign-in attempts. Please wait 15 minutes or reset your password.",
+        },
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+
+    const passwordValid = await verifyPassword(user.passwordHash, input.password);
+    if (!passwordValid) {
+      const nextFailures = user.failedLoginCount + 1;
+      const shouldLock = nextFailures >= 5;
+      const lockedUntil = shouldLock ? new Date(Date.now() + 15 * 60 * 1000) : null;
+
+      await this.prisma.withPlatform(async (tx) => {
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            failedLoginCount: nextFailures,
+            lastFailedLoginAt: new Date(),
+            ...(shouldLock ? { lockedUntil, status: UserStatus.LOCKED } : {}),
+          },
         });
-      }
-      const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
-      const secret = decryptSecret(user.mfaSecretEnc!, encKey);
-      let mfaOk = verifyTotp(secret, input.mfaCode);
-      let usedRecovery = false;
-      if (!mfaOk) {
-        usedRecovery = await this.consumeRecoveryCode(user.id, input.mfaCode);
-        mfaOk = usedRecovery;
-      }
-      if (!mfaOk) {
-        await this.prisma.client.loginAuditLog.create({
+        await tx.loginAuditLog.create({
           data: {
             userId: user.id,
-            email,
+            email: user.email,
             success: false,
-            reason: "INVALID_MFA",
+            reason: shouldLock ? "ACCOUNT_LOCKED_MAX_FAILURES" : "INVALID_PASSWORD",
             ipAddress,
             userAgent,
           },
         });
-        throw new UnauthorizedException({
-          code: "INVALID_MFA",
-          message: "Invalid MFA verification code",
-        });
-      }
-      if (usedRecovery) {
+      });
+
+      if (shouldLock) {
         await this.auditService.record({
           actorId: user.id,
-          action: "MFA_RECOVERY_CODE_USED",
+          action: "ACCOUNT_LOCKED",
           entityType: "User",
           entityId: user.id,
+          metadata: { failedLoginCount: nextFailures },
+          ipAddress,
         });
+        await this.authNotifications.sendInAppSecurityAlert(
+          user.id,
+          "Account temporarily locked",
+          "5 failed sign-in attempts detected. Account sign-in is temporarily locked for 15 minutes."
+        );
+        throw new HttpException(
+          {
+            code: "ACCOUNT_LOCKED",
+            message: "Too many failed sign-in attempts. Account temporarily locked for 15 minutes.",
+          },
+          HttpStatus.TOO_MANY_REQUESTS
+        );
       }
+
+      throw new UnauthorizedException({
+        code: "INVALID_CREDENTIALS",
+        message: "Invalid credentials",
+      });
     }
 
-    let initialTenantId: string | null = null;
+    let hostTenantId: string | null = null;
     if (hostHeader && this.domainService) {
       const hostRes = await this.domainService.resolveHost(hostHeader);
       if (hostRes.mode === "UNKNOWN_HOST") {
@@ -570,33 +661,115 @@ export class AuthService {
             message: "Account does not belong to this domain's organisation",
           });
         }
-        initialTenantId = hostRes.tenantId;
+        hostTenantId = hostRes.tenantId;
       }
     }
 
-    const tokens = await this.issueSessionTokens(
-      user.id,
-      user.email,
-      user.isPlatformUser,
-      ipAddress,
-      userAgent,
-      initialTenantId
-    );
+    let mfaCompletedAt: Date | null = null;
+    if (user.mfaEnabled) {
+      if (!input.mfaCode) {
+        const challengeRaw = crypto.randomBytes(32).toString("hex");
+        const challengeTokenHash = crypto.createHash("sha256").update(challengeRaw).digest("hex");
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+        await this.prisma.withPlatform((tx) =>
+          tx.mfaChallenge.create({
+            data: {
+              userId: user.id,
+              challengeTokenHash,
+              tenantId: hostTenantId,
+              authMethod: isEmail ? "PASSWORD" : "PHONE_PASSWORD",
+              expiresAt,
+              ipAddress,
+              userAgent,
+            },
+          })
+        );
+        throw new UnauthorizedException({
+          code: "MFA_REQUIRED",
+          message: "6-digit MFA code or recovery code is required",
+          details: { challengeToken: challengeRaw, expiresAt },
+        });
+      }
+      const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
+      const secret = decryptSecret(user.mfaSecretEnc!, encKey);
+      let mfaOk = verifyTotp(secret, input.mfaCode);
+      let usedRecovery = false;
+      if (!mfaOk) {
+        usedRecovery = await this.consumeRecoveryCode(user.id, input.mfaCode);
+        mfaOk = usedRecovery;
+      }
+      if (!mfaOk) {
+        await this.prisma.client.loginAuditLog.create({
+          data: {
+            userId: user.id,
+            email: user.email,
+            success: false,
+            reason: "INVALID_MFA",
+            ipAddress,
+            userAgent,
+          },
+        });
+        await this.auditService.record({
+          actorId: user.id,
+          action: "MFA_CHALLENGE_FAILED",
+          entityType: "User",
+          entityId: user.id,
+          ipAddress,
+        });
+        throw new UnauthorizedException({
+          code: "INVALID_MFA",
+          message: "Invalid MFA verification code",
+        });
+      }
+      mfaCompletedAt = new Date();
+      if (usedRecovery) {
+        await this.auditService.record({
+          actorId: user.id,
+          action: "MFA_RECOVERY_CODE_USED",
+          entityType: "User",
+          entityId: user.id,
+          ipAddress,
+        });
+      }
+    }
+
+    const updatedHash = needsPasswordRehash(user.passwordHash)
+      ? await hashPassword(input.password)
+      : undefined;
 
     await this.prisma.withPlatform(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
-        data: { lastLoginAt: new Date() },
+        data: {
+          lastLoginAt: new Date(),
+          failedLoginCount: 0,
+          lockedUntil: null,
+          ...(user.status === UserStatus.LOCKED ? { status: UserStatus.ACTIVE } : {}),
+          ...(updatedHash ? { passwordHash: updatedHash } : {}),
+        },
       });
       await tx.loginAuditLog.create({
         data: {
           userId: user.id,
-          email,
+          email: user.email,
           success: true,
           ipAddress,
           userAgent,
         },
       });
+    });
+
+    const tokens = await this.sessionSecurity.issueSessionTokens({
+      userId: user.id,
+      email: user.email,
+      isPlatformUser: user.isPlatformUser,
+      ipAddress,
+      userAgent,
+      activeTenantId: hostTenantId,
+      deviceName: input.deviceName,
+      deviceId: input.deviceId,
+      authMethod: isEmail ? "PASSWORD" : "PHONE_PASSWORD",
+      mfaCompletedAt,
     });
 
     return {
@@ -617,65 +790,255 @@ export class AuthService {
     };
   }
 
-  async refresh(refreshToken: string, ipAddress?: string, userAgent?: string) {
-    const tokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
+  async completeMfaChallenge(
+    input: MfaChallengeInput,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    const challengeHash = crypto
+      .createHash("sha256")
+      .update(input.challengeToken.trim())
+      .digest("hex");
 
-    const session = await this.prisma.client.userSession.findUnique({
-      where: { refreshTokenHash: tokenHash },
-      include: { user: true },
-    });
+    const challenge = await this.prisma.withPlatform((tx) =>
+      tx.mfaChallenge.findUnique({
+        where: { challengeTokenHash: challengeHash },
+        include: {
+          user: {
+            include: {
+              profile: true,
+              memberships: {
+                where: { status: "ACTIVE" },
+                include: { organisation: true },
+              },
+            },
+          },
+        },
+      })
+    );
 
     if (
-      !session ||
-      session.revokedAt ||
-      session.expiresAt < new Date() ||
-      session.user.status !== UserStatus.ACTIVE
+      !challenge ||
+      challenge.completedAt ||
+      challenge.expiresAt <= new Date() ||
+      challenge.user.status !== UserStatus.ACTIVE ||
+      challenge.user.deletedAt
     ) {
       throw new UnauthorizedException({
-        code: "INVALID_REFRESH_TOKEN",
-        message: "Refresh session is invalid or expired",
+        code: "INVALID_MFA_CHALLENGE",
+        message: "MFA challenge is invalid, expired, or already completed.",
       });
     }
 
-    const oldSessionId = session.id;
-    await this.prisma.client.userSession.update({
-      where: { id: session.id },
-      data: { revokedAt: new Date() },
-    });
-    // Realtime denylist: the rotated-out access token must not keep a socket.
-    this.realtime.revokeSession(
-      session.user.id,
-      oldSessionId,
-      Number(this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900)
-    );
-
-    return this.issueSessionTokens(
-      session.user.id,
-      session.user.email,
-      session.user.isPlatformUser,
-      ipAddress,
-      userAgent,
-      session.activeTenantId
-    );
-  }
-
-  async logout(refreshToken: string, actorId: string) {
-    const tokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
-    const session = await this.prisma.client.userSession.findFirst({
-      where: { refreshTokenHash: tokenHash, userId: actorId, revokedAt: null },
-    });
-    await this.prisma.client.userSession.updateMany({
-      where: { refreshTokenHash: tokenHash, userId: actorId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    if (session) {
-      this.realtime.revokeSession(
-        actorId,
-        session.id,
-        Number(this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900)
+    if (challenge.attempts >= challenge.maxAttempts) {
+      throw new HttpException(
+        { code: "MFA_MAX_ATTEMPTS", message: "Maximum MFA attempts exceeded. Sign in again." },
+        HttpStatus.TOO_MANY_REQUESTS
       );
     }
-    return { loggedOut: true };
+
+    const encKey = this.configService.getOrThrow<string>("MFA_ENCRYPTION_KEY");
+    const secret = decryptSecret(challenge.user.mfaSecretEnc!, encKey);
+    let mfaOk = verifyTotp(secret, input.code);
+    let usedRecovery = false;
+    if (!mfaOk) {
+      usedRecovery = await this.consumeRecoveryCode(challenge.userId, input.code);
+      mfaOk = usedRecovery;
+    }
+
+    if (!mfaOk) {
+      await this.prisma.withPlatform((tx) =>
+        tx.mfaChallenge.update({
+          where: { id: challenge.id },
+          data: { attempts: { increment: 1 } },
+        })
+      );
+      await this.auditService.record({
+        actorId: challenge.userId,
+        action: "MFA_CHALLENGE_FAILED",
+        entityType: "User",
+        entityId: challenge.userId,
+        ipAddress,
+      });
+      throw new UnauthorizedException({
+        code: "INVALID_MFA",
+        message: "Invalid MFA verification code",
+      });
+    }
+
+    const claimed = await this.prisma.withPlatform((tx) =>
+      tx.mfaChallenge.updateMany({
+        where: { id: challenge.id, completedAt: null, expiresAt: { gt: new Date() } },
+        data: { completedAt: new Date() },
+      })
+    );
+    if (claimed.count !== 1) {
+      throw new UnauthorizedException({
+        code: "INVALID_MFA_CHALLENGE",
+        message: "MFA challenge has already been completed.",
+      });
+    }
+
+    if (usedRecovery) {
+      await this.auditService.record({
+        actorId: challenge.userId,
+        action: "MFA_RECOVERY_CODE_USED",
+        entityType: "User",
+        entityId: challenge.userId,
+        ipAddress,
+      });
+    }
+
+    await this.prisma.withPlatform(async (tx) => {
+      await tx.user.update({
+        where: { id: challenge.userId },
+        data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null },
+      });
+      await tx.loginAuditLog.create({
+        data: {
+          userId: challenge.userId,
+          email: challenge.user.email,
+          success: true,
+          ipAddress,
+          userAgent,
+        },
+      });
+    });
+
+    const tokens = await this.sessionSecurity.issueSessionTokens({
+      userId: challenge.user.id,
+      email: challenge.user.email,
+      isPlatformUser: challenge.user.isPlatformUser,
+      ipAddress,
+      userAgent,
+      activeTenantId: challenge.tenantId,
+      deviceName: input.deviceName,
+      deviceId: input.deviceId,
+      authMethod: challenge.authMethod,
+      mfaCompletedAt: new Date(),
+    });
+
+    return {
+      ...tokens,
+      user: {
+        id: challenge.user.id,
+        email: challenge.user.email,
+        fullName: challenge.user.profile?.fullName ?? challenge.user.email,
+        isPlatformUser: challenge.user.isPlatformUser,
+        mfaEnabled: challenge.user.mfaEnabled,
+      },
+      organisations: challenge.user.memberships.map((m) => ({
+        id: m.organisation.id,
+        name: m.organisation.name,
+        slug: m.organisation.slug,
+        status: m.organisation.status,
+      })),
+    };
+  }
+
+  async changePassword(
+    userId: string,
+    currentSessionId: string | undefined,
+    input: ChangePasswordInput,
+    ipAddress?: string
+  ) {
+    validatePasswordStrength(input.newPassword);
+    const user = await this.prisma.withPlatform((tx) =>
+      tx.user.findUnique({
+        where: { id: userId },
+        include: {
+          passwordHistory: {
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          },
+        },
+      })
+    );
+    if (!user || user.deletedAt) {
+      throw new NotFoundException("User not found");
+    }
+
+    const currentValid = await verifyPassword(user.passwordHash, input.currentPassword);
+    if (!currentValid) {
+      throw new BadRequestException({
+        code: "INVALID_CURRENT_PASSWORD",
+        message: "Current password is incorrect",
+      });
+    }
+
+    for (const prevHash of [user.passwordHash, ...user.passwordHistory.map((h) => h.passwordHash)]) {
+      if (await verifyPassword(prevHash, input.newPassword)) {
+        throw new BadRequestException({
+          code: "PASSWORD_REUSE_NOT_ALLOWED",
+          message: "New password cannot match your current or recently used passwords",
+        });
+      }
+    }
+
+    const nextHash = await hashPassword(input.newPassword);
+    await this.prisma.withPlatform(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: nextHash, passwordChangedAt: new Date() },
+      });
+      await tx.passwordHistory.create({
+        data: { userId, passwordHash: nextHash },
+      });
+    });
+
+    if (input.revokeOtherSessions !== false) {
+      await this.sessionSecurity.revokeAllUserSessions(
+        userId,
+        "PASSWORD_CHANGED",
+        currentSessionId
+      );
+    }
+
+    await this.auditService.record({
+      actorId: userId,
+      action: "PASSWORD_CHANGED",
+      entityType: "User",
+      entityId: userId,
+      ipAddress,
+    });
+    await this.authNotifications.sendInAppSecurityAlert(
+      userId,
+      "Password changed",
+      "Your account password was changed cleanly."
+    );
+
+    return { changed: true };
+  }
+
+  async getMfaStatus(userId: string) {
+    const [user, remaining] = await Promise.all([
+      this.prisma.withPlatform((tx) =>
+        tx.user.findUnique({
+          where: { id: userId },
+          select: { mfaEnabled: true, mfaPendingAt: true },
+        })
+      ),
+      this.prisma.withPlatform((tx) =>
+        tx.mfaRecoveryCode.count({ where: { userId, usedAt: null } })
+      ),
+    ]);
+    return {
+      mfaEnabled: user?.mfaEnabled ?? false,
+      pendingEnrollment: Boolean(user?.mfaPendingAt),
+      recoveryCodesRemaining: remaining,
+    };
+  }
+
+  async refresh(refreshToken: string, ipAddress?: string, userAgent?: string) {
+    return this.sessionSecurity.refresh(refreshToken, ipAddress, userAgent);
+  }
+
+  async logout(refreshToken: string | undefined, actorId: string, sessionId?: string) {
+    return this.sessionSecurity.revokeSessionByTokenOrId({
+      actorId,
+      refreshToken,
+      sessionId,
+    });
   }
 
   /**
@@ -901,19 +1264,36 @@ export class AuthService {
       })
     );
 
-    const userRecord = await this.prisma.client.user.findUnique({
-      where: { id: authContext.userId },
-      select: { mfaEnabled: true },
-    });
+    const userRecord = await this.prisma.withPlatform((tx) =>
+      tx.user.findUnique({
+        where: { id: authContext.userId },
+        select: {
+          mfaEnabled: true,
+          emailVerified: true,
+          phone: true,
+          phoneVerified: true,
+          displayName: true,
+          passwordChangedAt: true,
+          status: true,
+        },
+      })
+    );
 
     return {
       user: {
         id: authContext.userId,
         email: authContext.email,
         fullName: authContext.fullName,
+        displayName: userRecord?.displayName ?? authContext.fullName,
         isPlatformUser: authContext.isPlatformUser,
         mfaEnabled: userRecord?.mfaEnabled ?? false,
+        emailVerified: userRecord?.emailVerified ?? false,
+        phone: userRecord?.phone ?? null,
+        phoneVerified: userRecord?.phoneVerified ?? false,
+        passwordChangedAt: userRecord?.passwordChangedAt ?? null,
+        status: userRecord?.status ?? "ACTIVE",
       },
+      currentSessionId: authContext.sessionId ?? null,
       activeTenantId: authContext.activeTenantId,
       activePropertyId: authContext.activePropertyId,
       roles: authContext.roles,
@@ -983,14 +1363,15 @@ export class AuthService {
       );
     }
 
-    const rotated = await this.issueSessionTokens(
-      authContext.userId,
-      authContext.email,
-      authContext.isPlatformUser,
+    const rotated = await this.sessionSecurity.issueSessionTokens({
+      userId: authContext.userId,
+      email: authContext.email,
+      isPlatformUser: authContext.isPlatformUser,
       ipAddress,
       userAgent,
-      targetTenantId
-    );
+      activeTenantId: targetTenantId,
+      parentSessionId: authContext.sessionId ?? null,
+    });
 
     if (authContext.sessionId) {
       await this.prisma.withPlatform((tx) =>
@@ -1093,12 +1474,20 @@ export class AuthService {
             message: "Password is required to activate a new account",
           });
         }
-        const passwordHash = await argon2.hash(input.password);
+        validatePasswordStrength(input.password);
+        const passwordHash = await hashPassword(input.password);
         user = await tx.user.create({
           data: {
             email,
+            emailNormalized: email,
+            emailVerified: true,
+            emailVerifiedAt: new Date(),
             passwordHash,
+            passwordChangedAt: new Date(),
             status: UserStatus.ACTIVE,
+            passwordHistory: {
+              create: { passwordHash },
+            },
             profile: {
               create: {
                 fullName: input.fullName?.trim() || invitation.fullName,
@@ -1229,14 +1618,15 @@ export class AuthService {
       ipAddress,
     });
 
-    const tokens = await this.issueSessionTokens(
-      accepted.user.id,
-      accepted.user.email,
-      accepted.user.isPlatformUser,
+    const tokens = await this.sessionSecurity.issueSessionTokens({
+      userId: accepted.user.id,
+      email: accepted.user.email,
+      isPlatformUser: accepted.user.isPlatformUser,
       ipAddress,
       userAgent,
-      accepted.invitation.tenantId
-    );
+      activeTenantId: accepted.invitation.tenantId,
+      authMethod: "INVITATION",
+    });
 
     return {
       ...tokens,
@@ -1251,53 +1641,6 @@ export class AuthService {
         slug: accepted.invitation.organisation.slug,
       },
       roleCode: accepted.invitation.roleCode,
-    };
-  }
-
-  private async issueSessionTokens(
-    userId: string,
-    email: string,
-    isPlatformUser: boolean,
-    ipAddress?: string,
-    userAgent?: string,
-    activeTenantId?: string | null
-  ) {
-    const accessTtl = Number(
-      this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900
-    );
-    const refreshDays = Number(
-      this.configService.get<string>("JWT_REFRESH_TTL_DAYS") ?? 30
-    );
-
-    const rawRefreshToken = crypto.randomBytes(48).toString("hex");
-    const refreshTokenHash = crypto
-      .createHash("sha256")
-      .update(rawRefreshToken)
-      .digest("hex");
-
-    const session = await this.prisma.client.userSession.create({
-      data: {
-        userId,
-        activeTenantId: activeTenantId ?? null,
-        refreshTokenHash,
-        ipAddress,
-        userAgent,
-        expiresAt: new Date(Date.now() + refreshDays * 24 * 60 * 60 * 1000),
-      },
-    });
-
-    const accessToken = await this.jwtService.signAsync(
-      { sub: userId, email, isPlatformUser, sid: session.id },
-      {
-        secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET"),
-        expiresIn: accessTtl,
-      }
-    );
-
-    return {
-      accessToken,
-      refreshToken: rawRefreshToken,
-      expiresIn: accessTtl,
     };
   }
 }

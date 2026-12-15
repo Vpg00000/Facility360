@@ -17,6 +17,8 @@ const port = Number(process.env.REALTIME_PORT ?? 4100);
 const redisHost = process.env.REDIS_HOST ?? "localhost";
 const redisPort = Number(process.env.REDIS_PORT ?? 6379);
 const jwtSecret = process.env.JWT_ACCESS_SECRET;
+const jwtIssuer = process.env.JWT_ISSUER ?? "facility360-api";
+const jwtAudience = process.env.JWT_AUDIENCE ?? "facility360-clients";
 const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
 const revokedPrefix = "rt:revoked:";
 
@@ -58,12 +60,28 @@ interface AccessPayload {
 function verifyToken(token: string, expectedScope?: string): AccessPayload | null {
   if (!jwtSecret) return null;
   try {
-    const payload = jwt.verify(token, jwtSecret) as AccessPayload;
+    const options = expectedScope
+      ? undefined
+      : { issuer: jwtIssuer, audience: jwtAudience };
+    const payload = jwt.verify(token, jwtSecret, options) as AccessPayload;
     if (expectedScope && payload.scope !== expectedScope) return null;
     return payload;
   } catch {
     return null;
   }
+}
+
+function readCookieToken(cookieHeader: string | undefined, name = "f360_at"): string | undefined {
+  if (!cookieHeader) return undefined;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return undefined;
 }
 
 async function isRevoked(payload: AccessPayload): Promise<boolean> {
@@ -80,7 +98,9 @@ async function isRevoked(payload: AccessPayload): Promise<boolean> {
 }
 
 io.use(async (socket, next) => {
-  const token = socket.handshake.auth?.token as string | undefined;
+  const token =
+    (socket.handshake.auth?.token as string | undefined) ??
+    readCookieToken(socket.handshake.headers.cookie);
   if (!token || !jwtSecret) {
     return next(new Error("UNAUTHORIZED"));
   }
@@ -93,6 +113,7 @@ io.use(async (socket, next) => {
   }
   socket.data.userId = payload.sub;
   socket.data.sid = payload.sid;
+  socket.data.accessPayload = payload;
   return next();
 });
 
@@ -149,7 +170,13 @@ io.on("connection", (socket) => {
   // client-supplied tenant/property IDs alone are never sufficient.
   socket.on(
     "subscribe:property",
-    (payload: { tenantId?: string; propertyId?: string; roomToken?: string }) => {
+    async (payload: { tenantId?: string; propertyId?: string; roomToken?: string }) => {
+      const accessPayload = socket.data.accessPayload as AccessPayload | undefined;
+      if (accessPayload && (await isRevoked(accessPayload))) {
+        socket.emit("subscribe:error", { code: "SESSION_REVOKED" });
+        socket.disconnect(true);
+        return;
+      }
       const claims = payload?.roomToken ? verifyToken(payload.roomToken, "rt-room") : null;
       if (
         !claims?.tid ||

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, refreshAccessToken } from "./api";
 import { SupportedLocale, translateUi } from "./i18n";
 
 export interface SessionOrgBranding {
@@ -35,12 +35,19 @@ export interface SessionUser {
   id: string;
   email: string;
   fullName: string;
+  displayName?: string;
   isPlatformUser: boolean;
   mfaEnabled?: boolean;
+  emailVerified?: boolean;
+  phone?: string | null;
+  phoneVerified?: boolean;
+  passwordChangedAt?: string | null;
+  status?: string;
 }
 
 export interface MePayload {
   user: SessionUser;
+  currentSessionId?: string | null;
   activeTenantId: string | null;
   activePropertyId: string | null;
   roles: string[];
@@ -51,7 +58,6 @@ export interface MePayload {
 
 interface SessionContextValue {
   token: string | null;
-  refreshToken: string | null;
   tenantId: string | null;
   me: MePayload | null;
   loading: boolean;
@@ -60,17 +66,18 @@ interface SessionContextValue {
   toggleTheme: () => void;
   setLocale: (next: SupportedLocale) => void;
   t: (key: string) => string;
-  setSessionTokens: (accessToken: string, refreshToken: string, tenantId?: string | null) => void;
+  setSessionTokens: (accessToken: string, _refreshToken?: string | null, tenantId?: string | null) => void;
   switchTenant: (tenantId: string) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
   refreshMe: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | undefined>(undefined);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  // Access tokens remain strictly in-memory; long-lived refresh tokens stay in HttpOnly cookies.
   const [token, setToken] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState<string | null>(null);
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [me, setMe] = useState<MePayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,30 +85,44 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<SupportedLocale>("en-IN");
 
   useEffect(() => {
-    const savedToken = localStorage.getItem("f360_access_token");
-    const savedRefresh = localStorage.getItem("f360_refresh_token");
+    // Clean up any legacy pre-Prompt-03 localStorage credentials
+    localStorage.removeItem("f360_access_token");
+    localStorage.removeItem("f360_refresh_token");
+
     const savedTenant = localStorage.getItem("f360_tenant_id");
     const savedTheme = (localStorage.getItem("f360_theme") as "dark" | "light") || "dark";
     const savedLocale = (localStorage.getItem("f360_locale") as SupportedLocale) || "en-IN";
     setTheme(savedTheme);
     setLocaleState(savedLocale);
     document.documentElement.setAttribute("data-theme", savedTheme);
+    if (savedTenant) setTenantId(savedTenant);
 
-    if (savedToken) {
-      setToken(savedToken);
-      setRefreshToken(savedRefresh);
-      setTenantId(savedTenant);
-    } else {
-      setLoading(false);
-    }
+    let mounted = true;
+    void refreshAccessToken().then((fresh) => {
+      if (!mounted) return;
+      if (fresh) {
+        setToken(fresh);
+      } else {
+        setLoading(false);
+      }
+    });
 
     const onRefreshed = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ accessToken: string; refreshToken: string }>).detail;
+      const detail = (ev as CustomEvent<{ accessToken: string }>).detail;
       if (detail?.accessToken) setToken(detail.accessToken);
-      if (detail?.refreshToken) setRefreshToken(detail.refreshToken);
+    };
+    const onExpired = () => {
+      setToken(null);
+      setMe(null);
+      setLoading(false);
     };
     window.addEventListener("f360:tokens-refreshed", onRefreshed);
-    return () => window.removeEventListener("f360:tokens-refreshed", onRefreshed);
+    window.addEventListener("f360:session-expired", onExpired);
+    return () => {
+      mounted = false;
+      window.removeEventListener("f360:tokens-refreshed", onRefreshed);
+      window.removeEventListener("f360:session-expired", onExpired);
+    };
   }, []);
 
   const refreshMe = async () => {
@@ -122,11 +143,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem("f360_tenant_id", data.activeTenantId);
       }
     } catch {
-      localStorage.removeItem("f360_access_token");
-      localStorage.removeItem("f360_refresh_token");
       localStorage.removeItem("f360_tenant_id");
       setToken(null);
-      setRefreshToken(null);
       setTenantId(null);
       setMe(null);
     } finally {
@@ -142,11 +160,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const setSessionTokens = (
     accessToken: string,
-    newRefreshToken: string,
+    _refreshToken?: string | null,
     nextTenantId?: string | null
   ) => {
-    localStorage.setItem("f360_access_token", accessToken);
-    localStorage.setItem("f360_refresh_token", newRefreshToken);
     if (nextTenantId) {
       localStorage.setItem("f360_tenant_id", nextTenantId);
       setTenantId(nextTenantId);
@@ -155,7 +171,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setTenantId(null);
     }
     setToken(accessToken);
-    setRefreshToken(newRefreshToken);
   };
 
   const switchTenant = async (nextTenantId: string) => {
@@ -163,7 +178,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await apiRequest<{
           accessToken: string;
-          refreshToken: string;
           activeTenantId: string;
         }>("/auth/switch-organisation", {
           method: "POST",
@@ -171,11 +185,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           tenantId,
           body: { tenantId: nextTenantId },
         });
-        localStorage.setItem("f360_access_token", res.accessToken);
-        localStorage.setItem("f360_refresh_token", res.refreshToken);
         localStorage.setItem("f360_tenant_id", res.activeTenantId);
         setToken(res.accessToken);
-        setRefreshToken(res.refreshToken);
         setTenantId(res.activeTenantId);
         return;
       } catch (err) {
@@ -210,28 +221,41 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const t = (key: string) => translateUi(locale, key);
 
-  const logout = async () => {
-    if (token && refreshToken) {
-      await apiRequest("/auth/logout", {
-        method: "POST",
-        token,
-        body: { refreshToken },
-      }).catch(() => undefined);
-    }
+  const clearClientAuth = () => {
     localStorage.removeItem("f360_access_token");
     localStorage.removeItem("f360_refresh_token");
     localStorage.removeItem("f360_tenant_id");
     setToken(null);
-    setRefreshToken(null);
     setTenantId(null);
     setMe(null);
+  };
+
+  const logout = async () => {
+    if (token) {
+      await apiRequest("/auth/logout", {
+        method: "POST",
+        token,
+        body: {},
+      }).catch(() => undefined);
+    }
+    clearClientAuth();
+  };
+
+  const logoutAll = async () => {
+    if (token) {
+      await apiRequest("/auth/logout-all", {
+        method: "POST",
+        token,
+        body: {},
+      }).catch(() => undefined);
+    }
+    clearClientAuth();
   };
 
   return (
     <SessionContext.Provider
       value={{
         token,
-        refreshToken,
         tenantId,
         me,
         loading,
@@ -243,6 +267,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setSessionTokens,
         switchTenant,
         logout,
+        logoutAll,
         refreshMe,
       }}
     >

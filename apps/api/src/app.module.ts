@@ -16,7 +16,10 @@ import { AssetsController } from "./modules/assets/assets.controller";
 import { AssetsService } from "./modules/assets/assets.service";
 import { AuditService } from "./modules/audit/audit.service";
 import { AuthController } from "./modules/auth/auth.controller";
+import { AuthNotificationsService } from "./modules/auth/auth-notifications.service";
 import { AuthService } from "./modules/auth/auth.service";
+import { SessionSecurityService } from "./modules/auth/session-security.service";
+import { TokenVerificationService } from "./modules/auth/token-verification.service";
 import { CommunityController } from "./modules/community/community.controller";
 import { CommunityService } from "./modules/community/community.service";
 import { ComplaintsController } from "./modules/complaints/complaints.controller";
@@ -115,6 +118,9 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     PrismaService,
     RealtimePublisher,
     AuditService,
+    AuthNotificationsService,
+    SessionSecurityService,
+    TokenVerificationService,
     EntitlementService,
     AuthService,
     PlatformService,

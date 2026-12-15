@@ -15,6 +15,8 @@ import { PERMISSIONS } from "@facility360/permissions";
 import {
   PlatformLifecycleTransitionInput,
   platformLifecycleTransitionSchema,
+  PlatformUserLifecycleInput,
+  platformUserLifecycleSchema,
   ReviewKycDocumentInput,
   reviewKycDocumentSchema,
   UpdateSupportTicketInput,
@@ -223,6 +225,70 @@ export class PlatformController {
     const data = await this.platformService.listRecentAuditLogs(
       Number.isFinite(parsedLimit) ? parsedLimit : 50
     );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Get("users")
+  async listUsers(@Query("limit") limit?: string) {
+    const parsedLimit = limit ? Number(limit) : 50;
+    const data = await this.platformService.listUsers(
+      Number.isFinite(parsedLimit) ? parsedLimit : 50
+    );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Post("users/:id/lock")
+  async lockUser(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(platformUserLifecycleSchema)) body: PlatformUserLifecycleInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateUserAccountState(id, "LOCK", user.userId, body.reason);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Post("users/:id/unlock")
+  async unlockUser(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(platformUserLifecycleSchema)) body: PlatformUserLifecycleInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateUserAccountState(id, "UNLOCK", user.userId, body.reason);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Post("users/:id/suspend")
+  async suspendUser(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(platformUserLifecycleSchema)) body: PlatformUserLifecycleInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateUserAccountState(id, "SUSPEND", user.userId, body.reason);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Post("users/:id/reactivate")
+  async reactivateUser(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(platformUserLifecycleSchema)) body: PlatformUserLifecycleInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.updateUserAccountState(id, "REACTIVATE", user.userId, body.reason);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
+  @Post("users/:id/sessions/revoke-all")
+  async revokeAllSessionsForUser(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.revokeAllUserSessionsForPlatform(id, user.userId);
     return { success: true, data };
   }
 }
