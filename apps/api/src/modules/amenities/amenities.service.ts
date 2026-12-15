@@ -6,10 +6,12 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { AmenityBookingStatus } from "@facility360/database";
+import { PERMISSIONS } from "@facility360/permissions";
 import { BookAmenityInput, CreateAmenityInput } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import {
+  assertOwnerOrPermission,
   assertPropertyAccess,
   propertyScopeWhere,
   requireTenantId,
@@ -174,6 +176,7 @@ export class AmenitiesService {
       if (!booking) {
         throw new NotFoundException({ code: "BOOKING_NOT_FOUND", message: "Booking not found" });
       }
+      assertOwnerOrPermission(ctx, booking.userId, PERMISSIONS.AMENITY_MANAGE);
       return tx.amenityBooking.update({
         where: { id: bookingId },
         data: {

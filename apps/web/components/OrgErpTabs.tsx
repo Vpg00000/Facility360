@@ -600,7 +600,7 @@ export function OrgErpTabs({
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
         {profitability && <ProfitByPropertyChart data={profitability.byProperty} />}
         <ExpenseCategoryChart expenses={expenses} />
         <MonthlyExpenseTrend expenses={expenses} />
@@ -709,7 +709,7 @@ export function OrgErpTabs({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}><FileText size={16} style={{ verticalAlign: "middle" }} /> Issue Credit / Debit Note</h3>
           <form
@@ -735,7 +735,7 @@ export function OrgErpTabs({
               <option value="DEBIT">DEBIT NOTE</option>
             </select>
             <input className="input" required placeholder="Reason" value={noteForm.reason} onChange={(e) => setNoteForm({ ...noteForm, reason: e.target.value })} />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="grid-2">
               <input className="input" type="number" min={1} required placeholder="Base INR" value={noteForm.amountInr} onChange={(e) => setNoteForm({ ...noteForm, amountInr: Number(e.target.value) })} />
               <input className="input" type="number" min={0} required placeholder="Tax INR" value={noteForm.taxInr} onChange={(e) => setNoteForm({ ...noteForm, taxInr: Number(e.target.value) })} />
             </div>
@@ -773,7 +773,7 @@ export function OrgErpTabs({
             </select>
             <input className="input" required placeholder="Category" value={expenseForm.category} onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })} />
             <input className="input" required placeholder="Description" value={expenseForm.description} onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })} />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="grid-2">
               <input className="input" type="number" min={1} required value={expenseForm.amountInr} onChange={(e) => setExpenseForm({ ...expenseForm, amountInr: Number(e.target.value) })} />
               <input className="input" type="number" min={0} required value={expenseForm.taxInr} onChange={(e) => setExpenseForm({ ...expenseForm, taxInr: Number(e.target.value) })} />
             </div>
@@ -810,7 +810,7 @@ export function OrgErpTabs({
           </div>
 
           <h4 style={{ marginBottom: 8 }}>Recent Quotations ({quotations.length}) &amp; Expenses ({expenses.length})</h4>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12, marginBottom: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 12, marginBottom: 16 }}>
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Quote #</th><th>Customer</th><th>Total</th><th>Status</th><th></th></tr></thead>

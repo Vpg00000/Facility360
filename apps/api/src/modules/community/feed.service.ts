@@ -26,6 +26,7 @@ import {
   requireTenantId,
 } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
+import { RealtimePublisher } from "../../common/realtime.publisher";
 
 type Tx = Prisma.TransactionClient;
 type FeedPost = Prisma.CommunityFeedPostGetPayload<Record<string, never>>;
@@ -42,7 +43,8 @@ const EMPTY_SCOPE: ViewerScope = { unitIds: [], floorIds: [], buildingIds: [] };
 export class FeedService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    private readonly realtime: RealtimePublisher
   ) {}
 
   // ----------------------------------------------------------------
@@ -803,7 +805,273 @@ export class FeedService {
       metadata: { showBirthdayOnFeed: dto.showBirthdayOnFeed, consentGiven: dto.birthdayConsentAccepted },
     });
 
+    // If the user opted in and today is their birthday (IST), trigger
+    // property-wide celebration post + notifications immediately.
+    if (
+      ctx.activeTenantId &&
+      updated.dateOfBirth &&
+      updated.showBirthdayOnFeed &&
+      updated.birthdayConsentAt
+    ) {
+      const { month, day } = this.todayPartsIst();
+      if (
+        updated.dateOfBirth.getUTCMonth() + 1 === month &&
+        updated.dateOfBirth.getUTCDate() === day
+      ) {
+        const tenantId = ctx.activeTenantId;
+        await this.prisma.withTenant(tenantId, async (tx) => {
+          const propIds = await this.userPropertyIds(tx, tenantId, ctx);
+          for (const pid of propIds) {
+            await this.syncPropertyBirthdaysTx(tx, tenantId, pid, ctx.userId);
+          }
+        });
+      }
+    }
+
     return updated;
+  }
+
+  async getTodaysBirthdays(ctx: ServerAuthContext, propertyId: string) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, propertyId);
+
+    return this.prisma.withTenant(tenantId, (tx) =>
+      this.syncPropertyBirthdaysTx(tx, tenantId, propertyId)
+    );
+  }
+
+  private todayPartsIst() {
+    const dateKey = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+    const [y, m, d] = dateKey.split("-").map((v) => Number.parseInt(v, 10));
+    const dayStartUtc = new Date(Date.UTC(y, m - 1, d) - 330 * 60 * 1000);
+    return { dateKey, year: y, month: m, day: d, dayStartUtc };
+  }
+
+  private async userPropertyIds(tx: Tx, tenantId: string, ctx: ServerAuthContext): Promise<string[]> {
+    const [occupancies, scopes] = await Promise.all([
+      tx.propertyOccupancy.findMany({
+        where: { tenantId, userId: ctx.userId, isActive: true, moveOutDate: null },
+        select: { propertyId: true },
+      }),
+      tx.accessScope.findMany({
+        where: { tenantId, assignment: { userId: ctx.userId }, scopeType: "PROPERTY" },
+        select: { scopeEntityId: true },
+      }),
+    ]);
+    const ids = new Set<string>();
+    for (const o of occupancies) ids.add(o.propertyId);
+    for (const s of scopes) if (s.scopeEntityId) ids.add(s.scopeEntityId);
+    if (ids.size === 0 && ctx.allowedPropertyIds === null) {
+      const props = await tx.property.findMany({
+        where: { tenantId, deletedAt: null },
+        select: { id: true },
+        take: 10,
+      });
+      for (const p of props) ids.add(p.id);
+    }
+    return Array.from(ids);
+  }
+
+  private async syncPropertyBirthdaysTx(
+    tx: Tx,
+    tenantId: string,
+    propertyId: string,
+    onlyUserId?: string
+  ) {
+    const { dateKey, month, day, dayStartUtc } = this.todayPartsIst();
+    const settings = await this.getOrCreateSettings(tx, tenantId, propertyId, onlyUserId ?? tenantId);
+    if (!settings.birthdayPostsEnabled) {
+      return { dateKey, birthdayPostsEnabled: false, celebrants: [] };
+    }
+
+    const [occupancies, scopedAssignments, orgMembers] = await Promise.all([
+      tx.propertyOccupancy.findMany({
+        where: {
+          tenantId,
+          propertyId,
+          isActive: true,
+          moveOutDate: null,
+        },
+        select: {
+          userId: true,
+          unit: { select: { unitNumber: true } },
+        },
+      }),
+      tx.accessScope.findMany({
+        where: {
+          tenantId,
+          OR: [
+            { scopeType: "ORGANISATION" },
+            { scopeType: "PROPERTY", scopeEntityId: propertyId },
+          ],
+        },
+        select: { assignment: { select: { userId: true } } },
+      }),
+      tx.organisationMember.findMany({
+        where: { tenantId, status: "ACTIVE" },
+        select: { userId: true },
+      }),
+    ]);
+
+    const activeOrgUserSet = new Set(orgMembers.map((m) => m.userId));
+    const unitByUser = new Map<string, string>();
+    const propertyMemberIds = new Set<string>();
+    for (const occ of occupancies) {
+      propertyMemberIds.add(occ.userId);
+      if (!unitByUser.has(occ.userId) && occ.unit?.unitNumber) {
+        unitByUser.set(occ.userId, occ.unit.unitNumber);
+      }
+    }
+    for (const s of scopedAssignments) {
+      if (activeOrgUserSet.has(s.assignment.userId)) {
+        propertyMemberIds.add(s.assignment.userId);
+      }
+    }
+
+    const candidateIds = onlyUserId
+      ? propertyMemberIds.has(onlyUserId)
+        ? [onlyUserId]
+        : []
+      : Array.from(propertyMemberIds);
+
+    if (candidateIds.length === 0) {
+      return { dateKey, birthdayPostsEnabled: true, celebrants: [] };
+    }
+
+    const users = await tx.user.findMany({
+      where: {
+        id: { in: candidateIds },
+        status: "ACTIVE",
+        deletedAt: null,
+        profile: {
+          dateOfBirth: { not: null },
+          showBirthdayOnFeed: true,
+          birthdayConsentAt: { not: null },
+        },
+      },
+      select: {
+        id: true,
+        profile: {
+          select: {
+            fullName: true,
+            dateOfBirth: true,
+          },
+        },
+      },
+    });
+
+    const celebrants = users.filter((u) => {
+      const dob = u.profile?.dateOfBirth;
+      return dob && dob.getUTCMonth() + 1 === month && dob.getUTCDate() === day;
+    });
+
+    if (celebrants.length === 0) {
+      return { dateKey, birthdayPostsEnabled: true, celebrants: [] };
+    }
+
+    // Resolve recipient pool (respecting IN_APP & COMMUNITY notification prefs)
+    const allRecipientIds = Array.from(propertyMemberIds);
+    const [prefs, catPrefs] = await Promise.all([
+      tx.notificationPreference.findMany({
+        where: { tenantId, userId: { in: allRecipientIds } },
+      }),
+      tx.notificationCategoryPreference.findMany({
+        where: { tenantId, userId: { in: allRecipientIds }, category: "COMMUNITY" },
+      }),
+    ]);
+    const prefByUser = new Map(prefs.map((p) => [p.userId, p]));
+    const catByUser = new Map(catPrefs.map((c) => [c.userId, c]));
+    const notifyTargets = allRecipientIds.filter((uid) => {
+      const c = catByUser.get(uid);
+      const p = prefByUser.get(uid);
+      return c?.inAppEnabled ?? p?.inAppEnabled ?? true;
+    });
+
+    const resultList: Array<{
+      userId: string;
+      fullName: string;
+      unitNumber: string | null;
+      feedPostId: string;
+    }> = [];
+
+    for (const c of celebrants) {
+      const fullName = c.profile?.fullName?.trim() || "Community Member";
+      const unitNumber = unitByUser.get(c.id) ?? null;
+      const unitSuffix = unitNumber ? ` (Unit ${unitNumber})` : "";
+
+      let post = await tx.communityFeedPost.findFirst({
+        where: {
+          tenantId,
+          propertyId,
+          authorId: c.id,
+          postType: "BIRTHDAY",
+          deletedAt: null,
+          createdAt: { gte: dayStartUtc },
+        },
+        select: { id: true },
+      });
+
+      if (!post) {
+        post = await tx.communityFeedPost.create({
+          data: {
+            tenantId,
+            propertyId,
+            authorId: c.id,
+            postType: "BIRTHDAY",
+            visibility: "PROPERTY",
+            status: "PUBLISHED",
+            content: `Happy Birthday, ${fullName}${unitSuffix}! Wishing you a joyful year ahead from your Facility360 community!`,
+            allowComments: settings.allowComments,
+            allowReactions: settings.allowReactions,
+          },
+          select: { id: true },
+        });
+      }
+
+      if (notifyTargets.length > 0) {
+        const dedupeKey = `birthday:${propertyId}:${c.id}:${dateKey}`;
+        const created = await tx.notification.createMany({
+          data: notifyTargets.map((recipientId) => ({
+            tenantId,
+            userId: recipientId,
+            channel: "IN_APP",
+            category: "COMMUNITY",
+            title: `Today is ${fullName}'s Birthday!`,
+            body: `Wish ${fullName}${unitSuffix} a Happy Birthday on the Community Feed.`,
+            entityType: "community_feed_posts",
+            entityId: post.id,
+            dedupeKey,
+            deliveryStatus: "DELIVERED",
+          })),
+          skipDuplicates: true,
+        });
+
+        if (created.count > 0) {
+          this.realtime.publish({
+            type: "notification:new",
+            tenantId,
+            userIds: notifyTargets,
+            payload: {
+              title: `Today is ${fullName}'s Birthday!`,
+              category: "COMMUNITY",
+              propertyId,
+              postId: post.id,
+            },
+          });
+        }
+      }
+
+      resultList.push({
+        userId: c.id,
+        fullName,
+        unitNumber,
+        feedPostId: post.id,
+      });
+    }
+
+    return { dateKey, birthdayPostsEnabled: true, celebrants: resultList };
   }
 
   async getBirthdayProfile(ctx: ServerAuthContext) {

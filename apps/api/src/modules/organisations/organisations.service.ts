@@ -12,6 +12,7 @@ import {
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import { assertPropertyAccess } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
 import { EntitlementService } from "../saas/entitlement.service";
 
@@ -86,6 +87,15 @@ export class OrganisationsService {
     await this.entitlementService.assertEntitlement(tenantId, "max_users", activeMembers);
 
     const email = input.email.toLowerCase().trim();
+    if (input.propertyId) {
+      assertPropertyAccess(ctx, input.propertyId);
+    }
+
+    const rawToken = crypto.randomBytes(24).toString("hex");
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
 
     const invitation = await this.prisma.withTenant(tenantId, async (tx) => {
       const role = await tx.role.findFirst({
@@ -101,11 +111,18 @@ export class OrganisationsService {
         });
       }
 
-      const rawToken = crypto.randomBytes(24).toString("hex");
-      const tokenHash = crypto
-        .createHash("sha256")
-        .update(rawToken)
-        .digest("hex");
+      if (input.propertyId) {
+        const property = await tx.property.findFirst({
+          where: { id: input.propertyId, tenantId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!property) {
+          throw new BadRequestException({
+            code: "INVALID_PROPERTY",
+            message: "Specified property does not belong to this organisation",
+          });
+        }
+      }
 
       return tx.organisationInvitation.create({
         data: {
@@ -136,6 +153,7 @@ export class OrganisationsService {
       fullName: invitation.fullName,
       roleCode: invitation.roleCode,
       expiresAt: invitation.expiresAt,
+      invitationToken: rawToken,
     };
   }
 
@@ -225,10 +243,12 @@ export class OrganisationsService {
 
   async listAuditLogs(ctx: ServerAuthContext, limit = 50) {
     const tenantId = this.requireTenantId(ctx);
-    return this.prisma.client.auditLog.findMany({
-      where: { tenantId },
-      orderBy: { createdAt: "desc" },
-      take: Math.min(limit, 200),
-    });
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.auditLog.findMany({
+        where: { tenantId },
+        orderBy: { createdAt: "desc" },
+        take: Math.min(limit, 200),
+      })
+    );
   }
 }

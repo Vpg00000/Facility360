@@ -15,7 +15,11 @@ import {
 } from "@facility360/validation";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
-import { assertPropertyAccess, requireTenantId } from "../../common/scope.helper";
+import {
+  assertScopedPropertyAccess,
+  propertyScopeWhere,
+  requireTenantId,
+} from "../../common/scope.helper";
 import { nextDocumentNumber } from "../../common/doc-number";
 
 @Injectable()
@@ -26,7 +30,7 @@ export class ProcurementService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.serviceContract.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { client: true, property: true },
         orderBy: { createdAt: "desc" },
       })
@@ -35,9 +39,7 @@ export class ProcurementService {
 
   async createContract(ctx: ServerAuthContext, dto: CreateContractInput) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     if (endsAt <= startsAt) {
@@ -142,7 +144,7 @@ export class ProcurementService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.inventoryStore.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { property: true },
         orderBy: { name: "asc" },
       })
@@ -151,9 +153,7 @@ export class ProcurementService {
 
   async createStore(ctx: ServerAuthContext, dto: CreateStoreInput) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const existing = await tx.inventoryStore.findFirst({
@@ -219,7 +219,11 @@ export class ProcurementService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.stockBalance.findMany({
-        where: { tenantId, ...(storeId ? { storeId } : {}) },
+        where: {
+          tenantId,
+          ...(storeId ? { storeId } : {}),
+          ...(ctx.allowedPropertyIds !== null ? { store: propertyScopeWhere(ctx) } : {}),
+        },
         include: { store: true, item: true },
         orderBy: { updatedAt: "desc" },
       })
@@ -230,7 +234,10 @@ export class ProcurementService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.stockMovement.findMany({
-        where: { tenantId },
+        where: {
+          tenantId,
+          ...(ctx.allowedPropertyIds !== null ? { store: propertyScopeWhere(ctx) } : {}),
+        },
         include: { store: true, item: true },
         orderBy: { createdAt: "desc" },
         take: 100,
@@ -241,6 +248,15 @@ export class ProcurementService {
   async issueStock(ctx: ServerAuthContext, dto: StockIssueInput) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
+      const store = await tx.inventoryStore.findFirst({
+        where: { id: dto.storeId, tenantId },
+        select: { id: true, propertyId: true },
+      });
+      if (!store) {
+        throw new NotFoundException("Inventory store not found in tenant.");
+      }
+      assertScopedPropertyAccess(ctx, store.propertyId);
+
       const balance = await tx.stockBalance.findUnique({
         where: {
           tenantId_storeId_itemId: {
@@ -304,7 +320,12 @@ export class ProcurementService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.purchaseOrder.findMany({
-        where: { tenantId },
+        where: {
+          tenantId,
+          ...(ctx.allowedPropertyIds !== null
+            ? { OR: [propertyScopeWhere(ctx), { store: propertyScopeWhere(ctx) }] }
+            : {}),
+        },
         include: {
           vendor: true,
           store: true,
@@ -320,7 +341,7 @@ export class ProcurementService {
   async createPurchaseOrder(ctx: ServerAuthContext, dto: CreatePurchaseOrderInput) {
     const tenantId = requireTenantId(ctx);
     if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
+      assertScopedPropertyAccess(ctx, dto.propertyId);
     }
 
     return this.prisma.withTenant(tenantId, async (tx) => {
@@ -337,6 +358,7 @@ export class ProcurementService {
       if (!store) {
         throw new NotFoundException("Inventory store not found in tenant.");
       }
+      assertScopedPropertyAccess(ctx, dto.propertyId ?? store.propertyId);
 
       const itemIds = [...new Set(dto.items.map((i) => i.itemId))];
       const dbItems = await tx.inventoryItem.findMany({
@@ -401,10 +423,12 @@ export class ProcurementService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const po = await tx.purchaseOrder.findFirst({
         where: { id: poId, tenantId },
+        include: { store: { select: { propertyId: true } } },
       });
       if (!po) {
         throw new NotFoundException("Purchase order not found.");
       }
+      assertScopedPropertyAccess(ctx, po.propertyId ?? po.store?.propertyId);
       if (po.status !== "DRAFT") {
         throw new ConflictException(`Purchase order ${po.poNumber} is already ${po.status}.`);
       }
@@ -443,11 +467,12 @@ export class ProcurementService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const po = await tx.purchaseOrder.findFirst({
         where: { id: poId, tenantId },
-        include: { items: true },
+        include: { items: true, store: { select: { propertyId: true } } },
       });
       if (!po) {
         throw new NotFoundException("Purchase order not found.");
       }
+      assertScopedPropertyAccess(ctx, po.propertyId ?? po.store?.propertyId);
       if (po.status !== "APPROVED" && po.status !== "PARTIALLY_RECEIVED") {
         throw new ConflictException(
           `Cannot receive GRN for purchase order in ${po.status} status. Approve the PO first.`

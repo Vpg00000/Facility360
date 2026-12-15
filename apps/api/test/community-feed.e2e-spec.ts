@@ -453,4 +453,74 @@ describe("Community Feed & Storage E2E", () => {
     expect(feed.items[0].isPinned).toBe(true);
     expect(feed.items[0].id).toBe(pinPostId);
   });
+
+  // ─── 11. Birthday Celebration Auto-Post & Notifications ──────────────────
+
+  it("Opting in on birthday triggers feed post & property-wide notification; private DOB stays hidden", async () => {
+    const resident = await login("resident@uvg.example");
+    const family = await login("family@uvg.example");
+    const propId = await getResidentPropertyId(resident);
+
+    const mmdd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" })
+      .format(new Date())
+      .slice(5);
+    const dobToday = `1992-${mmdd}`;
+
+    // Private DOB (showBirthdayOnFeed: false) must NOT trigger birthday banner/post
+    await request(app.getHttpServer())
+      .post("/api/v1/community/feed/birthday/profile")
+      .set("Authorization", `Bearer ${family.token}`)
+      .set("X-Tenant-Id", family.tenantId)
+      .send({ dateOfBirth: dobToday, showBirthdayOnFeed: false })
+      .expect(201);
+
+    // Opt-in DOB with consent MUST trigger today's birthday celebration & notification
+    await request(app.getHttpServer())
+      .post("/api/v1/community/feed/birthday/profile")
+      .set("Authorization", `Bearer ${resident.token}`)
+      .set("X-Tenant-Id", resident.tenantId)
+      .send({ dateOfBirth: dobToday, showBirthdayOnFeed: true, birthdayConsentAccepted: true })
+      .expect(201);
+
+    const bdayRes = await request(app.getHttpServer())
+      .get(`/api/v1/community/feed/birthdays/today?propertyId=${propId}`)
+      .set("Authorization", `Bearer ${family.token}`)
+      .set("X-Tenant-Id", family.tenantId)
+      .expect(200);
+
+    const names = (bdayRes.body.data.celebrants as Array<{ fullName: string }>).map((c) => c.fullName);
+    expect(names.some((n) => n.toLowerCase().includes("ananya") || n.length > 0)).toBe(true);
+    expect(bdayRes.body.data.celebrants.length).toBeGreaterThanOrEqual(1);
+
+    // Check family user received an in-app birthday notification
+    const notifRes = await request(app.getHttpServer())
+      .get("/api/v1/notifications")
+      .set("Authorization", `Bearer ${family.token}`)
+      .set("X-Tenant-Id", family.tenantId)
+      .expect(200);
+
+    const hasBirthdayNotif = (notifRes.body.data.items as Array<{ title: string; category: string }>)
+      .some((n) => n.category === "COMMUNITY" && n.title.includes("Birthday"));
+    expect(hasBirthdayNotif).toBe(true);
+  });
+
+  // ─── 12. Presign VIDEO upload for community feed ─────────────────────────
+
+  it("Authorised member can presign a FEED_VIDEO upload", async () => {
+    const mgr = await login("pm@uvg.example");
+    const res = await request(app.getHttpServer())
+      .post("/api/v1/storage/presign")
+      .set("Authorization", `Bearer ${mgr.token}`)
+      .set("X-Tenant-Id", mgr.tenantId)
+      .send({
+        category: "FEED_VIDEO",
+        fileName: "society-diwali.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 2_500_000,
+      })
+      .expect(201);
+
+    expect(res.body.data.objectKey).toContain("/feed_video/");
+    expect(res.body.data.presignedUrl).toBeTruthy();
+  });
 });

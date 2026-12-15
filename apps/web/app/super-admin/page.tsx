@@ -475,13 +475,13 @@ export default function SuperAdminPage() {
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Create / Update Configurable Plan</h3>
               <form onSubmit={handleSavePlan} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <input className="input" required placeholder="Plan Code" value={planForm.code} onChange={(e) => setPlanForm({ ...planForm, code: e.target.value })} />
                 <input className="input" required placeholder="Plan Name" value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} />
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div className="grid-2">
                   <input className="input" type="number" min={0} required placeholder="Base INR" value={planForm.basePriceInr} onChange={(e) => setPlanForm({ ...planForm, basePriceInr: Number(e.target.value) })} />
                   <input className="input" type="number" min={1} required placeholder="Property Limit" value={planForm.propertyLimit} onChange={(e) => setPlanForm({ ...planForm, propertyLimit: Number(e.target.value) })} />
                 </div>

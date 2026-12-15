@@ -147,6 +147,10 @@ export default function OccupantPortalPage() {
 
       const propId = unitRes[0]?.property.id;
       const q = propId ? `?propertyId=${propId}` : "";
+      const hasWorkplace = Boolean(
+        me?.permissions.includes("workplace:spaces:read") ||
+          me?.roles.some((r) => ["OFFICE_EMPLOYEE", "OFFICE_ADMIN", "DEPT_HEAD"].includes(r))
+      );
 
       const [
         visRes,
@@ -173,15 +177,15 @@ export default function OccupantPortalPage() {
         apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof polls>(`/community/polls${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof workstations>(`/workplace/workstations${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof deskBookings>("/workplace/workstations/bookings", { token, tenantId }).catch(() => []),
-        apiRequest<typeof meetingRooms>(`/workplace/meeting-rooms${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof roomBookings>("/workplace/meeting-rooms/bookings", { token, tenantId }).catch(() => []),
-        apiRequest<typeof parkingSpaces>(`/workplace/parking${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof parkingReservations>("/workplace/parking/reservations", { token, tenantId }).catch(() => []),
-        apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }).catch(() => null),
+        hasWorkplace ? apiRequest<typeof workstations>(`/workplace/workstations${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof deskBookings>("/workplace/workstations/bookings", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof meetingRooms>(`/workplace/meeting-rooms${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof roomBookings>("/workplace/meeting-rooms/bookings", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof parkingSpaces>(`/workplace/parking${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof parkingReservations>("/workplace/parking/reservations", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasWorkplace ? apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }).catch(() => null) : Promise.resolve(null),
       ]);
 
       setVisitors(visRes);
@@ -219,8 +223,8 @@ export default function OccupantPortalPage() {
 
   useEffect(() => {
     if (!loading && !token) router.push("/login");
-    else if (token && tenantId) void loadAll();
-  }, [loading, token, tenantId]);
+    else if (token && tenantId && me) void loadAll();
+  }, [loading, token, tenantId, me?.user.id]);
 
   if (loading || !me) return <PageLoader label="Loading Occupant Portal…" />;
 
@@ -252,15 +256,24 @@ export default function OccupantPortalPage() {
       {error && <div className="error-box">{error}</div>}
       {notice && <div className="success-box">{notice}</div>}
 
-      {tab === "feed" && token && tenantId && activePropId && (
-        <CommunityFeed
-          token={token}
-          tenantId={tenantId}
-          propertyId={activePropId}
-          currentUserId={me.user.id}
-          canPost={me.permissions?.includes("comm:feed:create") ?? true}
-          canModerate={me.permissions?.includes("comm:feed:moderate") ?? false}
-        />
+      {tab === "feed" && token && tenantId && (
+        activePropId ? (
+          <CommunityFeed
+            token={token}
+            tenantId={tenantId}
+            propertyId={activePropId}
+            currentUserId={me.user.id}
+            canPost={me.permissions?.includes("comm:feed:create") ?? true}
+            canModerate={me.permissions?.includes("comm:feed:moderate") ?? false}
+          />
+        ) : (
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Community Feed</h3>
+            <p style={{ color: "var(--text-muted)", fontSize: 13, margin: 0 }}>
+              You do not have an active unit or workspace property assignment yet. Once linked to a property, your community feed and birthday celebrations will appear here.
+            </p>
+          </div>
+        )
       )}
 
       {tab === "home" && (
@@ -439,7 +452,7 @@ export default function OccupantPortalPage() {
               }}
               style={{ display: "flex", flexDirection: "column", gap: 10 }}
             >
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+              <div className="grid-split">
                 <input className="input" placeholder="Issue Title (e.g. Bathroom tap leakage)" required value={cmpForm.title} onChange={(e) => setCmpForm({ ...cmpForm, title: e.target.value })} />
                 <select className="select" value={cmpForm.priority} onChange={(e) => setCmpForm({ ...cmpForm, priority: e.target.value })}>
                   <option value="LOW">Low</option>
@@ -525,7 +538,7 @@ export default function OccupantPortalPage() {
       )}
 
       {tab === "amenities" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Book Amenity Slot (Conflict-Free)</h3>
             <form
@@ -550,7 +563,7 @@ export default function OccupantPortalPage() {
                 {amenities.map((a) => <option key={a.id} value={a.id}>{a.name} (₹{a.feePerSlotInr})</option>)}
               </select>
               <input className="input" type="date" value={bookForm.date} onChange={(e) => setBookForm({ ...bookForm, date: e.target.value })} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div className="grid-2">
                 <input className="input" type="time" value={bookForm.startHour} onChange={(e) => setBookForm({ ...bookForm, startHour: e.target.value })} />
                 <input className="input" type="time" value={bookForm.endHour} onChange={(e) => setBookForm({ ...bookForm, endHour: e.target.value })} />
               </div>
@@ -621,7 +634,7 @@ export default function OccupantPortalPage() {
       )}
 
       {tab === "notices" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Community Notices</h3>
             {notices.map((n) => (
@@ -658,7 +671,7 @@ export default function OccupantPortalPage() {
         </div>
       )}
       {tab === "desks" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Reserve Hot Desk</h3>
             <form
@@ -726,7 +739,7 @@ export default function OccupantPortalPage() {
               </select>
               <input className="input" placeholder="Meeting Title" required value={roomForm.title} onChange={(e) => setRoomForm({ ...roomForm, title: e.target.value })} />
               <input className="input" type="date" value={roomForm.date} onChange={(e) => setRoomForm({ ...roomForm, date: e.target.value })} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+              <div className="grid-3">
                 <input className="input" type="time" value={roomForm.startHour} onChange={(e) => setRoomForm({ ...roomForm, startHour: e.target.value })} />
                 <input className="input" type="time" value={roomForm.endHour} onChange={(e) => setRoomForm({ ...roomForm, endHour: e.target.value })} />
                 <input className="input" type="number" value={roomForm.attendeeCount} onChange={(e) => setRoomForm({ ...roomForm, attendeeCount: Number(e.target.value) })} />
@@ -746,7 +759,7 @@ export default function OccupantPortalPage() {
       )}
 
       {tab === "parking-req" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Office Parking Reservation</h3>
             <form

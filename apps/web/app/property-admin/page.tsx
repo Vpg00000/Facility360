@@ -264,7 +264,7 @@ export default function PropertyAdminPage() {
       )}
 
       {tab === "dashboard" && token && tenantId && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
           <StatusBreakdownChart title="Complaints by Status" records={complaints} />
           <StatusBreakdownChart title="Complaints by Priority" records={complaints} field="priority" />
           <MonthlyBillingChart bills={bills} />
@@ -511,7 +511,7 @@ export default function PropertyAdminPage() {
       )}
 
       {tab === "community" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}><Megaphone size={15} /> Post Notice</h3>
             <form onSubmit={(e) => { e.preventDefault(); void handleAction(async () => { await apiRequest("/community/notices", { method: "POST", token, tenantId, body: { propertyId: selectedPropId, ...noticeForm, isPinned: true } }); setNoticeForm({ title: "", body: "", category: "GENERAL" }); }, "Notice published."); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>

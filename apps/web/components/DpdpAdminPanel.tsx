@@ -93,7 +93,7 @@ export function DpdpAdminPanel({
         <ShieldCheck size={16} style={{ verticalAlign: "middle" }} /> DPDP Administration — Privacy Requests &amp; Anonymisation
       </h3>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
         <form onSubmit={handleAnonymise} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <label style={{ fontSize: 12, fontWeight: 600 }}>Subject member</label>
           <select className="select" required value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>

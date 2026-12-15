@@ -20,7 +20,11 @@ import {
 } from "@facility360/validation";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
-import { assertPropertyAccess, requireTenantId } from "../../common/scope.helper";
+import {
+  assertScopedPropertyAccess,
+  propertyScopeWhere,
+  requireTenantId,
+} from "../../common/scope.helper";
 import { nextDocumentNumber } from "../../common/doc-number";
 
 type ErpLineInput = CreateErpInvoiceInput["lines"][number];
@@ -190,7 +194,7 @@ export class FinanceService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.costCentre.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { property: true },
         orderBy: { code: "asc" },
       })
@@ -202,9 +206,7 @@ export class FinanceService {
     dto: { code: string; name: string; propertyId?: string; budgetInr?: number }
   ) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const existing = await tx.costCentre.findFirst({
@@ -230,7 +232,7 @@ export class FinanceService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.quotation.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { client: true, property: true, items: true },
         orderBy: { createdAt: "desc" },
       })
@@ -239,9 +241,7 @@ export class FinanceService {
 
   async createQuotation(ctx: ServerAuthContext, dto: CreateQuotationInput) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const calc = await this.computeGstLines(
@@ -312,6 +312,7 @@ export class FinanceService {
       if (!qt) {
         throw new NotFoundException("Quotation not found.");
       }
+      assertScopedPropertyAccess(ctx, qt.propertyId);
       if (qt.status === "CONVERTED") {
         throw new ConflictException("Quotation has already been converted to an invoice.");
       }
@@ -401,7 +402,7 @@ export class FinanceService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.invoice.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { client: true, property: true, costCentre: true, items: true, notes: true },
         orderBy: { createdAt: "desc" },
       })
@@ -410,9 +411,7 @@ export class FinanceService {
 
   async createInvoice(ctx: ServerAuthContext, dto: CreateErpInvoiceInput) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const calc = await this.computeGstLines(
@@ -529,6 +528,7 @@ export class FinanceService {
       if (!invoice) {
         throw new NotFoundException("Invoice not found.");
       }
+      assertScopedPropertyAccess(ctx, invoice.propertyId);
       if (invoice.isImmutable || invoice.status !== "DRAFT") {
         throw new ConflictException("Invoice is already issued and locked for immutability.");
       }
@@ -582,6 +582,7 @@ export class FinanceService {
       if (!invoice) {
         throw new NotFoundException("Invoice not found.");
       }
+      assertScopedPropertyAccess(ctx, invoice.propertyId);
       if (invoice.isImmutable || invoice.status === "ISSUED" || invoice.status === "PAID") {
         throw new ConflictException(
           `Invoice ${invoice.invoiceNumber} is immutable after issuance. Issue a Credit or Debit Note instead.`
@@ -603,6 +604,7 @@ export class FinanceService {
       if (!invoice) {
         throw new NotFoundException("Invoice not found.");
       }
+      assertScopedPropertyAccess(ctx, invoice.propertyId);
       if (invoice.status !== "ISSUED") {
         throw new ConflictException(`Only ISSUED invoices can be marked PAID (current: ${invoice.status}).`);
       }
@@ -649,6 +651,7 @@ export class FinanceService {
       if (!invoice) {
         throw new NotFoundException("Referenced invoice not found in tenant.");
       }
+      assertScopedPropertyAccess(ctx, invoice.propertyId);
       if (invoice.status === "DRAFT" || invoice.status === "VOIDED") {
         throw new ConflictException(
           "Credit/Debit Notes can only be issued against ISSUED or PAID invoices."
@@ -750,7 +753,7 @@ export class FinanceService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.expense.findMany({
-        where: { tenantId },
+        where: { tenantId, ...propertyScopeWhere(ctx) },
         include: { property: true, client: true, costCentre: true, vendor: true },
         orderBy: { expenseDate: "desc" },
       })
@@ -759,9 +762,7 @@ export class FinanceService {
 
   async createExpense(ctx: ServerAuthContext, dto: CreateExpenseInput) {
     const tenantId = requireTenantId(ctx);
-    if (dto.propertyId) {
-      assertPropertyAccess(ctx, dto.propertyId);
-    }
+    assertScopedPropertyAccess(ctx, dto.propertyId);
 
     const amountInr = roundInr(dto.amountInr);
     const taxInr = roundInr(dto.taxInr);
@@ -837,7 +838,11 @@ export class FinanceService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const [properties, clients, invoices, notes, expenses, entries] = await Promise.all([
         tx.property.findMany({
-          where: { tenantId, deletedAt: null },
+          where: {
+            tenantId,
+            deletedAt: null,
+            ...(ctx.allowedPropertyIds !== null ? { id: { in: ctx.allowedPropertyIds } } : {}),
+          },
           select: { id: true, name: true, code: true },
         }),
         tx.client.findMany({
@@ -845,15 +850,18 @@ export class FinanceService {
           select: { id: true, name: true },
         }),
         tx.invoice.findMany({
-          where: { tenantId, status: { in: ["ISSUED", "PAID"] } },
+          where: { tenantId, status: { in: ["ISSUED", "PAID"] }, ...propertyScopeWhere(ctx) },
           select: { id: true, propertyId: true, clientId: true, subtotalInr: true, taxTotalInr: true, totalInr: true },
         }),
         tx.creditDebitNote.findMany({
-          where: { tenantId },
+          where: {
+            tenantId,
+            ...(ctx.allowedPropertyIds !== null ? { invoice: propertyScopeWhere(ctx) } : {}),
+          },
           include: { invoice: { select: { propertyId: true, clientId: true } } },
         }),
         tx.expense.findMany({
-          where: { tenantId },
+          where: { tenantId, ...propertyScopeWhere(ctx) },
           select: { propertyId: true, clientId: true, amountInr: true, totalInr: true },
         }),
         tx.journalEntry.findMany({

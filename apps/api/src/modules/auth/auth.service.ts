@@ -15,7 +15,12 @@ import {
   SubscriptionStatus,
   UserStatus,
 } from "@facility360/database";
-import { LoginInput, RegisterOrganisationInput } from "@facility360/validation";
+import {
+  AcceptInvitationInput,
+  LoginInput,
+  RegisterOrganisationInput,
+  RESERVED_TENANT_SLUGS,
+} from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { RealtimePublisher } from "../../common/realtime.publisher";
@@ -45,6 +50,12 @@ export class AuthService {
   async registerOrganisation(input: RegisterOrganisationInput, ipAddress?: string) {
     const email = input.ownerEmail.toLowerCase().trim();
     const slug = input.slug.toLowerCase().trim();
+    if (RESERVED_TENANT_SLUGS.has(slug)) {
+      throw new BadRequestException({
+        code: "RESERVED_SLUG",
+        message: "This tenant slug is reserved and cannot be registered",
+      });
+    }
 
     const passwordHash = await argon2.hash(input.password);
 
@@ -620,6 +631,180 @@ export class AuthService {
         slug: m.organisation.slug,
         status: m.organisation.status,
       })),
+    };
+  }
+
+  async acceptInvitation(
+    input: AcceptInvitationInput,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(input.token.trim())
+      .digest("hex");
+
+    const accepted = await this.prisma.withPlatform(async (tx) => {
+      const invitation = await tx.organisationInvitation.findUnique({
+        where: { tokenHash },
+        include: { organisation: true },
+      });
+      if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
+        throw new BadRequestException({
+          code: "INVALID_INVITATION",
+          message: "Invitation token is invalid, already used, or expired",
+        });
+      }
+      if (
+        invitation.organisation.status === OrgStatus.SUSPENDED ||
+        invitation.organisation.status === OrgStatus.CANCELLED
+      ) {
+        throw new BadRequestException({
+          code: "ORGANISATION_INACTIVE",
+          message: "Organisation is not active",
+        });
+      }
+
+      const role = await tx.role.findFirst({
+        where: {
+          code: invitation.roleCode,
+          OR: [{ tenantId: invitation.tenantId }, { tenantId: null }],
+        },
+      });
+      if (!role || role.tier === "PLATFORM") {
+        throw new BadRequestException({
+          code: "INVALID_ROLE",
+          message: "Invited role is no longer valid",
+        });
+      }
+
+      const email = invitation.email.toLowerCase().trim();
+      let user = await tx.user.findUnique({
+        where: { email },
+        include: { profile: true },
+      });
+
+      if (!user) {
+        if (!input.password) {
+          throw new BadRequestException({
+            code: "PASSWORD_REQUIRED",
+            message: "Password is required to activate a new account",
+          });
+        }
+        const passwordHash = await argon2.hash(input.password);
+        user = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            status: UserStatus.ACTIVE,
+            profile: {
+              create: {
+                fullName: input.fullName?.trim() || invitation.fullName,
+                preferredLocale: "en-IN",
+                timezone: "Asia/Kolkata",
+              },
+            },
+            consentRecords: {
+              create: {
+                purpose: "PLATFORM_PRIVACY_AND_TERMS",
+                version: "1.0",
+                accepted: true,
+                ipAddress,
+              },
+            },
+          },
+          include: { profile: true },
+        });
+      } else if (user.status !== UserStatus.ACTIVE || user.deletedAt) {
+        throw new UnauthorizedException({
+          code: "USER_INACTIVE",
+          message: "Account is inactive or deactivated",
+        });
+      }
+
+      const claim = await tx.organisationInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null },
+        data: { acceptedAt: new Date() },
+      });
+      if (claim.count !== 1) {
+        throw new ConflictException({
+          code: "INVITATION_ALREADY_ACCEPTED",
+          message: "Invitation has already been accepted",
+        });
+      }
+
+      await tx.organisationMember.upsert({
+        where: {
+          tenantId_userId: { tenantId: invitation.tenantId, userId: user.id },
+        },
+        update: { status: UserStatus.ACTIVE },
+        create: {
+          tenantId: invitation.tenantId,
+          userId: user.id,
+          status: UserStatus.ACTIVE,
+        },
+      });
+
+      const existingAssignment = await tx.userRoleAssignment.findUnique({
+        where: {
+          tenantId_userId_roleId: {
+            tenantId: invitation.tenantId,
+            userId: user.id,
+            roleId: role.id,
+          },
+        },
+      });
+
+      if (!existingAssignment) {
+        await tx.userRoleAssignment.create({
+          data: {
+            tenantId: invitation.tenantId,
+            userId: user.id,
+            roleId: role.id,
+            assignedBy: invitation.createdBy,
+            scopes: {
+              create: invitation.propertyId
+                ? { scopeType: ScopeType.PROPERTY, scopeEntityId: invitation.propertyId }
+                : { scopeType: ScopeType.ORGANISATION, scopeEntityId: invitation.tenantId },
+            },
+          },
+        });
+      }
+
+      return { user, invitation };
+    });
+
+    await this.auditService.record({
+      tenantId: accepted.invitation.tenantId,
+      actorId: accepted.user.id,
+      action: "INVITATION_ACCEPTED",
+      entityType: "OrganisationInvitation",
+      entityId: accepted.invitation.id,
+      metadata: { roleCode: accepted.invitation.roleCode },
+      ipAddress,
+    });
+
+    const tokens = await this.issueSessionTokens(
+      accepted.user.id,
+      accepted.user.email,
+      accepted.user.isPlatformUser,
+      ipAddress,
+      userAgent
+    );
+
+    return {
+      ...tokens,
+      user: {
+        id: accepted.user.id,
+        email: accepted.user.email,
+        fullName: accepted.user.profile?.fullName ?? accepted.user.email,
+      },
+      organisation: {
+        id: accepted.invitation.organisation.id,
+        name: accepted.invitation.organisation.name,
+        slug: accepted.invitation.organisation.slug,
+      },
+      roleCode: accepted.invitation.roleCode,
     };
   }
 

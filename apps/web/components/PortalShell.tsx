@@ -125,9 +125,31 @@ export function PortalShell({
     router.push("/login");
   };
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
   return (
-    <div className="app-layout">
-      <aside className="sidebar">
+    <div className="app-layout" onKeyDown={(e) => { if (e.key === "Escape") setDrawerOpen(false); }}>
+      <div
+        className={`sidebar-backdrop ${drawerOpen ? "open" : ""}`}
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+      />
+      <aside
+        className={`sidebar ${drawerOpen ? "open" : ""}`}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("a, button.nav-item")) setDrawerOpen(false);
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            className="btn btn-sm mobile-close-btn"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            ✕
+          </button>
+        </div>
         <div style={{ padding: "4px 10px 16px" }}>
           <Link href="/" className="brand">
             FACILITY<span>360</span>
@@ -169,6 +191,19 @@ export function PortalShell({
 
       <div className="main-col">
         <header className="topbar">
+          <button
+            type="button"
+            className="btn btn-sm mobile-menu-btn"
+            onClick={() => setDrawerOpen((o) => !o)}
+            aria-label="Open navigation menu"
+            aria-expanded={drawerOpen}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {me?.user.isPlatformUser ? (
               <span className="badge badge-trial" style={{ gap: 6 }}>
@@ -195,7 +230,7 @@ export function PortalShell({
             ) : null}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
+          <div className="topbar-actions" style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
             <GlobalSearch token={token} tenantId={tenantId} roles={me?.roles ?? []} />
             <button
               type="button"
@@ -231,7 +266,7 @@ export function PortalShell({
               aria-label="Toggle theme"
             >
               {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-              <span>{theme === "dark" ? t("light") : t("dark")}</span>
+              <span className="topbar-btn-label">{theme === "dark" ? t("light") : t("dark")}</span>
             </button>
 
             {bellOpen && (
@@ -241,8 +276,8 @@ export function PortalShell({
                   position: "absolute",
                   top: "42px",
                   right: 0,
-                  width: 340,
-                  maxHeight: 380,
+                  width: "min(340px, calc(100vw - 24px))",
+                  maxHeight: "min(380px, 75dvh)",
                   overflowY: "auto",
                   zIndex: 50,
                   boxShadow: "0 12px 30px rgba(0,0,0,0.35)",

@@ -3,7 +3,12 @@ import { Linking, SafeAreaView, StyleSheet, Text, TextInput, TouchableOpacity, V
 import { StatusBar } from "expo-status-bar";
 import * as LocalAuthentication from "expo-local-authentication";
 import { MobileExperience, parseDeepLink, resolveMobileExperience } from "@facility360/mobile-sdk";
-import { mobileOfflineQueue, mobileRequest } from "./src/lib/mobile-api";
+import {
+  mobileOfflineQueue,
+  mobileRequest,
+  registerMobileTokenListener,
+  setMobileRefreshToken,
+} from "./src/lib/mobile-api";
 import { CustomerScreen } from "./src/screens/CustomerScreen";
 import { WorkforceScreen } from "./src/screens/WorkforceScreen";
 
@@ -36,11 +41,15 @@ export default function App() {
 
   useEffect(() => {
     void refreshQueueCount();
+    registerMobileTokenListener((next) => setToken(next));
     const sub = Linking.addEventListener("url", ({ url }) => {
       const parsed = parseDeepLink(url);
       setDeepLinkNotice(`Deep link opened: ${parsed.target} ${parsed.entityId ?? ""}`);
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      registerMobileTokenListener(null);
+    };
   }, []);
 
   const handleLogin = async () => {
@@ -64,11 +73,14 @@ export default function App() {
 
       const loginRes = await mobileRequest<{
         accessToken: string;
+        refreshToken?: string;
         organisations: Array<{ id: string }>;
       }>("/auth/login", {
         method: "POST",
         body: { email, password },
       });
+
+      await setMobileRefreshToken(loginRes.refreshToken ?? null);
 
       const activeTenant = loginRes.organisations[0]?.id ?? null;
       const boot = await mobileRequest<BootstrapResponse>("/mobile/bootstrap", {

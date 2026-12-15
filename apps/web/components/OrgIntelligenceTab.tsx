@@ -316,7 +316,7 @@ export function OrgIntelligenceTab({
         />
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}><Cpu size={16} style={{ verticalAlign: "middle" }} /> Integrations Hub</h3>
           <form onSubmit={handleSaveIntegration} style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>

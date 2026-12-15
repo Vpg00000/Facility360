@@ -17,13 +17,40 @@ export const loginSchema = z.object({
     .optional(),
 });
 
+export const RESERVED_TENANT_SLUGS = new Set([
+  "www",
+  "app",
+  "admin",
+  "api",
+  "platform",
+  "support",
+  "status",
+  "docs",
+  "mail",
+  "cdn",
+  "static",
+  "auth",
+  "login",
+  "register",
+  "portal",
+  "super-admin",
+  "org-admin",
+  "property-admin",
+  "workforce",
+  "settings",
+  "billing",
+  "webhook",
+  "webhooks",
+]);
+
 export const registerOrganisationSchema = z.object({
   organisationName: z.string().min(2).max(150),
   slug: z
     .string()
     .min(2)
     .max(60)
-    .regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens"),
+    .regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens")
+    .refine((val) => !RESERVED_TENANT_SLUGS.has(val.toLowerCase()), "This tenant slug is reserved"),
   orgType: z.enum(["FM_COMPANY", "RESIDENTIAL_SOCIETY", "CORPORATE", "PROPERTY_DEVELOPER", "HOSPITALITY"]),
   gstin: z
     .string()
@@ -47,6 +74,24 @@ export const registerOrganisationSchema = z.object({
     errorMap: () => ({ message: "Privacy consent acceptance is required" }),
   }),
 });
+
+export const acceptInvitationSchema = z.object({
+  token: z.string().min(16).max(128),
+  password: z
+    .string()
+    .min(10, "Password must be at least 10 characters")
+    .max(128)
+    .regex(/[A-Z]/, "Must contain uppercase letter")
+    .regex(/[a-z]/, "Must contain lowercase letter")
+    .regex(/[0-9]/, "Must contain number")
+    .optional(),
+  fullName: z.string().min(2).max(120).optional(),
+  consentAccepted: z.literal(true, {
+    errorMap: () => ({ message: "Privacy consent acceptance is required" }),
+  }),
+});
+
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 export const inviteMemberSchema = z.object({
   email: z.string().email().max(255),

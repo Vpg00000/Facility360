@@ -20,6 +20,7 @@ import {
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
+import { assertPropertyAccess } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
 import { EntitlementService } from "../saas/entitlement.service";
 
@@ -271,6 +272,7 @@ export class PropertiesService {
 
   async createBuilding(ctx: ServerAuthContext, input: CreateBuildingInput) {
     const tenantId = this.requireTenantId(ctx);
+    assertPropertyAccess(ctx, input.propertyId);
     return this.prisma.withTenant(tenantId, async (tx) => {
       const prop = await tx.property.findFirst({
         where: { id: input.propertyId, tenantId, deletedAt: null },
@@ -300,6 +302,7 @@ export class PropertiesService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const building = await tx.building.findFirst({
         where: { id: input.buildingId, tenantId, deletedAt: null },
+        select: { id: true, propertyId: true },
       });
       if (!building) {
         throw new NotFoundException({
@@ -307,6 +310,7 @@ export class PropertiesService {
           message: "Building not found",
         });
       }
+      assertPropertyAccess(ctx, building.propertyId);
       return tx.floor.create({
         data: {
           tenantId,
@@ -323,6 +327,7 @@ export class PropertiesService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const floor = await tx.floor.findFirst({
         where: { id: input.floorId, tenantId, deletedAt: null },
+        include: { building: { select: { propertyId: true } } },
       });
       if (!floor) {
         throw new NotFoundException({
@@ -330,6 +335,7 @@ export class PropertiesService {
           message: "Floor not found",
         });
       }
+      assertPropertyAccess(ctx, floor.building.propertyId);
       return tx.unit.create({
         data: {
           tenantId,

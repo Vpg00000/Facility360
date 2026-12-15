@@ -334,7 +334,7 @@ export function OrgSubscriptionTab({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}><Zap size={16} style={{ verticalAlign: "middle" }} /> Plan Add-ons</h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

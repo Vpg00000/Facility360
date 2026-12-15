@@ -16,11 +16,11 @@ export default function Home() {
 
   return (
     <main className="shell">
-      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div className="brand">
           FACILITY<span>360</span>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <Link href="/login" className="btn">
             Sign In
           </Link>

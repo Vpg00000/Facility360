@@ -271,9 +271,26 @@ export default function SettingsPage() {
 
   return (
     <main className="shell" style={{ maxWidth: 860 }}>
-      <div className="brand">FACILITY<span>360</span></div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+        <div className="brand">FACILITY<span>360</span></div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            if (typeof window !== "undefined" && window.history.length > 1) {
+              window.history.back();
+            } else {
+              window.location.href = "/portal";
+            }
+          }}
+        >
+          ← Back to Dashboard
+        </button>
+      </div>
       <p className="eyebrow">ACCOUNT &amp; PREFERENCES</p>
       <h1 className="hero-title" style={{ fontSize: "clamp(28px, 5vw, 44px)" }}>Settings</h1>
+
+      <BirthdaySettingsCard token={token} tenantId={tenantId} />
 
       {/* Notification preferences */}
       <section className="card" style={{ marginTop: 24 }}>
@@ -282,7 +299,7 @@ export default function SettingsPage() {
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {PREF_LABELS.map(({ key, label, hint }) => (
-                <label key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, cursor: "pointer" }}>
+                <label key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, cursor: "pointer" }}>
                   <span>
                     <span style={{ fontSize: 14, fontWeight: 600, display: "block" }}>{label}</span>
                     <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{hint}</span>
@@ -509,5 +526,105 @@ export default function SettingsPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+function BirthdaySettingsCard({ token, tenantId }: { token: string | null; tenantId: string | null }) {
+  const [dob, setDob] = useState("");
+  const [share, setShare] = useState(true);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!token || !tenantId) return;
+    let active = true;
+    void apiRequest<{
+      dateOfBirth?: string | null;
+      showBirthdayOnFeed?: boolean;
+      birthdayConsentAt?: string | null;
+    }>("/community/feed/birthday/profile", { token, tenantId })
+      .then((res) => {
+        if (!active || !res) return;
+        setShare(res.showBirthdayOnFeed ?? true);
+        if (res.dateOfBirth && res.dateOfBirth !== "[private]") {
+          setDob(String(res.dateOfBirth).slice(0, 10));
+        }
+        if (res.birthdayConsentAt) setConsent(true);
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (active) setLoaded(true);
+      });
+    return () => { active = false; };
+  }, [token, tenantId]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setMsg(null);
+    if (share && !consent) {
+      setMsg({ ok: false, text: "Please accept DPDP privacy consent before sharing your birthday." });
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiRequest("/community/feed/birthday/profile", {
+        method: "POST",
+        token,
+        tenantId,
+        body: {
+          ...(dob ? { dateOfBirth: dob } : {}),
+          showBirthdayOnFeed: share,
+          birthdayConsentAccepted: consent,
+        },
+      });
+      setMsg({
+        ok: true,
+        text: share
+          ? "Saved! Your neighbours and colleagues will be notified on your birthday."
+          : "Saved! Your birthday is kept private.",
+      });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed to save birthday profile" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card" style={{ marginTop: 24 }}>
+      <h3 style={{ marginTop: 0 }}>Community Profile — Birthday Celebrations</h3>
+      <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: -6 }}>
+        Add your Date of Birth and opt in to let your property&apos;s community feed celebrate your birthday and notify members. Only your birthday day &amp; month are shared; your birth year stays hidden.
+      </p>
+      <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="grid-2">
+          <div>
+            <label className="label">Date of Birth</label>
+            <input className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} disabled={!loaded} />
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", paddingBottom: 8 }}>
+              <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
+              Share my birthday on Community Feed &amp; notify property
+            </label>
+          </div>
+        </div>
+        {share && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-muted)", cursor: "pointer" }}>
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            I consent under DPDP privacy controls to share my birthday greeting in my property&apos;s feed.
+          </label>
+        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "Saving…" : "Save Birthday Settings"}
+          </button>
+          {msg && <span style={{ fontSize: 13, color: msg.ok ? "var(--success)" : "var(--danger)" }}>{msg.text}</span>}
+        </div>
+      </form>
+    </section>
   );
 }

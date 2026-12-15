@@ -15,6 +15,10 @@ import { PrismaService } from "../prisma.service";
 
 export interface ServerAuthContext extends AuthenticatedContext {
   allowedPropertyIds: string[] | null;
+  allowedBusinessUnitIds: string[] | null;
+  allowedDepartmentIds: string[] | null;
+  allowedUnitIds: string[] | null;
+  isSelfScopedOnly: boolean;
 }
 
 @Injectable()
@@ -137,6 +141,11 @@ export class JwtAuthGuard implements CanActivate {
       );
 
       let allowedPropertyIds: string[] | null = null;
+      let allowedBusinessUnitIds: string[] | null = null;
+      let allowedDepartmentIds: string[] | null = null;
+      let allowedUnitIds: string[] | null = null;
+      let isSelfScopedOnly = false;
+
       if (activeTenantId) {
         const scopes = relevantAssignments.flatMap((a) => a.scopes);
         const hasOrgWideScope = scopes.some(
@@ -145,11 +154,64 @@ export class JwtAuthGuard implements CanActivate {
             s.scopeType === ScopeType.PLATFORM
         );
         if (!hasOrgWideScope) {
-          allowedPropertyIds = scopes
-            .filter(
-              (s) => s.scopeType === ScopeType.PROPERTY && s.scopeEntityId
-            )
+          const propIds = new Set<string>(
+            scopes
+              .filter((s) => s.scopeType === ScopeType.PROPERTY && s.scopeEntityId)
+              .map((s) => s.scopeEntityId as string)
+          );
+
+          const buIds = scopes
+            .filter((s) => s.scopeType === ScopeType.BUSINESS_UNIT && s.scopeEntityId)
             .map((s) => s.scopeEntityId as string);
+          if (buIds.length > 0) {
+            allowedBusinessUnitIds = Array.from(new Set(buIds));
+            const buProps = await tx.property.findMany({
+              where: { tenantId: activeTenantId, portfolioId: { in: allowedBusinessUnitIds }, deletedAt: null },
+              select: { id: true },
+            });
+            for (const p of buProps) propIds.add(p.id);
+          }
+
+          const deptIds = scopes
+            .filter((s) => s.scopeType === ScopeType.DEPARTMENT && s.scopeEntityId)
+            .map((s) => s.scopeEntityId as string);
+          if (deptIds.length > 0) {
+            allowedDepartmentIds = Array.from(new Set(deptIds));
+            const depts = await tx.officeDepartment.findMany({
+              where: { tenantId: activeTenantId, id: { in: allowedDepartmentIds } },
+              select: { propertyId: true },
+            });
+            for (const d of depts) propIds.add(d.propertyId);
+          }
+
+          const unitIds = scopes
+            .filter((s) => s.scopeType === ScopeType.UNIT && s.scopeEntityId)
+            .map((s) => s.scopeEntityId as string);
+          if (unitIds.length > 0) {
+            allowedUnitIds = Array.from(new Set(unitIds));
+            const units = await tx.unit.findMany({
+              where: { tenantId: activeTenantId, id: { in: allowedUnitIds }, deletedAt: null },
+              select: { floor: { select: { building: { select: { propertyId: true } } } } },
+            });
+            for (const u of units) propIds.add(u.floor.building.propertyId);
+          }
+
+          if (
+            propIds.size === 0 &&
+            scopes.some((s) => s.scopeType === ScopeType.SELF)
+          ) {
+            isSelfScopedOnly = true;
+            const selfOccupancies = await tx.propertyOccupancy.findMany({
+              where: { tenantId: activeTenantId, userId: user.id, isActive: true, moveOutDate: null },
+              select: { propertyId: true, unitId: true },
+            });
+            for (const o of selfOccupancies) propIds.add(o.propertyId);
+            if (selfOccupancies.length > 0) {
+              allowedUnitIds = Array.from(new Set(selfOccupancies.map((o) => o.unitId)));
+            }
+          }
+
+          allowedPropertyIds = Array.from(propIds);
         }
       }
 
@@ -194,6 +256,10 @@ export class JwtAuthGuard implements CanActivate {
         roles,
         permissions,
         allowedPropertyIds,
+        allowedBusinessUnitIds,
+        allowedDepartmentIds,
+        allowedUnitIds,
+        isSelfScopedOnly,
       };
       return ctx;
     });

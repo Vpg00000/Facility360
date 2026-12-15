@@ -18,6 +18,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import { PERMISSIONS } from "@facility360/permissions";
 import { PropertyCategoryCode, UnitType } from "@facility360/shared-types";
 import { DEFAULT_HIERARCHY_PRESETS } from "@facility360/tenancy";
 import { OrgErpTabs } from "../../components/OrgErpTabs";
@@ -207,6 +208,18 @@ export default function OrgAdminPage() {
     contactEmail: "",
   });
   const [invite, setInvite] = useState({ email: "", fullName: "", roleCode: "PROPERTY_MANAGER" });
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [customRole, setCustomRole] = useState<{
+    code: string;
+    name: string;
+    tier: "ORGANISATION" | "PROPERTY" | "WORKFORCE" | "OCCUPANT";
+    permissionCodes: string[];
+  }>({
+    code: "",
+    name: "",
+    tier: "PROPERTY",
+    permissionCodes: [PERMISSIONS.PROPERTY_READ, PERMISSIONS.COMPLAINT_READ],
+  });
 
   const loadAll = async () => {
     if (!token || !tenantId) return;
@@ -353,14 +366,55 @@ export default function OrgAdminPage() {
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !tenantId) return;
-    await apiRequest("/organisations/invitations", {
-      method: "POST",
-      token,
-      tenantId,
-      body: invite,
-    });
-    setInvite({ email: "", fullName: "", roleCode: "PROPERTY_MANAGER" });
-    setNotice("Invitation recorded in tenant workspace.");
+    setError(null);
+    setInviteLink(null);
+    try {
+      const res = await apiRequest<{ invitationToken?: string }>("/organisations/invitations", {
+        method: "POST",
+        token,
+        tenantId,
+        body: invite,
+      });
+      if (res.invitationToken && typeof window !== "undefined") {
+        setInviteLink(`${window.location.origin}/accept-invite?token=${res.invitationToken}`);
+      }
+      setInvite({ email: "", fullName: "", roleCode: "PROPERTY_MANAGER" });
+      setNotice("Invitation recorded in tenant workspace. Share the invite link below with the member.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send invitation");
+    }
+  };
+
+  const handleCreateCustomRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !tenantId) return;
+    setError(null);
+    setNotice(null);
+    if (customRole.permissionCodes.length === 0) {
+      setError("Select at least one permission for the custom role.");
+      return;
+    }
+    try {
+      await apiRequest("/organisations/roles", {
+        method: "POST",
+        token,
+        tenantId,
+        body: {
+          ...customRole,
+          code: customRole.code.trim().toUpperCase().replace(/[^A-Z0-9_]+/g, "_"),
+        },
+      });
+      setCustomRole({
+        code: "",
+        name: "",
+        tier: "PROPERTY",
+        permissionCodes: [PERMISSIONS.PROPERTY_READ, PERMISSIONS.COMPLAINT_READ],
+      });
+      setNotice("Custom role created in RBAC catalogue.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create custom role");
+    }
   };
 
   if (loading || !me) {
@@ -735,6 +789,21 @@ export default function OrgAdminPage() {
               </select>
               <button type="submit" className="btn btn-primary">Send Invitation</button>
             </form>
+            {inviteLink && (
+              <div style={{ marginTop: 12, padding: 10, borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)", fontSize: 12 }}>
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>Member Onboarding Link (one-time token):</div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <code style={{ wordBreak: "break-all", flex: 1 }}>{inviteLink}</code>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void navigator.clipboard?.writeText(inviteLink)}
+                  >
+                    Copy Link
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Organisation Members</h3>
@@ -754,19 +823,98 @@ export default function OrgAdminPage() {
       )}
 
       {tab === "roles" && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>RBAC Roles Catalogue</h3>
-          <ResponsiveTable
-            rows={roles}
-            rowKey={(r) => r.id}
-            columns={[
-              { key: "role", label: "Role", primary: true, render: (r) => <strong>{r.name}</strong> },
-              { key: "code", label: "Code", render: (r) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{r.code}</span> },
-              { key: "tier", label: "Tier", render: (r) => <span className="badge">{r.tier}</span> },
-              { key: "perms", label: "Permissions", render: (r) => `${r.rolePermissions.length} permissions` },
-            ]}
-          />
-        </div>
+        <>
+          {me.permissions.includes("org:roles:manage") && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Create Custom Organisation Role</h3>
+              <form onSubmit={handleCreateCustomRole} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+                  <input
+                    className="input"
+                    required
+                    placeholder="Code (e.g. NIGHT_SUPERVISOR)"
+                    value={customRole.code}
+                    onChange={(e) => setCustomRole({ ...customRole, code: e.target.value.toUpperCase() })}
+                  />
+                  <input
+                    className="input"
+                    required
+                    placeholder="Display Name"
+                    value={customRole.name}
+                    onChange={(e) => setCustomRole({ ...customRole, name: e.target.value })}
+                  />
+                  <select
+                    className="select"
+                    value={customRole.tier}
+                    onChange={(e) =>
+                      setCustomRole({
+                        ...customRole,
+                        tier: e.target.value as typeof customRole.tier,
+                      })
+                    }
+                  >
+                    <option value="ORGANISATION">ORGANISATION</option>
+                    <option value="PROPERTY">PROPERTY</option>
+                    <option value="WORKFORCE">WORKFORCE</option>
+                    <option value="OCCUPANT">OCCUPANT</option>
+                  </select>
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: 6,
+                    maxHeight: 220,
+                    overflowY: "auto",
+                    padding: 10,
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    background: "var(--bg)",
+                  }}
+                >
+                  {Object.values(PERMISSIONS)
+                    .filter((p) => !p.startsWith("platform:"))
+                    .map((perm) => {
+                      const checked = customRole.permissionCodes.includes(perm);
+                      return (
+                        <label key={perm} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setCustomRole((prev) => ({
+                                ...prev,
+                                permissionCodes: e.target.checked
+                                  ? [...prev.permissionCodes, perm]
+                                  : prev.permissionCodes.filter((c) => c !== perm),
+                              }))
+                            }
+                          />
+                          <span style={{ fontFamily: "monospace" }}>{perm}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+                <button type="submit" className="btn btn-primary" style={{ alignSelf: "flex-start" }}>
+                  <Plus size={14} /> Create Custom Role
+                </button>
+              </form>
+            </div>
+          )}
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>RBAC Roles Catalogue</h3>
+            <ResponsiveTable
+              rows={roles}
+              rowKey={(r) => r.id}
+              columns={[
+                { key: "role", label: "Role", primary: true, render: (r) => <strong>{r.name}</strong> },
+                { key: "code", label: "Code", render: (r) => <span style={{ fontFamily: "monospace", fontSize: 12 }}>{r.code}</span> },
+                { key: "tier", label: "Tier", render: (r) => <span className="badge">{r.tier}</span> },
+                { key: "perms", label: "Permissions", render: (r) => `${r.rolePermissions.length} permissions` },
+              ]}
+            />
+          </div>
+        </>
       )}
 
       {tab === "services" && (

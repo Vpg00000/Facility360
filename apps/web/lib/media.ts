@@ -28,10 +28,20 @@ interface PresignResponse {
 }
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/quicktime"]);
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // matches FEED_IMAGE cap
+export const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // matches property default maxVideoMb
 
 export function isAllowedImage(file: File): boolean {
   return ALLOWED_IMAGE_TYPES.has(file.type);
+}
+
+export function isAllowedVideo(file: File): boolean {
+  return ALLOWED_VIDEO_TYPES.has(file.type);
+}
+
+export function isVideoKey(objectKey: string): boolean {
+  return /\.(mp4|mov)$/i.test(objectKey) || objectKey.includes("/feed_video/");
 }
 
 /**

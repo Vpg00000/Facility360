@@ -24,7 +24,15 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
-import { getMediaUrl, isAllowedImage, MAX_IMAGE_BYTES, uploadMedia } from "../lib/media";
+import {
+  getMediaUrl,
+  isAllowedImage,
+  isAllowedVideo,
+  isVideoKey,
+  MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+  uploadMedia,
+} from "../lib/media";
 import { EmptyState, PostSkeleton } from "./ui";
 
 // ---- Types ----
@@ -169,13 +177,21 @@ export function CommunityFeed({
     (files: FileList | File[]) => {
       const list = Array.from(files);
       for (const file of list) {
-        if (!isAllowedImage(file)) {
-          setError(`"${file.name}" is not a supported image (JPEG, PNG or WebP only).`);
+        const isImg = isAllowedImage(file);
+        const isVid = isAllowedVideo(file);
+        if (!isImg && !isVid) {
+          setError(`"${file.name}" is not supported. Use JPEG/PNG/WebP photos or MP4/MOV videos.`);
           continue;
         }
-        if (file.size > MAX_IMAGE_BYTES) {
-          setError(`"${file.name}" exceeds the 20 MB image limit.`);
+        const maxBytes = isVid ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+        if (file.size > maxBytes) {
+          setError(`"${file.name}" exceeds the ${Math.round(maxBytes / 1024 / 1024)} MB limit.`);
           continue;
+        }
+        if (isVid) {
+          setComposeType((cur) => (cur === "TEXT" || cur === "PHOTO" ? "VIDEO" : cur));
+        } else {
+          setComposeType((cur) => (cur === "TEXT" ? "PHOTO" : cur));
         }
         const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const previewUrl = URL.createObjectURL(file);
@@ -184,7 +200,7 @@ export function CommunityFeed({
           { id, file, previewUrl, progress: 0, status: "uploading" },
         ]);
         void uploadMedia(file, auth, {
-          category: "FEED_IMAGE",
+          category: isVid ? "FEED_VIDEO" : "FEED_IMAGE",
           propertyId,
           onProgress: (pct) => patchUpload(id, { progress: pct }),
         })
@@ -369,6 +385,8 @@ export function CommunityFeed({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {error && <div className="error-box">{error}</div>}
 
+      <BirthdayCelebrationBanner propertyId={propertyId} auth={auth} onShared={() => { void loadFeed(); }} />
+
       {/* ---- Compose box ---- */}
       {canPost && (
         <div className="card">
@@ -411,6 +429,7 @@ export function CommunityFeed({
               >
                 <option value="TEXT">Text Post</option>
                 <option value="PHOTO">Photo Post</option>
+                <option value="VIDEO">Video Post</option>
                 <option value="ACHIEVEMENT">Achievement</option>
                 <option value="EVENT_SHARE">Event Announcement</option>
               </select>
@@ -426,7 +445,7 @@ export function CommunityFeed({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
                 multiple
                 style={{ display: "none" }}
                 onChange={(e) => {
@@ -439,60 +458,72 @@ export function CommunityFeed({
                   type="button"
                   className="btn btn-sm"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Attach photos (JPEG, PNG, WebP — max 20 MB each)"
+                  title="Attach photos (JPEG, PNG, WebP — max 20 MB) or videos (MP4, MOV — max 100 MB)"
                 >
-                  <ImagePlus size={14} /> Add Photos
+                  <ImagePlus size={14} /> Add Photos / Video
                 </button>
                 {uploads.length === 0 && (
                   <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    or drag &amp; drop images here
+                    or drag &amp; drop photos or MP4/MOV videos here
                   </span>
                 )}
               </div>
 
               {uploads.length > 0 && (
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  {uploads.map((u) => (
-                    <div
-                      key={u.id}
-                      style={{
-                        position: "relative", width: 96, height: 96, borderRadius: 8,
-                        overflow: "hidden", border: "1px solid var(--border)",
-                        background: "var(--bg)",
-                      }}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={u.previewUrl}
-                        alt={u.file.name}
-                        style={{ width: "100%", height: "100%", objectFit: "cover", opacity: u.status === "done" ? 1 : 0.6 }}
-                      />
-                      {u.status === "uploading" && (
-                        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.45)", color: "#fff", fontSize: 11 }}>
-                          <Loader2 size={16} className="spin" />
-                          <span>{u.progress}%</span>
-                        </div>
-                      )}
-                      {u.status === "error" && (
-                        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(220,38,38,0.55)", color: "#fff", fontSize: 10, padding: 4, textAlign: "center" }}>
-                          {u.error ?? "Failed"}
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeUpload(u.id)}
-                        aria-label={`Remove ${u.file.name}`}
+                  {uploads.map((u) => {
+                    const isVid = isAllowedVideo(u.file);
+                    return (
+                      <div
+                        key={u.id}
                         style={{
-                          position: "absolute", top: 4, right: 4, width: 20, height: 20,
-                          borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.6)",
-                          color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-                          cursor: "pointer",
+                          position: "relative", width: 96, height: 96, borderRadius: 8,
+                          overflow: "hidden", border: "1px solid var(--border)",
+                          background: "var(--bg)",
                         }}
                       >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
+                        {isVid ? (
+                          <video
+                            src={u.previewUrl}
+                            muted
+                            playsInline
+                            style={{ width: "100%", height: "100%", objectFit: "cover", opacity: u.status === "done" ? 1 : 0.6 }}
+                          />
+                        ) : (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={u.previewUrl}
+                            alt={u.file.name}
+                            style={{ width: "100%", height: "100%", objectFit: "cover", opacity: u.status === "done" ? 1 : 0.6 }}
+                          />
+                        )}
+                        {u.status === "uploading" && (
+                          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.45)", color: "#fff", fontSize: 11 }}>
+                            <Loader2 size={16} className="spin" />
+                            <span>{u.progress}%</span>
+                          </div>
+                        )}
+                        {u.status === "error" && (
+                          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(220,38,38,0.55)", color: "#fff", fontSize: 10, padding: 4, textAlign: "center" }}>
+                            {u.error ?? "Failed"}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeUpload(u.id)}
+                          aria-label={`Remove ${u.file.name}`}
+                          style={{
+                            position: "absolute", top: 4, right: 4, width: 20, height: 20,
+                            borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.6)",
+                            color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -842,6 +873,30 @@ function FeedMediaItem({
     );
   }
 
+  if (isVideoKey(objectKey)) {
+    return (
+      <div
+        style={{
+          width: "100%", aspectRatio: "16/10", background: "#000", position: "relative", overflow: "hidden",
+        }}
+      >
+        {url ? (
+          <video
+            src={url}
+            controls
+            playsInline
+            preload="metadata"
+            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+          />
+        ) : (
+          <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Loader2 size={20} className="spin" color="var(--text-muted)" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -990,6 +1045,18 @@ function LightboxImage({
   if (!url) {
     return <Loader2 size={32} className="spin" color="#fff" />;
   }
+  if (isVideoKey(objectKey)) {
+    return (
+      <video
+        src={url}
+        controls
+        autoPlay
+        playsInline
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: "92vw", maxHeight: "86vh", borderRadius: 8 }}
+      />
+    );
+  }
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -998,5 +1065,169 @@ function LightboxImage({
       onClick={(e) => e.stopPropagation()}
       style={{ maxWidth: "92vw", maxHeight: "86vh", objectFit: "contain", borderRadius: 8 }}
     />
+  );
+}
+
+interface Celebrant {
+  userId: string;
+  fullName: string;
+  unitNumber: string | null;
+  feedPostId: string;
+}
+
+function BirthdayCelebrationBanner({
+  propertyId,
+  auth,
+  onShared,
+}: {
+  propertyId: string;
+  auth: { token: string; tenantId: string };
+  onShared: () => void;
+}) {
+  const [celebrants, setCelebrants] = useState<Celebrant[]>([]);
+  const [showOptIn, setShowOptIn] = useState(false);
+  const [dob, setDob] = useState("");
+  const [share, setShare] = useState(true);
+  const [consent, setConsent] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [alreadySet, setAlreadySet] = useState(false);
+
+  const loadCelebrations = useCallback(async () => {
+    try {
+      const [todayRes, profileRes] = await Promise.all([
+        apiRequest<{ celebrants: Celebrant[] }>(`/community/feed/birthdays/today?propertyId=${propertyId}`, auth),
+        apiRequest<{ dateOfBirth?: string | null; showBirthdayOnFeed?: boolean }>("/community/feed/birthday/profile", auth).catch(() => null),
+      ]);
+      setCelebrants(todayRes.celebrants ?? []);
+      if (profileRes) {
+        setShare(profileRes.showBirthdayOnFeed ?? true);
+        if (profileRes.dateOfBirth && profileRes.dateOfBirth !== "[private]") {
+          setDob(String(profileRes.dateOfBirth).slice(0, 10));
+          setAlreadySet(true);
+        } else if (profileRes.dateOfBirth === "[private]") {
+          setAlreadySet(true);
+        }
+      }
+    } catch {
+      /* non-fatal */
+    }
+  }, [propertyId, auth.token, auth.tenantId]);
+
+  useEffect(() => {
+    void loadCelebrations();
+  }, [loadCelebrations]);
+
+  const saveBirthday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setMsg(null);
+    if (share && !consent && !alreadySet) {
+      setErr("Please confirm DPDP consent to share your birthday with your community.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiRequest("/community/feed/birthday/profile", {
+        method: "POST",
+        ...auth,
+        body: {
+          ...(dob ? { dateOfBirth: dob } : {}),
+          showBirthdayOnFeed: share,
+          ...(consent || share ? { birthdayConsentAccepted: true } : {}),
+        },
+      });
+      setMsg(share ? "Birthday sharing saved! Neighbours are notified on your birthday." : "Birthday visibility set to private.");
+      setAlreadySet(true);
+      setShowOptIn(false);
+      await loadCelebrations();
+      onShared();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Could not save birthday preference");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {celebrants.length > 0 && (
+        <div
+          className="card"
+          style={{
+            background: "linear-gradient(135deg, rgba(245,158,11,0.14), rgba(56,189,248,0.1))",
+            borderColor: "rgba(245,158,11,0.45)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <Cake size={20} color="#f59e0b" />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>Today&apos;s Community Birthdays</div>
+                <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
+                  {celebrants.map((c) => `${c.fullName}${c.unitNumber ? ` (Unit ${c.unitNumber})` : ""}`).join(" • ")}
+                </div>
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setShowOptIn((v) => !v)}>
+              {alreadySet ? "My Birthday Settings" : "Share My Birthday"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {celebrants.length === 0 && (
+        <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, padding: "12px 16px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <Cake size={16} color="#f59e0b" />
+            <span>
+              {alreadySet
+                ? "Your birthday celebration preference is configured."
+                : "Want your neighbours to celebrate with you? Open your birthday on the community feed."}
+            </span>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => setShowOptIn((v) => !v)}>
+            {showOptIn ? "Hide" : alreadySet ? "Update Birthday" : "Enable Birthday Wishes"}
+          </button>
+        </div>
+      )}
+
+      {msg && <div className="success-box">{msg}</div>}
+      {err && <div className="error-box">{err}</div>}
+
+      {showOptIn && (
+        <form onSubmit={saveBirthday} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>Birthday Celebration Preference</div>
+          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            Only your name and day/month are shared with neighbours in your property on your birthday; your birth year stays private.
+          </div>
+          <div className="grid-2">
+            <div>
+              <label className="label">Date of Birth</label>
+              <input className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required={!alreadySet} />
+            </div>
+            <div style={{ display: "flex", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", paddingBottom: 8 }}>
+                <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
+                Show on Community Feed &amp; notify property members
+              </label>
+            </div>
+          </div>
+          {share && (
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-muted)", cursor: "pointer" }}>
+              <input type="checkbox" checked={consent || alreadySet} onChange={(e) => setConsent(e.target.checked)} />
+              I consent under DPDP privacy controls to celebrate my birthday in this property&apos;s feed.
+            </label>
+          )}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn btn-sm" onClick={() => setShowOptIn(false)}>Cancel</button>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>
+              {saving ? "Saving…" : "Save Birthday Preference"}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

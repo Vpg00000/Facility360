@@ -179,7 +179,7 @@ export function CommunityManager({
 
   if (loading) {
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
         {[0, 1].map((i) => (
           <div key={i} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <Skeleton width="50%" height={16} />
@@ -193,7 +193,7 @@ export function CommunityManager({
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
       {error && <div className="error-box" style={{ gridColumn: "1 / -1" }}>{error}</div>}
       {notice && <div className="success-box" style={{ gridColumn: "1 / -1" }}>{notice}</div>}
 
@@ -210,17 +210,17 @@ export function CommunityManager({
           <form onSubmit={createEvent} style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14, padding: 12, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)" }}>
             <input className="input" placeholder="Event title" required value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} />
             <textarea className="input" rows={2} placeholder="Description" required value={eventForm.description} onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })} />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="grid-2">
               <select className="select" value={eventForm.category} onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}>
                 {EVENT_CATEGORIES.map((c) => <option key={c} value={c}>{c.charAt(0) + c.slice(1).toLowerCase()}</option>)}
               </select>
               <input className="input" placeholder="Venue / location" required value={eventForm.location} onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="grid-2">
               <label className="label" style={{ margin: 0 }}>Starts<input className="input" type="datetime-local" required value={eventForm.startsAt} onChange={(e) => setEventForm({ ...eventForm, startsAt: e.target.value })} /></label>
               <label className="label" style={{ margin: 0 }}>Ends<input className="input" type="datetime-local" required value={eventForm.endsAt} onChange={(e) => setEventForm({ ...eventForm, endsAt: e.target.value })} /></label>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="grid-2">
               <label className="label" style={{ margin: 0 }}>Capacity<input className="input" type="number" min={1} required value={eventForm.maxCapacity} onChange={(e) => setEventForm({ ...eventForm, maxCapacity: Number(e.target.value) })} /></label>
               <label className="label" style={{ margin: 0 }}>Fee ₹ (0 = free)<input className="input" type="number" min={0} value={eventForm.registrationFeeInr} onChange={(e) => setEventForm({ ...eventForm, registrationFeeInr: Number(e.target.value) })} /></label>
             </div>

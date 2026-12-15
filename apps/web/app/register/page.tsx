@@ -82,7 +82,7 @@ export default function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid-2">
             <div>
               <label className="label">Organisation Name</label>
               <input
@@ -117,7 +117,7 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid-2">
             <div>
               <label className="label">Organisation Type</label>
               <select
@@ -143,7 +143,7 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid-2">
             <div>
               <label className="label">Owner Full Name</label>
               <input
@@ -165,7 +165,7 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="grid-2">
             <div>
               <label className="label">Mobile (Optional, E.164)</label>
               <input

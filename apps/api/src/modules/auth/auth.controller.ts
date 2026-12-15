@@ -12,6 +12,8 @@ import { Throttle } from "@nestjs/throttler";
 import { Request } from "express";
 import { z } from "zod";
 import {
+  AcceptInvitationInput,
+  acceptInvitationSchema,
   LoginInput,
   loginSchema,
   RegisterOrganisationInput,
@@ -43,6 +45,21 @@ export class AuthController {
     @Req() req: Request
   ) {
     const data = await this.authService.registerOrganisation(body, req.ip);
+    return { success: true, data };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post("accept-invitation")
+  async acceptInvitation(
+    @Body(new ZodValidationPipe(acceptInvitationSchema)) body: AcceptInvitationInput,
+    @Req() req: Request
+  ) {
+    const data = await this.authService.acceptInvitation(
+      body,
+      req.ip,
+      req.headers["user-agent"]
+    );
     return { success: true, data };
   }
 

@@ -92,6 +92,16 @@ export class FeedController {
   }
 
   @RequirePermissions(PERMISSIONS.FEED_READ)
+  @Get("birthdays/today")
+  async todaysBirthdays(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("propertyId", ParseUUIDPipe) propertyId: string
+  ) {
+    const data = await this.feedService.getTodaysBirthdays(user, propertyId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.FEED_READ)
   @Get(":postId")
   async getPost(
     @CurrentUser() user: ServerAuthContext,

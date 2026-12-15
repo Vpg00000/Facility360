@@ -117,7 +117,7 @@ export function TaskCentre({
 
   if (loading) {
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
         <Skeleton height={220} radius={12} />
         <Skeleton height={220} radius={12} />
       </div>
@@ -128,7 +128,7 @@ export function TaskCentre({
   const bothFailed = summaryFailed && agendaFailed;
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 16 }}>
       <div className="card">
         <h3 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}>
           <ClipboardList size={16} /> My Work Queue

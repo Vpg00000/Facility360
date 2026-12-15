@@ -74,6 +74,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } else {
       setLoading(false);
     }
+
+    const onRefreshed = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ accessToken: string; refreshToken: string }>).detail;
+      if (detail?.accessToken) setToken(detail.accessToken);
+      if (detail?.refreshToken) setRefreshToken(detail.refreshToken);
+    };
+    window.addEventListener("f360:tokens-refreshed", onRefreshed);
+    return () => window.removeEventListener("f360:tokens-refreshed", onRefreshed);
   }, []);
 
   const refreshMe = async () => {
