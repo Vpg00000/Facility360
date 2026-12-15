@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
   calculateGstLine,
@@ -26,6 +27,7 @@ import {
   requireTenantId,
 } from "../../common/scope.helper";
 import { nextDocumentNumber } from "../../common/doc-number";
+import { AuthorizationService } from "../auth/authorization.service";
 
 type ErpLineInput = CreateErpInvoiceInput["lines"][number];
 
@@ -39,7 +41,10 @@ interface JournalLinePayload {
 
 @Injectable()
 export class FinanceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly authorizationService?: AuthorizationService
+  ) {}
 
   private docNumber(
     tx: Prisma.TransactionClient,
@@ -531,6 +536,16 @@ export class FinanceService {
       assertScopedPropertyAccess(ctx, invoice.propertyId);
       if (invoice.isImmutable || invoice.status !== "DRAFT") {
         throw new ConflictException("Invoice is already issued and locked for immutability.");
+      }
+
+      if (this.authorizationService) {
+        await this.authorizationService.checkApprovalAuthority(ctx, {
+          module: "FINANCE",
+          action: "APPROVE",
+          amountInr: Number(invoice.totalInr),
+          creatorUserId: invoice.createdById,
+          propertyId: invoice.propertyId,
+        });
       }
 
       const updated = await tx.invoice.update({

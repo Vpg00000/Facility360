@@ -4,6 +4,7 @@ import {
   prisma,
   withPlatformContext,
   withTenantContext,
+  withUserContext,
 } from "@facility360/database";
 
 @Injectable()
@@ -20,9 +21,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   withTenant<T>(
     tenantId: string,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    userId?: string
+  ): Promise<T> {
+    return withTenantContext(tenantId, fn, userId);
+  }
+
+  withUser<T>(
+    userId: string,
     fn: (tx: Prisma.TransactionClient) => Promise<T>
   ): Promise<T> {
-    return withTenantContext(tenantId, fn);
+    return withUserContext(userId, fn);
   }
 
   withPlatform<T>(

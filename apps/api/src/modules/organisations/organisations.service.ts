@@ -38,6 +38,7 @@ import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { assertPropertyAccess } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
+import { AuthorizationService } from "../auth/authorization.service";
 import { EntitlementService } from "../saas/entitlement.service";
 import { StorageService } from "../storage/storage.service";
 import { TenantDomainService } from "./tenant-domain.service";
@@ -49,7 +50,8 @@ export class OrganisationsService {
     private readonly auditService: AuditService,
     private readonly entitlementService: EntitlementService,
     @Optional() private readonly domainService?: TenantDomainService,
-    @Optional() private readonly storageService?: StorageService
+    @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   private requireTenantId(ctx: ServerAuthContext): string {
@@ -676,13 +678,33 @@ export class OrganisationsService {
       const role = await tx.role.findFirst({
         where: {
           code: input.roleCode,
+          isActive: true,
           OR: [{ tenantId }, { tenantId: null }],
+        },
+        include: {
+          rolePermissions: { include: { permission: true } },
+          _count: {
+            select: {
+              assignments: {
+                where: { tenantId, isActive: true, revokedAt: null },
+              },
+            },
+          },
         },
       });
       if (!role || role.tier === RoleTier.PLATFORM) {
         throw new BadRequestException({
           code: "INVALID_ROLE",
           message: "Specified role cannot be assigned inside an organisation",
+        });
+      }
+
+      if (this.authorizationService) {
+        await this.authorizationService.assertCallerCanDelegateRoleOrPermissions(ctx, {
+          roleCode: role.code,
+          permissionCodes: role.rolePermissions.map((rp) => rp.permission.code),
+          scopeType: input.scopeType as ScopeType | undefined,
+          scopeEntityId: input.propertyId ?? input.businessUnitId ?? input.unitId ?? input.departmentId ?? null,
         });
       }
 
@@ -760,6 +782,13 @@ export class OrganisationsService {
         },
         include: {
           rolePermissions: { include: { permission: true } },
+          _count: {
+            select: {
+              assignments: {
+                where: { tenantId, isActive: true, revokedAt: null },
+              },
+            },
+          },
         },
         orderBy: [{ isSystem: "desc" }, { name: "asc" }],
       })
@@ -768,6 +797,13 @@ export class OrganisationsService {
 
   async createCustomRole(ctx: ServerAuthContext, input: CreateCustomRoleInput) {
     const tenantId = this.requireTenantId(ctx);
+    if (input.code.startsWith("PLATFORM_")) {
+      throw new ForbiddenException({
+        code: "RESERVED_PLATFORM_PREFIX",
+        message: "Organisation roles cannot use the PLATFORM_ prefix",
+      });
+    }
+
     const role = await this.prisma.withTenant(tenantId, async (tx) => {
       const existing = await tx.role.findFirst({
         where: { code: input.code, OR: [{ tenantId }, { tenantId: null }] },
@@ -783,6 +819,8 @@ export class OrganisationsService {
         where: {
           code: { in: input.permissionCodes },
           domain: { not: "platform" },
+          isTenantAssignable: true,
+          isActive: true,
         },
       });
       if (permissions.length === 0) {
@@ -792,13 +830,25 @@ export class OrganisationsService {
         });
       }
 
+      if (this.authorizationService) {
+        await this.authorizationService.assertCallerCanDelegateRoleOrPermissions(ctx, {
+          permissionCodes: permissions.map((p) => p.code),
+        });
+      }
+
       const created = await tx.role.create({
         data: {
           tenantId,
           code: input.code,
           name: input.name,
+          description: input.description ?? null,
           tier: input.tier as RoleTier,
+          defaultScopeType: (input.defaultScopeType as ScopeType | undefined) ?? null,
+          requiresMfa: input.requiresMfa ?? false,
           isSystem: false,
+          isActive: true,
+          createdBy: ctx.userId,
+          updatedBy: ctx.userId,
         },
       });
 
@@ -811,6 +861,8 @@ export class OrganisationsService {
 
       return created;
     });
+
+    await this.authorizationService?.invalidateTenantAccess(tenantId);
 
     await this.auditService.record({
       tenantId,
@@ -986,6 +1038,8 @@ export class OrganisationsService {
       return row;
     });
 
+    await this.authorizationService?.invalidateUserAccess(updated.userId, tenantId);
+
     await this.auditService.record({
       tenantId,
       actorId: ctx.userId,
@@ -1004,14 +1058,15 @@ export class OrganisationsService {
     input: AssignMemberRoleInput
   ) {
     const tenantId = this.requireTenantId(ctx);
-    const assignment = await this.prisma.withTenant(tenantId, async (tx) => {
+    const result = await this.prisma.withTenant(tenantId, async (tx) => {
       const member = await tx.organisationMember.findFirst({
         where: { id: memberId, tenantId },
       });
       if (!member) throw new NotFoundException("Member not found");
 
       const role = await tx.role.findFirst({
-        where: { code: input.roleCode, OR: [{ tenantId }, { tenantId: null }] },
+        where: { code: input.roleCode, isActive: true, OR: [{ tenantId }, { tenantId: null }] },
+        include: { rolePermissions: { include: { permission: true } } },
       });
       if (!role || role.tier === RoleTier.PLATFORM) {
         throw new BadRequestException("Invalid role for organisation member");
@@ -1021,17 +1076,60 @@ export class OrganisationsService {
         input.scopeType === ScopeType.ORGANISATION
           ? tenantId
           : input.scopeEntityId ?? null;
-      if (input.scopeType !== ScopeType.ORGANISATION && input.scopeType !== ScopeType.SELF && !entityId) {
-        throw new BadRequestException("scopeEntityId is required for property, business unit, department, or unit scopes");
+      const entityOptional =
+        input.scopeType === ScopeType.ORGANISATION ||
+        input.scopeType === ScopeType.SELF ||
+        input.scopeType === ScopeType.ASSIGNED_RESOURCE;
+      if (!entityOptional && !entityId) {
+        throw new BadRequestException("scopeEntityId is required for property, business unit, building, floor, department, or unit scopes");
       }
 
-      if (input.scopeType === ScopeType.PROPERTY && entityId) {
+      if (this.authorizationService) {
+        await this.authorizationService.assertCallerCanDelegateRoleOrPermissions(ctx, {
+          roleCode: role.code,
+          permissionCodes: role.rolePermissions.map((rp) => rp.permission.code),
+          scopeType: input.scopeType as ScopeType,
+          scopeEntityId: entityId,
+        });
+      }
+
+      if ((input.scopeType === ScopeType.PROPERTY || input.scopeType === ScopeType.SITE) && entityId) {
         const p = await tx.property.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
         if (!p) throw new BadRequestException("Target property does not belong to this organisation");
       }
       if (input.scopeType === ScopeType.BUSINESS_UNIT && entityId) {
         const bu = await tx.businessUnit.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
         if (!bu) throw new BadRequestException("Target business unit does not belong to this organisation");
+      }
+      if (input.scopeType === ScopeType.BRANCH && entityId) {
+        const br = await tx.organisationBranch.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
+        if (!br) throw new BadRequestException("Target branch does not belong to this organisation");
+      }
+      if (input.scopeType === ScopeType.PORTFOLIO && entityId) {
+        const pf = await tx.propertyPortfolio.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
+        if (!pf) throw new BadRequestException("Target portfolio does not belong to this organisation");
+      }
+      if ((input.scopeType === ScopeType.BUILDING || input.scopeType === ScopeType.BLOCK) && entityId) {
+        const bldg = await tx.building.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
+        if (!bldg) throw new BadRequestException("Target building does not belong to this organisation");
+      }
+      if (input.scopeType === ScopeType.FLOOR && entityId) {
+        const fl = await tx.floor.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
+        if (!fl) throw new BadRequestException("Target floor does not belong to this organisation");
+      }
+      if (input.scopeType === ScopeType.UNIT && entityId) {
+        const u = await tx.unit.findFirst({ where: { id: entityId, tenantId, deletedAt: null } });
+        if (!u) throw new BadRequestException("Target unit does not belong to this organisation");
+      }
+      if (input.scopeType === ScopeType.DEPARTMENT && entityId) {
+        const d = await tx.officeDepartment.findFirst({ where: { id: entityId, tenantId } });
+        if (!d) throw new BadRequestException("Target department does not belong to this organisation");
+      }
+
+      const validFrom = input.validFrom ? new Date(input.validFrom) : null;
+      const validUntil = input.validUntil ? new Date(input.validUntil) : null;
+      if (validFrom && validUntil && validUntil <= validFrom) {
+        throw new BadRequestException("validUntil must be after validFrom");
       }
 
       const ura = await tx.userRoleAssignment.upsert({
@@ -1042,12 +1140,24 @@ export class OrganisationsService {
             roleId: role.id,
           },
         },
-        update: {},
+        update: {
+          isActive: true,
+          revokedAt: null,
+          revokedBy: null,
+          revocationReason: null,
+          assignedBy: ctx.userId,
+          ...(input.validFrom !== undefined ? { validFrom } : {}),
+          ...(input.validUntil !== undefined ? { validUntil } : {}),
+          ...(input.approvalLimitInr !== undefined ? { approvalLimitInr: input.approvalLimitInr } : {}),
+        },
         create: {
           tenantId,
           userId: member.userId,
           roleId: role.id,
           assignedBy: ctx.userId,
+          validFrom,
+          validUntil,
+          approvalLimitInr: input.approvalLimitInr ?? null,
         },
       });
 
@@ -1068,19 +1178,21 @@ export class OrganisationsService {
           },
         });
       }
-      return ura;
+      return { ura, targetUserId: member.userId };
     });
+
+    await this.authorizationService?.invalidateUserAccess(result.targetUserId, tenantId);
 
     await this.auditService.record({
       tenantId,
       actorId: ctx.userId,
       action: "MEMBER_ROLE_ASSIGNED",
       entityType: "UserRoleAssignment",
-      entityId: assignment.id,
-      metadata: { roleCode: input.roleCode, scopeType: input.scopeType },
+      entityId: result.ura.id,
+      metadata: { roleCode: input.roleCode, scopeType: input.scopeType, targetUserId: result.targetUserId },
     });
 
-    return assignment;
+    return result.ura;
   }
 
   async getHierarchyOverview(ctx: ServerAuthContext) {

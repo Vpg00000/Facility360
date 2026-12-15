@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { EventStatus, Prisma } from "@facility360/database";
-import { PERMISSIONS } from "@facility360/permissions";
+import { PERMISSIONS, hasAnyPermission } from "@facility360/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { requireTenantId } from "../../common/scope.helper";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -79,11 +79,29 @@ export class SearchService {
     });
 
     await run("complaint", "Complaints", PERMISSIONS.COMPLAINT_READ, async (tx) => {
+      const canTriage = hasAnyPermission(ctx.permissions, [
+        PERMISSIONS.COMPLAINT_ASSIGN,
+        PERMISSIONS.COMPLAINT_APPROVE,
+      ]);
       const rows = await tx.complaint.findMany({
         where: {
-          tenantId,
-          ...propFilter,
-          OR: [{ ticketNumber: contains }, { title: contains }],
+          AND: [
+            { tenantId },
+            propFilter,
+            { OR: [{ ticketNumber: contains }, { title: contains }] },
+            ...(canTriage
+              ? []
+              : [
+                  {
+                    OR: [
+                      { reportedById: ctx.userId },
+                      ...(ctx.allowedUnitIds && ctx.allowedUnitIds.length > 0
+                        ? [{ unitId: { in: ctx.allowedUnitIds } }]
+                        : []),
+                    ],
+                  },
+                ]),
+          ],
         },
         take: MAX_PER_GROUP,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -195,11 +213,29 @@ export class SearchService {
     });
 
     await run("visitor", "Visitors", PERMISSIONS.VISITOR_READ, async (tx) => {
+      const canSeeAllVisitors = hasAnyPermission(ctx.permissions, [
+        PERMISSIONS.VISITOR_CHECKIN,
+        PERMISSIONS.OCCUPANT_MANAGE,
+      ]);
       const rows = await tx.visitorInvitation.findMany({
         where: {
-          tenantId,
-          ...propFilter,
-          OR: [{ visitorName: contains }, { visitorPhone: contains }, { purpose: contains }],
+          AND: [
+            { tenantId },
+            propFilter,
+            ...(canSeeAllVisitors
+              ? []
+              : [
+                  {
+                    OR: [
+                      { hostUserId: ctx.userId },
+                      ...(ctx.allowedUnitIds && ctx.allowedUnitIds.length > 0
+                        ? [{ unitId: { in: ctx.allowedUnitIds } }]
+                        : []),
+                    ],
+                  },
+                ]),
+            { OR: [{ visitorName: contains }, { visitorPhone: contains }, { purpose: contains }] },
+          ],
         },
         take: MAX_PER_GROUP,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -208,15 +244,21 @@ export class SearchService {
         id: v.id,
         title: v.visitorName,
         subtitle: `${v.purpose} · ${v.status}`,
-        meta: v.visitorPhone,
+        meta: canSeeAllVisitors || v.hostUserId === ctx.userId ? v.visitorPhone : undefined,
       }));
     });
 
     await run("occupant", "Residents & Occupants", PERMISSIONS.OCCUPANT_READ, async (tx) => {
+      const canManageOcc = has(PERMISSIONS.OCCUPANT_MANAGE);
       const rows = await tx.propertyOccupancy.findMany({
         where: {
           tenantId,
           ...propFilter,
+          ...(!canManageOcc
+            ? ctx.allowedUnitIds !== null
+              ? { unitId: { in: ctx.allowedUnitIds } }
+              : { userId: ctx.userId }
+            : {}),
           isActive: true,
           user: {
             OR: [
@@ -228,7 +270,7 @@ export class SearchService {
         take: MAX_PER_GROUP,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         include: {
-          user: { select: { email: true, profile: { select: { fullName: true } } } },
+          user: { select: { id: true, email: true, profile: { select: { fullName: true } } } },
           unit: { select: { unitNumber: true } },
         },
       });
@@ -236,7 +278,7 @@ export class SearchService {
         id: o.id,
         title: o.user.profile?.fullName ?? o.user.email,
         subtitle: `Unit ${o.unit.unitNumber} · ${o.occupancyRole}`,
-        meta: o.user.email,
+        meta: canManageOcc || o.user.id === ctx.userId ? o.user.email : undefined,
       }));
     });
 

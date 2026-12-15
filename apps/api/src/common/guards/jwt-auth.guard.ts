@@ -15,6 +15,7 @@ import { AuthenticatedContext } from "@facility360/shared-types";
 import { ALLOW_RESTRICTED_TENANT_KEY, IS_PUBLIC_KEY } from "../decorators";
 import { PrismaService } from "../prisma.service";
 import { TenantDomainService } from "../../modules/organisations/tenant-domain.service";
+import { AuthorizationService } from "../../modules/auth/authorization.service";
 import { ACCESS_COOKIE_NAME, CSRF_COOKIE_NAME } from "../../modules/auth/session-security.service";
 
 export interface ServerAuthContext extends AuthenticatedContext {
@@ -22,7 +23,11 @@ export interface ServerAuthContext extends AuthenticatedContext {
   allowedBusinessUnitIds: string[] | null;
   allowedDepartmentIds: string[] | null;
   allowedUnitIds: string[] | null;
+  allowedBuildingIds?: string[] | null;
+  allowedFloorIds?: string[] | null;
   isSelfScopedOnly: boolean;
+  isAssignedResourceOnly?: boolean;
+  delegationCount?: number;
 }
 
 @Injectable()
@@ -32,7 +37,8 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
-    @Optional() private readonly domainService?: TenantDomainService
+    @Optional() private readonly domainService?: TenantDomainService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -286,100 +292,71 @@ export class JwtAuthGuard implements CanActivate {
         activeTenantId = activeMembership.tenantId;
       }
 
-      const relevantAssignments = user.roleAssignments.filter((a) =>
-        activeTenantId ? a.tenantId === activeTenantId : a.tenantId === null
-      );
-
-      const roles = Array.from(
-        new Set(relevantAssignments.map((a) => a.role.code))
-      );
-      const permissions = Array.from(
-        new Set(
-          relevantAssignments.flatMap((a) =>
-            a.role.rolePermissions.map((rp) => rp.permission.code)
-          )
-        )
-      );
-
+      let roles: string[];
+      let permissions: string[];
       let allowedPropertyIds: string[] | null = null;
       let allowedBusinessUnitIds: string[] | null = null;
       let allowedDepartmentIds: string[] | null = null;
       let allowedUnitIds: string[] | null = null;
+      let allowedBuildingIds: string[] | null = null;
+      let allowedFloorIds: string[] | null = null;
       let isSelfScopedOnly = false;
+      let isAssignedResourceOnly = false;
+      let requiresMfaByRole = false;
+      let delegationCount = 0;
 
-      if (activeTenantId) {
-        const scopes = relevantAssignments.flatMap((a) => a.scopes);
-        const hasOrgWideScope = scopes.some(
-          (s) =>
-            s.scopeType === ScopeType.ORGANISATION ||
-            s.scopeType === ScopeType.PLATFORM
+      if (this.authorizationService) {
+        const snapshot = await this.authorizationService.resolveEffectiveAuthorization(
+          user.id,
+          activeTenantId
         );
-        if (!hasOrgWideScope) {
-          const propIds = new Set<string>(
-            scopes
-              .filter((s) => s.scopeType === ScopeType.PROPERTY && s.scopeEntityId)
-              .map((s) => s.scopeEntityId as string)
+        roles = snapshot.roles;
+        permissions = snapshot.permissions;
+        allowedPropertyIds = snapshot.allowedPropertyIds;
+        allowedBusinessUnitIds = snapshot.allowedBusinessUnitIds;
+        allowedDepartmentIds = snapshot.allowedDepartmentIds;
+        allowedUnitIds = snapshot.allowedUnitIds;
+        allowedBuildingIds = snapshot.allowedBuildingIds;
+        allowedFloorIds = snapshot.allowedFloorIds;
+        isSelfScopedOnly = snapshot.isSelfScopedOnly;
+        isAssignedResourceOnly = snapshot.isAssignedResourceOnly;
+        requiresMfaByRole = snapshot.requiresMfa;
+        delegationCount = snapshot.delegationCount;
+      } else {
+        const now = new Date();
+        const relevantAssignments = user.roleAssignments.filter(
+          (a) =>
+            (activeTenantId ? a.tenantId === activeTenantId : a.tenantId === null) &&
+            a.isActive &&
+            !a.revokedAt &&
+            (!a.validFrom || a.validFrom <= now) &&
+            (!a.validUntil || a.validUntil > now)
+        );
+        roles = Array.from(new Set(relevantAssignments.map((a) => a.role.code)));
+        permissions = Array.from(
+          new Set(
+            relevantAssignments.flatMap((a) =>
+              a.role.rolePermissions.map((rp) => rp.permission.code)
+            )
+          )
+        );
+        requiresMfaByRole = relevantAssignments.some((a) => a.role.requiresMfa);
+
+        if (activeTenantId) {
+          const scopes = relevantAssignments.flatMap((a) => a.scopes);
+          const hasOrgWideScope = scopes.some(
+            (s) =>
+              s.scopeType === ScopeType.ORGANISATION ||
+              s.scopeType === ScopeType.PLATFORM
           );
-
-          const buIds = scopes
-            .filter((s) => s.scopeType === ScopeType.BUSINESS_UNIT && s.scopeEntityId)
-            .map((s) => s.scopeEntityId as string);
-          if (buIds.length > 0) {
-            allowedBusinessUnitIds = Array.from(new Set(buIds));
-            const buProps = await tx.property.findMany({
-              where: {
-                tenantId: activeTenantId,
-                OR: [
-                  { businessUnitId: { in: allowedBusinessUnitIds } },
-                  { portfolioId: { in: allowedBusinessUnitIds } },
-                ],
-                deletedAt: null,
-              },
-              select: { id: true },
-            });
-            for (const p of buProps) propIds.add(p.id);
+          if (!hasOrgWideScope) {
+            const propIds = new Set<string>(
+              scopes
+                .filter((s) => s.scopeType === ScopeType.PROPERTY && s.scopeEntityId)
+                .map((s) => s.scopeEntityId as string)
+            );
+            allowedPropertyIds = Array.from(propIds);
           }
-
-          const deptIds = scopes
-            .filter((s) => s.scopeType === ScopeType.DEPARTMENT && s.scopeEntityId)
-            .map((s) => s.scopeEntityId as string);
-          if (deptIds.length > 0) {
-            allowedDepartmentIds = Array.from(new Set(deptIds));
-            const depts = await tx.officeDepartment.findMany({
-              where: { tenantId: activeTenantId, id: { in: allowedDepartmentIds } },
-              select: { propertyId: true },
-            });
-            for (const d of depts) propIds.add(d.propertyId);
-          }
-
-          const unitIds = scopes
-            .filter((s) => s.scopeType === ScopeType.UNIT && s.scopeEntityId)
-            .map((s) => s.scopeEntityId as string);
-          if (unitIds.length > 0) {
-            allowedUnitIds = Array.from(new Set(unitIds));
-            const units = await tx.unit.findMany({
-              where: { tenantId: activeTenantId, id: { in: allowedUnitIds }, deletedAt: null },
-              select: { floor: { select: { building: { select: { propertyId: true } } } } },
-            });
-            for (const u of units) propIds.add(u.floor.building.propertyId);
-          }
-
-          if (
-            propIds.size === 0 &&
-            scopes.some((s) => s.scopeType === ScopeType.SELF)
-          ) {
-            isSelfScopedOnly = true;
-            const selfOccupancies = await tx.propertyOccupancy.findMany({
-              where: { tenantId: activeTenantId, userId: user.id, isActive: true, moveOutDate: null },
-              select: { propertyId: true, unitId: true },
-            });
-            for (const o of selfOccupancies) propIds.add(o.propertyId);
-            if (selfOccupancies.length > 0) {
-              allowedUnitIds = Array.from(new Set(selfOccupancies.map((o) => o.unitId)));
-            }
-          }
-
-          allowedPropertyIds = Array.from(propIds);
         }
       }
 
@@ -403,7 +380,7 @@ export class JwtAuthGuard implements CanActivate {
       const mfaEnrolmentRequired =
         enforcePrivilegedMfa &&
         !user.mfaEnabled &&
-        relevantAssignments.some((a) => a.role.requiresMfa) &&
+        requiresMfaByRole &&
         !request.path.startsWith("/api/v1/auth/");
       if (mfaEnrolmentRequired) {
         throw new ForbiddenException({
@@ -427,7 +404,11 @@ export class JwtAuthGuard implements CanActivate {
         allowedBusinessUnitIds,
         allowedDepartmentIds,
         allowedUnitIds,
+        allowedBuildingIds,
+        allowedFloorIds,
         isSelfScopedOnly,
+        isAssignedResourceOnly,
+        delegationCount,
       };
       return ctx;
     });

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { ComplaintPriority, SosStatus } from "@facility360/database";
+import { PERMISSIONS } from "@facility360/permissions";
 import {
   CreatePatrolCheckpointInput,
   CreateSlaPolicyInput,
@@ -121,12 +122,14 @@ export class OperationsSecurityService {
   async listSosEvents(ctx: ServerAuthContext, propertyId?: string) {
     const tenantId = requireTenantId(ctx);
     if (propertyId) assertPropertyAccess(ctx, propertyId);
+    const canMonitorAllSos = ctx.permissions.includes(PERMISSIONS.SOS_MANAGE);
 
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.sosEvent.findMany({
         where: {
           tenantId,
           ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+          ...(canMonitorAllSos ? {} : { triggeredById: ctx.userId }),
         },
         include: {
           property: { select: { id: true, name: true } },

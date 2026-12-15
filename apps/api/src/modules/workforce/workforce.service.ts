@@ -20,6 +20,7 @@ import {
   propertyScopeWhere,
   requireTenantId,
 } from "../../common/scope.helper";
+import { AuthorizationService } from "../auth/authorization.service";
 import { hashPassword, normalizeEmail, normalizePhone } from "../auth/password-policy.util";
 import { TokenVerificationService } from "../auth/token-verification.service";
 
@@ -43,20 +44,31 @@ function haversineMeters(
 export class WorkforceService {
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly tokenVerification?: TokenVerificationService
+    @Optional() private readonly tokenVerification?: TokenVerificationService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   async listEmployees(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
+    const canManageHr = hasAnyPermission(ctx.permissions, [
+      PERMISSIONS.WORKFORCE_MANAGE,
+      PERMISSIONS.EMPLOYEE_SALARY_READ,
+    ]);
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.employee.findMany({
-        where: { tenantId },
+        where: {
+          tenantId,
+          ...(ctx.allowedPropertyIds !== null
+            ? { primaryPropertyId: { in: ctx.allowedPropertyIds } }
+            : {}),
+          ...(!canManageHr && ctx.isSelfScopedOnly ? { userId: ctx.userId } : {}),
+        },
         include: {
           user: {
             select: {
               id: true,
-              email: true,
-              phone: true,
+              email: canManageHr,
+              phone: canManageHr,
               profile: { select: { fullName: true } },
             },
           },
@@ -69,12 +81,19 @@ export class WorkforceService {
   async createEmployee(ctx: ServerAuthContext, input: CreateEmployeeInput) {
     const tenantId = requireTenantId(ctx);
     if (input.primaryPropertyId) assertPropertyAccess(ctx, input.primaryPropertyId);
+    if (this.authorizationService) {
+      await this.authorizationService.assertCallerCanDelegateRoleOrPermissions(ctx, {
+        roleCode: input.roleCode,
+        scopeType: input.primaryPropertyId ? ScopeType.PROPERTY : ScopeType.ORGANISATION,
+        scopeEntityId: input.primaryPropertyId ?? null,
+      });
+    }
 
     const email = normalizeEmail(input.email);
     const phoneNormalized = input.phone ? normalizePhone(input.phone) : null;
     const tempHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
 
-    const result = await this.prisma.withPlatform(async (tx) => {
+    const result = await this.prisma.withTenant(tenantId, async (tx) => {
       const existingCode = await tx.employee.findUnique({
         where: { tenantId_employeeCode: { tenantId, employeeCode: input.employeeCode } },
       });
@@ -114,17 +133,27 @@ export class WorkforceService {
       if (role) {
         const assignment = await tx.userRoleAssignment.upsert({
           where: { tenantId_userId_roleId: { tenantId, userId: user.id, roleId: role.id } },
-          update: {},
+          update: { isActive: true, revokedAt: null },
           create: { tenantId, userId: user.id, roleId: role.id, assignedBy: ctx.userId },
         });
-        const existingScope = await tx.accessScope.findFirst({ where: { assignmentId: assignment.id } });
+        const targetScopeType = input.primaryPropertyId
+          ? ScopeType.PROPERTY
+          : ScopeType.ORGANISATION;
+        const targetEntityId = input.primaryPropertyId ?? tenantId;
+        const existingScope = await tx.accessScope.findFirst({
+          where: {
+            assignmentId: assignment.id,
+            scopeType: targetScopeType,
+            scopeEntityId: targetEntityId,
+          },
+        });
         if (!existingScope) {
           await tx.accessScope.create({
             data: {
               tenantId,
               assignmentId: assignment.id,
-              scopeType: input.primaryPropertyId ? ScopeType.PROPERTY : ScopeType.ORGANISATION,
-              scopeEntityId: input.primaryPropertyId ?? tenantId,
+              scopeType: targetScopeType,
+              scopeEntityId: targetEntityId,
             },
           });
         }
@@ -143,6 +172,8 @@ export class WorkforceService {
       });
       return { employee, user, createdNewUser };
     });
+
+    await this.authorizationService?.invalidateUserAccess(result.user.id, tenantId);
 
     if (
       (result.createdNewUser ||

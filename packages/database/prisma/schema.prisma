@@ -109,10 +109,24 @@ enum ScopeType {
   PLATFORM
   ORGANISATION
   BUSINESS_UNIT
+  BRANCH
+  PORTFOLIO
   PROPERTY
-  DEPARTMENT
+  SITE
+  BUILDING
+  BLOCK
+  FLOOR
   UNIT
+  DEPARTMENT
+  TEAM
   SELF
+  ASSIGNED_RESOURCE
+}
+
+enum PermissionSensitivity {
+  NORMAL
+  SENSITIVE
+  CRITICAL
 }
 
 enum SubscriptionStatus {
@@ -225,8 +239,10 @@ model User {
   feedRecipients       FeedPostRecipient[]  @relation("FeedRecipientUser")
   blockedByUsers       CommunityUserBlock[] @relation("BlockedUser")
   blockedUsers         CommunityUserBlock[] @relation("BlockerUser")
-  uploadedMedia        MediaAttachment[]    @relation("MediaUploader")
-  headedDepartments    OfficeDepartment[]   @relation("DepartmentHead")
+  uploadedMedia        MediaAttachment[]      @relation("MediaUploader")
+  headedDepartments    OfficeDepartment[]     @relation("DepartmentHead")
+  delegationsGranted   PermissionDelegation[] @relation("DelegationGrantor")
+  delegationsReceived  PermissionDelegation[] @relation("DelegationDelegate")
 
   @@index([phoneNormalized])
   @@map("users")
@@ -478,6 +494,8 @@ model Organisation {
   mediaAttachments    MediaAttachment[]
   uploadTokens        UploadToken[]
   storageUsage        TenantStorageUsage?
+  permissionDelegations  PermissionDelegation[]
+  approvalAuthorityRules ApprovalAuthorityRule[]
   storageAlertLogs    StorageAlertLog[]
   businessUnits       BusinessUnit[]
   branches            OrganisationBranch[]
@@ -536,32 +554,43 @@ model OrganisationInvitation {
 }
 
 model Role {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String?  @map("tenant_id") @db.Uuid
-  code        String   @db.VarChar(60)
-  name        String   @db.VarChar(100)
-  tier        RoleTier
-  requiresMfa Boolean  @default(false) @map("requires_mfa")
-  isSystem    Boolean  @default(false) @map("is_system")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id               String     @id @default(uuid()) @db.Uuid
+  tenantId         String?    @map("tenant_id") @db.Uuid
+  code             String     @db.VarChar(60)
+  name             String     @db.VarChar(100)
+  description      String?    @db.Text
+  tier             RoleTier
+  defaultScopeType ScopeType? @map("default_scope_type")
+  requiresMfa      Boolean    @default(false) @map("requires_mfa")
+  isSystem         Boolean    @default(false) @map("is_system")
+  isActive         Boolean    @default(true) @map("is_active")
+  createdBy        String?    @map("created_by") @db.Uuid
+  updatedBy        String?    @map("updated_by") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
 
-  organisation    Organisation?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organisation    Organisation?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   rolePermissions RolePermission[]
   assignments     UserRoleAssignment[]
+  delegations     PermissionDelegation[]
 
   @@unique([tenantId, code])
   @@map("roles")
 }
 
 model Permission {
-  id          String   @id @default(uuid()) @db.Uuid
-  code        String   @unique @db.VarChar(100)
-  domain      String   @db.VarChar(40)
-  resource    String   @db.VarChar(40)
-  action      String   @db.VarChar(40)
-  description String?
-  createdAt   DateTime @default(now()) @map("created_at")
+  id                 String                @id @default(uuid()) @db.Uuid
+  code               String                @unique @db.VarChar(100)
+  name               String?               @db.VarChar(120)
+  module             String?               @db.VarChar(60)
+  domain             String                @db.VarChar(40)
+  resource           String                @db.VarChar(40)
+  action             String                @db.VarChar(40)
+  description        String?
+  sensitivity        PermissionSensitivity @default(NORMAL)
+  isTenantAssignable Boolean               @default(true) @map("is_tenant_assignable")
+  isActive           Boolean               @default(true) @map("is_active")
+  createdAt          DateTime              @default(now()) @map("created_at")
 
   rolePermissions RolePermission[]
 
@@ -581,12 +610,19 @@ model RolePermission {
 }
 
 model UserRoleAssignment {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String?  @map("tenant_id") @db.Uuid
-  userId     String   @map("user_id") @db.Uuid
-  roleId     String   @map("role_id") @db.Uuid
-  assignedBy String?  @map("assigned_by") @db.Uuid
-  createdAt  DateTime @default(now()) @map("created_at")
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String?   @map("tenant_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  roleId           String    @map("role_id") @db.Uuid
+  assignedBy       String?   @map("assigned_by") @db.Uuid
+  validFrom        DateTime? @map("valid_from")
+  validUntil       DateTime? @map("valid_until")
+  revokedAt        DateTime? @map("revoked_at")
+  revokedBy        String?   @map("revoked_by") @db.Uuid
+  revocationReason String?   @map("revocation_reason") @db.Text
+  isActive         Boolean   @default(true) @map("is_active")
+  approvalLimitInr Decimal?  @map("approval_limit_inr") @db.Decimal(14, 2)
+  createdAt        DateTime  @default(now()) @map("created_at")
 
   organisation Organisation? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -610,6 +646,55 @@ model AccessScope {
 
   @@index([tenantId, scopeType, scopeEntityId])
   @@map("access_scopes")
+}
+
+model PermissionDelegation {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  delegatorUserId String    @map("delegator_user_id") @db.Uuid
+  delegateUserId  String    @map("delegate_user_id") @db.Uuid
+  roleId          String?   @map("role_id") @db.Uuid
+  permissionCodes String[]  @map("permission_codes")
+  scopeType       ScopeType @default(ORGANISATION) @map("scope_type")
+  scopeEntityId   String?   @map("scope_entity_id") @db.Uuid
+  reason          String    @db.Text
+  startsAt        DateTime  @map("starts_at")
+  endsAt          DateTime  @map("ends_at")
+  revokedAt       DateTime? @map("revoked_at")
+  revokedBy       String?   @map("revoked_by") @db.Uuid
+  approvedBy      String?   @map("approved_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  organisation  Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  delegatorUser User         @relation("DelegationGrantor", fields: [delegatorUserId], references: [id], onDelete: Cascade)
+  delegateUser  User         @relation("DelegationDelegate", fields: [delegateUserId], references: [id], onDelete: Cascade)
+  role          Role?        @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, delegateUserId, revokedAt, endsAt])
+  @@map("permission_delegations")
+}
+
+model ApprovalAuthorityRule {
+  id                    String    @id @default(uuid()) @db.Uuid
+  tenantId              String    @map("tenant_id") @db.Uuid
+  module                String    @db.VarChar(60)
+  action                String    @db.VarChar(40)
+  minAmountInr          Decimal   @default(0) @map("min_amount_inr") @db.Decimal(14, 2)
+  maxAmountInr          Decimal?  @map("max_amount_inr") @db.Decimal(14, 2)
+  requiredRoleCode      String?   @map("required_role_code") @db.VarChar(60)
+  requiredPermission    String    @map("required_permission") @db.VarChar(100)
+  preventSelfApproval   Boolean   @default(true) @map("prevent_self_approval")
+  requireSecondApprover Boolean   @default(false) @map("require_second_approver")
+  scopeType             ScopeType @default(ORGANISATION) @map("scope_type")
+  isActive              Boolean   @default(true) @map("is_active")
+  createdBy             String?   @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, module, action, isActive])
+  @@map("approval_authority_rules")
 }
 
 model LoginAuditLog {

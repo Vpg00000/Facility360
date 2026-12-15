@@ -18,6 +18,7 @@ import { AuditService } from "./modules/audit/audit.service";
 import { AuthController } from "./modules/auth/auth.controller";
 import { AuthNotificationsService } from "./modules/auth/auth-notifications.service";
 import { AuthService } from "./modules/auth/auth.service";
+import { AuthorizationService } from "./modules/auth/authorization.service";
 import { SessionSecurityService } from "./modules/auth/session-security.service";
 import { TokenVerificationService } from "./modules/auth/token-verification.service";
 import { CommunityController } from "./modules/community/community.controller";
@@ -32,6 +33,8 @@ import { OperationsSecurityController } from "./modules/operations-security/oper
 import { OperationsSecurityService } from "./modules/operations-security/operations-security.service";
 import { OrganisationsController } from "./modules/organisations/organisations.controller";
 import { OrganisationsService } from "./modules/organisations/organisations.service";
+import { RbacController } from "./modules/organisations/rbac.controller";
+import { RbacService } from "./modules/organisations/rbac.service";
 import { TenantDomainService } from "./modules/organisations/tenant-domain.service";
 import { PlatformController } from "./modules/platform/platform.controller";
 import { PlatformService } from "./modules/platform/platform.service";
@@ -88,6 +91,7 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     AuthController,
     PlatformController,
     OrganisationsController,
+    RbacController,
     PropertiesController,
     OccupantsController,
     VisitorsController,
@@ -119,12 +123,14 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     RealtimePublisher,
     AuditService,
     AuthNotificationsService,
+    AuthorizationService,
     SessionSecurityService,
     TokenVerificationService,
     EntitlementService,
     AuthService,
     PlatformService,
     OrganisationsService,
+    RbacService,
     TenantDomainService,
     PropertiesService,
     OccupantsService,

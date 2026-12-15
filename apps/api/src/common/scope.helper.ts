@@ -70,3 +70,34 @@ export function departmentScopeWhere(ctx: ServerAuthContext) {
   if (ctx.allowedDepartmentIds === null) return {};
   return { departmentId: { in: ctx.allowedDepartmentIds } };
 }
+
+export function assertUnitAccess(
+  ctx: ServerAuthContext,
+  unitId: string | null | undefined
+): void {
+  if (ctx.allowedUnitIds === null) return;
+  if (!unitId || !ctx.allowedUnitIds.includes(unitId)) {
+    throw new ForbiddenException({
+      code: "UNIT_ACCESS_DENIED",
+      message: "You do not have access to this unit",
+    });
+  }
+}
+
+export function assertDepartmentAccess(
+  ctx: ServerAuthContext,
+  departmentId: string | null | undefined
+): void {
+  if (ctx.allowedDepartmentIds === null) return;
+  if (!departmentId || !ctx.allowedDepartmentIds.includes(departmentId)) {
+    throw new ForbiddenException({
+      code: "DEPARTMENT_ACCESS_DENIED",
+      message: "You do not have access to this department",
+    });
+  }
+}
+
+export function buildingScopeWhere(ctx: ServerAuthContext) {
+  if (ctx.allowedBuildingIds === null) return {};
+  return { buildingId: { in: ctx.allowedBuildingIds } };
+}

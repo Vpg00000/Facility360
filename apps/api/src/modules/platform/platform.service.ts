@@ -17,6 +17,7 @@ import {
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { AuthorizationService } from "../auth/authorization.service";
 import { SessionSecurityService } from "../auth/session-security.service";
 import { StorageService } from "../storage/storage.service";
 
@@ -26,7 +27,8 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     @Optional() private readonly storageService?: StorageService,
-    @Optional() private readonly sessionSecurity?: SessionSecurityService
+    @Optional() private readonly sessionSecurity?: SessionSecurityService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   async getDashboard() {
@@ -573,6 +575,8 @@ export class PlatformService {
       return { fromStatus: org.status, updated };
     });
 
+    await this.authorizationService?.invalidateTenantAccess(organisationId);
+
     await this.auditService.record({
       tenantId: organisationId,
       actorId,
@@ -727,6 +731,7 @@ export class PlatformService {
     if ((action === "LOCK" || action === "SUSPEND") && this.sessionSecurity) {
       await this.sessionSecurity.revokeAllUserSessions(userId, `PLATFORM_${action}`);
     }
+    await this.authorizationService?.invalidateUserAccess(userId);
 
     await this.auditService.record({
       actorId,
@@ -750,6 +755,19 @@ export class PlatformService {
       metadata: { revokedCount: res.revokedCount },
     });
     return res;
+  }
+
+  async listPlatformRoles() {
+    return this.prisma.withPlatform((tx) =>
+      tx.role.findMany({
+        where: { tenantId: null, tier: "PLATFORM" },
+        include: {
+          rolePermissions: { include: { permission: true } },
+          _count: { select: { assignments: { where: { isActive: true, revokedAt: null } } } },
+        },
+        orderBy: { name: "asc" },
+      })
+    );
   }
 
   async listRecentAuditLogs(limit = 50) {

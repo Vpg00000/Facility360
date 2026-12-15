@@ -170,7 +170,10 @@ export const createCustomRoleSchema = z.object({
     .max(60)
     .regex(/^[A-Z0-9_]+$/),
   name: z.string().min(2).max(100),
+  description: z.string().max(500).optional(),
   tier: z.enum(["ORGANISATION", "PROPERTY", "WORKFORCE", "OCCUPANT"]),
+  defaultScopeType: z.nativeEnum(ScopeType).optional(),
+  requiresMfa: z.boolean().optional(),
   permissionCodes: z.array(z.string()).min(1),
 });
 
@@ -1104,6 +1107,9 @@ export const assignMemberRoleSchema = z.object({
   roleCode: z.string().min(2).max(60),
   scopeType: z.nativeEnum(ScopeType).default(ScopeType.ORGANISATION),
   scopeEntityId: z.string().uuid().optional(),
+  validFrom: z.string().datetime().optional(),
+  validUntil: z.string().datetime().optional(),
+  approvalLimitInr: z.number().nonnegative().max(1000000000).optional(),
 });
 
 export const updateOrganisationProfileSchema = z.object({
@@ -1347,6 +1353,89 @@ export type UpdateOrganisationBranchInput = z.infer<typeof updateOrganisationBra
 export type CreateOrganisationDepartmentInput = z.infer<typeof createOrganisationDepartmentSchema>;
 export type UpdateOrganisationDepartmentInput = z.infer<typeof updateOrganisationDepartmentSchema>;
 export type CreateTenantDomainInput = z.infer<typeof createTenantDomainSchema>;
+
+// ==========================================
+// MASTER PROMPT 04: RBAC, ABAC, DELEGATIONS & APPROVAL AUTHORITY
+// ==========================================
+
+export const updateCustomRoleSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  description: z.string().max(500).optional().nullable(),
+  tier: z.enum(["ORGANISATION", "PROPERTY", "WORKFORCE", "OCCUPANT"]).optional(),
+  defaultScopeType: z.nativeEnum(ScopeType).optional().nullable(),
+  requiresMfa: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  permissionCodes: z.array(z.string()).min(1).optional(),
+});
+
+export const cloneRoleSchema = z.object({
+  code: z
+    .string()
+    .min(3)
+    .max(60)
+    .regex(/^[A-Z0-9_]+$/),
+  name: z.string().min(2).max(100),
+  description: z.string().max(500).optional(),
+});
+
+export const scopeEntrySchema = z.object({
+  scopeType: z.nativeEnum(ScopeType),
+  scopeEntityId: z.string().uuid().optional().nullable(),
+});
+
+export const updateAssignmentScopesSchema = z.object({
+  scopes: z.array(scopeEntrySchema).min(1),
+  validFrom: z.string().datetime().optional().nullable(),
+  validUntil: z.string().datetime().optional().nullable(),
+  approvalLimitInr: z.number().nonnegative().max(1000000000).optional().nullable(),
+});
+
+export const revokeRoleAssignmentSchema = z.object({
+  reason: z.string().max(500).optional(),
+});
+
+export const createDelegationSchema = z.object({
+  delegateUserId: z.string().uuid(),
+  roleId: z.string().uuid().optional(),
+  permissionCodes: z.array(z.string().min(3)).min(1),
+  scopeType: z.nativeEnum(ScopeType).default(ScopeType.ORGANISATION),
+  scopeEntityId: z.string().uuid().optional().nullable(),
+  reason: z.string().min(3).max(500),
+  startsAt: z.string().datetime().optional(),
+  endsAt: z.string().datetime(),
+});
+
+export const upsertApprovalRuleSchema = z.object({
+  module: z.enum(["PROCUREMENT", "FINANCE", "EXPENSE", "WORK_ORDER", "EVENT", "AMENITY"]),
+  action: z.enum(["APPROVE", "REFUND", "RELEASE_PAYMENT", "CLOSE"]),
+  minAmountInr: z.number().nonnegative().default(0),
+  maxAmountInr: z.number().nonnegative().optional().nullable(),
+  requiredRoleCode: z.string().max(60).optional().nullable(),
+  requiredPermission: z.string().min(3).max(100),
+  preventSelfApproval: z.boolean().default(true),
+  requireSecondApprover: z.boolean().default(false),
+  scopeType: z.nativeEnum(ScopeType).default(ScopeType.ORGANISATION),
+  isActive: z.boolean().default(true),
+});
+
+export const evaluateAccessSchema = z.object({
+  permission: z.string().min(3).max(100),
+  propertyId: z.string().uuid().optional(),
+  unitId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  resourceOwnerId: z.string().uuid().optional(),
+  assignedToId: z.string().uuid().optional(),
+  amountInr: z.number().nonnegative().optional(),
+  creatorUserId: z.string().uuid().optional(),
+});
+
+export type UpdateCustomRoleInput = z.infer<typeof updateCustomRoleSchema>;
+export type CloneRoleInput = z.infer<typeof cloneRoleSchema>;
+export type UpdateAssignmentScopesInput = z.infer<typeof updateAssignmentScopesSchema>;
+export type RevokeRoleAssignmentInput = z.infer<typeof revokeRoleAssignmentSchema>;
+export type CreateDelegationInput = z.infer<typeof createDelegationSchema>;
+export type UpsertApprovalRuleInput = z.infer<typeof upsertApprovalRuleSchema>;
+export type EvaluateAccessInput = z.infer<typeof evaluateAccessSchema>;
 
 
 

@@ -7,9 +7,18 @@ describe("Authentication routing & token storage hardening", () => {
   it("routes each role category cleanly via centralized resolvePostLoginRoute", () => {
     expect(resolvePostLoginRoute({ isPlatformUser: true, roles: ["ORG_OWNER"] })).toBe("/super-admin");
     expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["ORG_OWNER"] })).toBe("/org-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["ORG_DIRECTOR"] })).toBe("/org-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["ORG_GM"] })).toBe("/org-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["ORG_HR_MANAGER"] })).toBe("/org-admin");
     expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["PROPERTY_MANAGER"] })).toBe("/property-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["FACILITY_MANAGER"] })).toBe("/property-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["RECEPTIONIST"] })).toBe("/property-admin");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["COMMITTEE_MEMBER"] })).toBe("/property-admin");
     expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["TECHNICIAN"] })).toBe("/workforce");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["STOREKEEPER"] })).toBe("/workforce");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["CONTRACTOR"] })).toBe("/workforce");
     expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["RESIDENT"] })).toBe("/portal");
+    expect(resolvePostLoginRoute({ isPlatformUser: false, roles: ["TENANT"] })).toBe("/portal");
   });
 
   it("never stores access or refresh tokens in browser localStorage", () => {

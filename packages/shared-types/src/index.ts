@@ -10,10 +10,18 @@ export enum ScopeType {
   PLATFORM = "PLATFORM",
   ORGANISATION = "ORGANISATION",
   BUSINESS_UNIT = "BUSINESS_UNIT",
+  BRANCH = "BRANCH",
+  PORTFOLIO = "PORTFOLIO",
   PROPERTY = "PROPERTY",
-  DEPARTMENT = "DEPARTMENT",
+  SITE = "SITE",
+  BUILDING = "BUILDING",
+  BLOCK = "BLOCK",
+  FLOOR = "FLOOR",
   UNIT = "UNIT",
+  DEPARTMENT = "DEPARTMENT",
+  TEAM = "TEAM",
   SELF = "SELF",
+  ASSIGNED_RESOURCE = "ASSIGNED_RESOURCE",
 }
 
 export enum OrganisationStatus {
@@ -301,4 +309,5 @@ export interface AuthenticatedContext {
   roles: string[];
   permissions: string[];
   sessionId?: string;
+  delegationCount?: number;
 }

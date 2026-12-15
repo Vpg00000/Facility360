@@ -8,6 +8,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:verify-rls": "tsx scripts/verify-rls-coverage.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

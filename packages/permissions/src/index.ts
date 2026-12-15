@@ -1,4 +1,4 @@
-import { RoleTier } from "@facility360/shared-types";
+import { RoleTier, ScopeType } from "@facility360/shared-types";
 
 export const PERMISSIONS = {
   // Platform level (Facility360 Technologies Pvt. Ltd.)
@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   PLATFORM_DOMAINS_MANAGE: "platform:domains:manage",
   PLATFORM_USERS_MANAGE: "platform:users:manage",
   PLATFORM_SECURITY_READ: "platform:security:read",
+  PLATFORM_CONFIG_MANAGE: "platform:config:manage",
 
   // Organisation & IAM
   ORG_PROFILE_READ: "org:profile:read",
@@ -29,6 +30,8 @@ export const PERMISSIONS = {
   ORG_MEMBERS_MANAGE: "org:members:manage",
   ORG_ROLES_READ: "org:roles:read",
   ORG_ROLES_MANAGE: "org:roles:manage",
+  DELEGATION_MANAGE: "org:delegations:manage",
+  APPROVAL_RULES_MANAGE: "org:approvals:manage",
   ORG_CLIENTS_READ: "org:clients:read",
   ORG_CLIENTS_MANAGE: "org:clients:manage",
   ORG_CONTRACTS_READ: "org:contracts:read",
@@ -51,7 +54,14 @@ export const PERMISSIONS = {
   OCCUPANT_MANAGE: "occ:occupants:manage",
   VISITOR_READ: "sec:visitors:read",
   VISITOR_CREATE: "sec:visitors:create",
+  VISITOR_APPROVE: "sec:visitors:approve",
   VISITOR_CHECKIN: "sec:visitors:update",
+
+  // Security & Incidents
+  INCIDENT_READ: "sec:incidents:read",
+  INCIDENT_CREATE: "sec:incidents:create",
+  INCIDENT_INVESTIGATE: "sec:incidents:update",
+  INCIDENT_CLOSE: "sec:incidents:close",
 
   // Operations (Complaints, Work Orders, PM, Housekeeping)
   COMPLAINT_READ: "ops:complaints:read",
@@ -62,11 +72,15 @@ export const PERMISSIONS = {
   WORK_ORDER_MANAGE: "ops:work_orders:manage",
   WORK_ORDER_ASSIGN: "ops:work_orders:assign",
   WORK_ORDER_EXECUTE: "ops:work_orders:update",
+  WORK_ORDER_APPROVE: "ops:work_orders:approve",
+  WORK_ORDER_CLOSE: "ops:work_orders:close",
 
   // Finance & Billing
   FINANCE_VIEW: "fin:ledger:view_financial",
   FINANCE_INVOICE_CREATE: "fin:invoices:create",
   FINANCE_INVOICE_APPROVE: "fin:invoices:approve",
+  FINANCE_PAYMENT_RECORD: "fin:payments:create",
+  FINANCE_REFUND: "fin:payments:refund",
   FINANCE_EXPORT: "fin:reports:export",
 
   // Events, Notices & Amenities
@@ -90,7 +104,9 @@ export const PERMISSIONS = {
   HOUSEKEEPING_MANAGE: "ops:housekeeping:manage",
   WORKFORCE_READ: "hr:workforce:read",
   WORKFORCE_MANAGE: "hr:workforce:manage",
+  EMPLOYEE_SALARY_READ: "hr:workforce:view_sensitive",
   ATTENDANCE_CHECKIN: "hr:attendance:create",
+  ATTENDANCE_APPROVE: "hr:attendance:approve",
   SLA_MANAGE: "ops:sla:manage",
   SECURITY_PATROL: "sec:patrol:create",
   SOS_MANAGE: "sec:sos:manage",
@@ -119,7 +135,7 @@ export const PERMISSIONS = {
   MEDIA_READ: "media:uploads:read",
   STORAGE_ADMIN: "media:storage:manage",
 
-  // Notifications & Privacy (remediation)
+  // Notifications & Privacy
   NOTIFICATIONS_SEND: "notifications:messages:send",
   NOTIFICATIONS_BROADCAST: "notifications:broadcasts:create",
   ORG_PRIVACY_MANAGE: "org:privacy:manage",
@@ -128,20 +144,172 @@ export const PERMISSIONS = {
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+export type PermissionSensitivity = "NORMAL" | "SENSITIVE" | "CRITICAL";
+
+export interface PermissionMetadata {
+  code: string;
+  name: string;
+  module: string;
+  domain: string;
+  resource: string;
+  action: string;
+  description: string;
+  sensitivity: PermissionSensitivity;
+  isTenantAssignable: boolean;
+  requiresMfaForAction: boolean;
+  delegatable: boolean;
+}
+
+const DOMAIN_MODULE_LABELS: Record<string, string> = {
+  platform: "Platform Administration",
+  org: "Organisation & IAM",
+  property: "Properties & Structure",
+  occ: "Residents & Occupants",
+  sec: "Security, Visitors & Incidents",
+  ops: "Operations, Maintenance & Assets",
+  fin: "Finance & Maintenance Billing",
+  comm: "Community, Events & Amenities",
+  hr: "Workforce & HR",
+  workplace: "Workplace & Office",
+  proc: "Vendors & Procurement",
+  inv: "Inventory & Stores",
+  media: "Documents & Media",
+  notifications: "Communications & Alerts",
+};
+
+const CRITICAL_CODES = new Set<string>([
+  PERMISSIONS.PLATFORM_ORGS_APPROVE,
+  PERMISSIONS.PLATFORM_ORGS_MANAGE,
+  PERMISSIONS.PLATFORM_PLANS_MANAGE,
+  PERMISSIONS.PLATFORM_ENTITLEMENTS_MANAGE,
+  PERMISSIONS.PLATFORM_BILLING_MANAGE,
+  PERMISSIONS.PLATFORM_SUPPORT_IMPERSONATE,
+  PERMISSIONS.PLATFORM_USERS_MANAGE,
+  PERMISSIONS.PLATFORM_PRIVACY_MANAGE,
+  PERMISSIONS.PLATFORM_CONFIG_MANAGE,
+  PERMISSIONS.ORG_ROLES_MANAGE,
+  PERMISSIONS.ORG_MEMBERS_MANAGE,
+  PERMISSIONS.ORG_DOMAINS_MANAGE,
+  PERMISSIONS.ORG_PRIVACY_APPROVE,
+  PERMISSIONS.APPROVAL_RULES_MANAGE,
+  PERMISSIONS.FINANCE_INVOICE_APPROVE,
+  PERMISSIONS.FINANCE_REFUND,
+  PERMISSIONS.FINANCE_EXPORT,
+  PERMISSIONS.EMPLOYEE_SALARY_READ,
+  PERMISSIONS.PROPERTY_DELETE,
+]);
+
+const SENSITIVE_CODES = new Set<string>([
+  PERMISSIONS.PLATFORM_KYC_REVIEW,
+  PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
+  PERMISSIONS.PLATFORM_AUDIT_READ,
+  PERMISSIONS.PLATFORM_SECURITY_READ,
+  PERMISSIONS.PLATFORM_BILLING_READ,
+  PERMISSIONS.ORG_KYC_MANAGE,
+  PERMISSIONS.ORG_SUBSCRIPTION_MANAGE,
+  PERMISSIONS.ORG_SETTINGS_MANAGE,
+  PERMISSIONS.ORG_AUDIT_READ,
+  PERMISSIONS.ORG_PRIVACY_MANAGE,
+  PERMISSIONS.DELEGATION_MANAGE,
+  PERMISSIONS.FINANCE_VIEW,
+  PERMISSIONS.FINANCE_PAYMENT_RECORD,
+  PERMISSIONS.FINANCE_INVOICE_CREATE,
+  PERMISSIONS.PROCUREMENT_APPROVE,
+  PERMISSIONS.ATTENDANCE_APPROVE,
+  PERMISSIONS.WORKFORCE_MANAGE,
+  PERMISSIONS.INCIDENT_INVESTIGATE,
+  PERMISSIONS.INCIDENT_CLOSE,
+  PERMISSIONS.SOS_MANAGE,
+  PERMISSIONS.STORAGE_ADMIN,
+]);
+
+function formatSegment(value: string): string {
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function derivePermissionMetadata(code: string): PermissionMetadata {
+  const [domain = "core", resource = "resource", action = "read"] = code.split(":");
+  const module = DOMAIN_MODULE_LABELS[domain] ?? formatSegment(domain);
+  const isPlatform = domain === "platform";
+  const sensitivity: PermissionSensitivity = CRITICAL_CODES.has(code)
+    ? "CRITICAL"
+    : SENSITIVE_CODES.has(code)
+      ? "SENSITIVE"
+      : "NORMAL";
+  const name = `${formatSegment(resource)}: ${formatSegment(action)}`;
+  const description =
+    sensitivity === "CRITICAL"
+      ? `High-impact action (${code}) requiring strict scope, approval or MFA policy enforcement.`
+      : sensitivity === "SENSITIVE"
+        ? `Restricted business operation (${code}) scoped to authorised members.`
+        : `Standard operational capability (${code}).`;
+
+  return {
+    code,
+    name,
+    module,
+    domain,
+    resource,
+    action,
+    description,
+    sensitivity,
+    isTenantAssignable: !isPlatform,
+    requiresMfaForAction: sensitivity === "CRITICAL",
+    delegatable: !isPlatform && code !== PERMISSIONS.ORG_ROLES_MANAGE && code !== PERMISSIONS.ORG_PRIVACY_APPROVE,
+  };
+}
+
+export const PERMISSION_CATALOGUE: readonly PermissionMetadata[] = Object.values(PERMISSIONS).map(
+  derivePermissionMetadata
+);
+
+const PERMISSION_META_BY_CODE = new Map(PERMISSION_CATALOGUE.map((p) => [p.code, p]));
+
+export function getPermissionMetadata(code: string): PermissionMetadata | undefined {
+  return PERMISSION_META_BY_CODE.get(code);
+}
+
+export function isSensitivePermission(code: string): boolean {
+  const meta = PERMISSION_META_BY_CODE.get(code);
+  return meta ? meta.sensitivity !== "NORMAL" : true;
+}
+
+export function listTenantAssignablePermissions(): PermissionMetadata[] {
+  return PERMISSION_CATALOGUE.filter((p) => p.isTenantAssignable);
+}
+
+export function groupPermissionsByModule(includePlatform = false): Record<string, PermissionMetadata[]> {
+  const groups: Record<string, PermissionMetadata[]> = {};
+  for (const perm of PERMISSION_CATALOGUE) {
+    if (!includePlatform && !perm.isTenantAssignable) continue;
+    if (!groups[perm.module]) groups[perm.module] = [];
+    groups[perm.module].push(perm);
+  }
+  return groups;
+}
 
 export interface RoleDefinition {
   code: string;
   name: string;
+  description: string;
   tier: RoleTier;
+  defaultScopeType: ScopeType;
   requiresMfa: boolean;
   permissions: readonly string[];
 }
 
 export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
+  // =========================================================================
+  // 1. PLATFORM TIER (6 Roles — Facility360 Technologies Private Limited)
+  // =========================================================================
   {
     code: "PLATFORM_SUPER_ADMIN",
     name: "Platform Super Admin",
+    description: "Highest-level SaaS operator managing platform config, plans, tenants, security and platform admins.",
     tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
     requiresMfa: true,
     permissions: [
       PERMISSIONS.PLATFORM_ORGS_READ,
@@ -159,15 +327,19 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
       PERMISSIONS.PLATFORM_USERS_MANAGE,
       PERMISSIONS.PLATFORM_SECURITY_READ,
+      PERMISSIONS.PLATFORM_CONFIG_MANAGE,
     ],
   },
   {
     code: "PLATFORM_ADMIN",
     name: "Platform Admin",
+    description: "Platform operations & tenant onboarding administrator within approved policy limits.",
     tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
     requiresMfa: true,
     permissions: [
       PERMISSIONS.PLATFORM_ORGS_READ,
+      PERMISSIONS.PLATFORM_ORGS_MANAGE,
       PERMISSIONS.PLATFORM_ORGS_APPROVE,
       PERMISSIONS.PLATFORM_HEALTH_READ,
       PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
@@ -177,109 +349,151 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "PLATFORM_BILLING_ADMIN",
+    name: "Platform Billing Admin",
+    description: "Manages SaaS subscriptions, plans, entitlements, invoices and payment reconciliation.",
+    tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.PLATFORM_ORGS_READ,
+      PERMISSIONS.PLATFORM_PLANS_MANAGE,
+      PERMISSIONS.PLATFORM_ENTITLEMENTS_MANAGE,
+      PERMISSIONS.PLATFORM_BILLING_READ,
+      PERMISSIONS.PLATFORM_BILLING_MANAGE,
+    ],
+  },
+  {
+    code: "PLATFORM_CUSTOMER_SUPPORT",
+    name: "Platform Customer Support",
+    description: "Manages customer support tickets, tenant onboarding assistance and audited diagnostic support.",
+    tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.PLATFORM_ORGS_READ,
+      PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
+      PERMISSIONS.PLATFORM_SUPPORT_IMPERSONATE,
+      PERMISSIONS.PLATFORM_HEALTH_READ,
+    ],
+  },
+  {
+    code: "PLATFORM_TECH_SUPPORT",
+    name: "Platform Technical Support",
+    description: "Monitors platform health, infrastructure telemetry, background jobs and integration diagnostics.",
+    tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.PLATFORM_ORGS_READ,
+      PERMISSIONS.PLATFORM_HEALTH_READ,
+      PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
+      PERMISSIONS.PLATFORM_SECURITY_READ,
+    ],
+  },
+  {
     code: "PLATFORM_AUDITOR",
     name: "Platform Auditor",
+    description: "Read-only compliance & audit log reviewer across platform administrative activity.",
     tier: RoleTier.PLATFORM,
+    defaultScopeType: ScopeType.PLATFORM,
     requiresMfa: true,
     permissions: [
       PERMISSIONS.PLATFORM_ORGS_READ,
       PERMISSIONS.PLATFORM_AUDIT_READ,
       PERMISSIONS.PLATFORM_HEALTH_READ,
+      PERMISSIONS.PLATFORM_SECURITY_READ,
+      PERMISSIONS.PLATFORM_BILLING_READ,
     ],
   },
+
+  // =========================================================================
+  // 2. ORGANISATION TIER (8 Roles)
+  // =========================================================================
   {
     code: "ORG_OWNER",
     name: "Organisation Owner",
+    description: "Primary tenant owner with full delegated organisation authority within SaaS platform boundaries.",
     tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
+    requiresMfa: true,
+    permissions: Object.values(PERMISSIONS).filter((p) => !p.startsWith("platform:")),
+  },
+  {
+    code: "ORG_DIRECTOR",
+    name: "Organisation Director",
+    description: "Executive oversight across properties, contracts, financials and organisational performance.",
+    tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
     requiresMfa: true,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
-      PERMISSIONS.ORG_PROFILE_UPDATE,
-      PERMISSIONS.ORG_SETTINGS_MANAGE,
-      PERMISSIONS.ORG_KYC_MANAGE,
-      PERMISSIONS.ORG_DOMAINS_MANAGE,
+      PERMISSIONS.ORG_MEMBERS_READ,
+      PERMISSIONS.ORG_ROLES_READ,
+      PERMISSIONS.ORG_CLIENTS_READ,
+      PERMISSIONS.ORG_CONTRACTS_READ,
+      PERMISSIONS.ORG_SUBSCRIPTION_READ,
+      PERMISSIONS.ORG_AUDIT_READ,
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.FINANCE_VIEW,
+      PERMISSIONS.FINANCE_EXPORT,
+      PERMISSIONS.WORK_ORDER_READ,
+      PERMISSIONS.WORK_ORDER_APPROVE,
+      PERMISSIONS.COMPLAINT_READ,
+      PERMISSIONS.PROCUREMENT_READ,
+      PERMISSIONS.PROCUREMENT_APPROVE,
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.ASSET_READ,
+      PERMISSIONS.SLA_MANAGE,
+    ],
+  },
+  {
+    code: "ORG_GM",
+    name: "Organisation General Manager",
+    description: "Overall cross-property general management, operational approvals and hierarchy supervision.",
+    tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.ORG_PROFILE_READ,
       PERMISSIONS.ORG_HIERARCHY_MANAGE,
       PERMISSIONS.ORG_MEMBERS_READ,
-      PERMISSIONS.ORG_MEMBERS_MANAGE,
       PERMISSIONS.ORG_ROLES_READ,
-      PERMISSIONS.ORG_ROLES_MANAGE,
       PERMISSIONS.ORG_CLIENTS_READ,
       PERMISSIONS.ORG_CLIENTS_MANAGE,
       PERMISSIONS.ORG_CONTRACTS_READ,
-      PERMISSIONS.ORG_CONTRACTS_MANAGE,
-      PERMISSIONS.ORG_SUBSCRIPTION_READ,
-      PERMISSIONS.ORG_SUBSCRIPTION_MANAGE,
       PERMISSIONS.ORG_AUDIT_READ,
-      PERMISSIONS.ORG_PRIVACY_MANAGE,
-      PERMISSIONS.ORG_PRIVACY_APPROVE,
-      PERMISSIONS.NOTIFICATIONS_SEND,
-      PERMISSIONS.NOTIFICATIONS_BROADCAST,
+      PERMISSIONS.DELEGATION_MANAGE,
       PERMISSIONS.PROPERTY_READ,
       PERMISSIONS.PROPERTY_CREATE,
       PERMISSIONS.PROPERTY_UPDATE,
-      PERMISSIONS.PROPERTY_DELETE,
       PERMISSIONS.PROPERTY_STRUCTURE_MANAGE,
-      PERMISSIONS.PROPERTY_DOCS_READ,
-      PERMISSIONS.PROPERTY_DOCS_MANAGE,
-      PERMISSIONS.OCCUPANT_READ,
-      PERMISSIONS.OCCUPANT_MANAGE,
-      PERMISSIONS.VISITOR_READ,
-      PERMISSIONS.VISITOR_CREATE,
-      PERMISSIONS.VISITOR_CHECKIN,
       PERMISSIONS.COMPLAINT_READ,
-      PERMISSIONS.COMPLAINT_CREATE,
       PERMISSIONS.COMPLAINT_ASSIGN,
       PERMISSIONS.COMPLAINT_APPROVE,
       PERMISSIONS.WORK_ORDER_READ,
       PERMISSIONS.WORK_ORDER_MANAGE,
       PERMISSIONS.WORK_ORDER_ASSIGN,
-      PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.WORK_ORDER_APPROVE,
+      PERMISSIONS.WORK_ORDER_CLOSE,
       PERMISSIONS.FINANCE_VIEW,
-      PERMISSIONS.FINANCE_INVOICE_CREATE,
-      PERMISSIONS.FINANCE_INVOICE_APPROVE,
-      PERMISSIONS.FINANCE_EXPORT,
-      PERMISSIONS.EVENT_READ,
-      PERMISSIONS.EVENT_CREATE,
-      PERMISSIONS.EVENT_REGISTER,
-      PERMISSIONS.EVENT_APPROVE,
-      PERMISSIONS.NOTICE_READ,
-      PERMISSIONS.NOTICE_MANAGE,
-      PERMISSIONS.AMENITY_READ,
-      PERMISSIONS.AMENITY_BOOK,
-      PERMISSIONS.AMENITY_MANAGE,
-      PERMISSIONS.ASSET_READ,
-      PERMISSIONS.ASSET_MANAGE,
-      PERMISSIONS.PM_MANAGE,
-      PERMISSIONS.HOUSEKEEPING_READ,
-      PERMISSIONS.HOUSEKEEPING_EXECUTE,
-      PERMISSIONS.HOUSEKEEPING_MANAGE,
+      PERMISSIONS.PROCUREMENT_READ,
+      PERMISSIONS.PROCUREMENT_APPROVE,
       PERMISSIONS.WORKFORCE_READ,
       PERMISSIONS.WORKFORCE_MANAGE,
-      PERMISSIONS.ATTENDANCE_CHECKIN,
+      PERMISSIONS.ATTENDANCE_APPROVE,
+      PERMISSIONS.ASSET_READ,
+      PERMISSIONS.ASSET_MANAGE,
       PERMISSIONS.SLA_MANAGE,
-      PERMISSIONS.SECURITY_PATROL,
       PERMISSIONS.SOS_MANAGE,
-      PERMISSIONS.WORKPLACE_READ,
-      PERMISSIONS.WORKPLACE_BOOK,
-      PERMISSIONS.WORKPLACE_MANAGE,
-      PERMISSIONS.VENDOR_MANAGE,
-      PERMISSIONS.PROCUREMENT_READ,
-      PERMISSIONS.PROCUREMENT_MANAGE,
-      PERMISSIONS.PROCUREMENT_APPROVE,
-      PERMISSIONS.INVENTORY_READ,
-      PERMISSIONS.INVENTORY_MANAGE,
-      PERMISSIONS.FEED_READ,
-      PERMISSIONS.FEED_POST,
-      PERMISSIONS.FEED_MODERATE,
-      PERMISSIONS.FEED_ADMIN,
-      PERMISSIONS.MEDIA_UPLOAD,
-      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
     code: "ORG_OPS_MANAGER",
     name: "Operations Manager",
+    description: "Manages day-to-day multi-property facility operations, work orders, maintenance and teams.",
     tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
@@ -298,6 +512,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.WORK_ORDER_MANAGE,
       PERMISSIONS.WORK_ORDER_ASSIGN,
       PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.WORK_ORDER_APPROVE,
+      PERMISSIONS.WORK_ORDER_CLOSE,
       PERMISSIONS.EVENT_READ,
       PERMISSIONS.AMENITY_READ,
       PERMISSIONS.ASSET_READ,
@@ -308,6 +524,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.WORKFORCE_READ,
       PERMISSIONS.WORKFORCE_MANAGE,
       PERMISSIONS.SLA_MANAGE,
+      PERMISSIONS.INCIDENT_READ,
+      PERMISSIONS.INCIDENT_INVESTIGATE,
       PERMISSIONS.SOS_MANAGE,
       PERMISSIONS.WORKPLACE_READ,
       PERMISSIONS.WORKPLACE_BOOK,
@@ -319,17 +537,22 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     code: "ORG_FINANCE_MANAGER",
     name: "Finance Manager",
+    description: "Manages invoices, collections, vendor bills, refunds, ledger exports and approvals.",
     tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
     requiresMfa: true,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
       PERMISSIONS.ORG_CLIENTS_READ,
       PERMISSIONS.ORG_CONTRACTS_READ,
       PERMISSIONS.ORG_SUBSCRIPTION_READ,
+      PERMISSIONS.APPROVAL_RULES_MANAGE,
       PERMISSIONS.PROPERTY_READ,
       PERMISSIONS.FINANCE_VIEW,
       PERMISSIONS.FINANCE_INVOICE_CREATE,
       PERMISSIONS.FINANCE_INVOICE_APPROVE,
+      PERMISSIONS.FINANCE_PAYMENT_RECORD,
+      PERMISSIONS.FINANCE_REFUND,
       PERMISSIONS.FINANCE_EXPORT,
       PERMISSIONS.PROCUREMENT_READ,
       PERMISSIONS.PROCUREMENT_APPROVE,
@@ -337,9 +560,31 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "ORG_HR_MANAGER",
+    name: "HR & Workforce Manager",
+    description: "Manages employees, onboarding, shifts, attendance approvals, salaries and workforce directory.",
+    tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.ORG_PROFILE_READ,
+      PERMISSIONS.ORG_MEMBERS_READ,
+      PERMISSIONS.ORG_MEMBERS_MANAGE,
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.WORKFORCE_MANAGE,
+      PERMISSIONS.EMPLOYEE_SALARY_READ,
+      PERMISSIONS.ATTENDANCE_APPROVE,
+      PERMISSIONS.PROPERTY_DOCS_READ,
+      PERMISSIONS.NOTICE_READ,
+    ],
+  },
+  {
     code: "ORG_PROCUREMENT_MANAGER",
     name: "Procurement Manager",
+    description: "Manages vendors, purchase orders, inventory stores and supplier procurement approvals.",
     tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
@@ -355,7 +600,9 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     code: "ORG_CONTRACT_MANAGER",
     name: "Contract Manager",
+    description: "Manages client agreements, SLAs, renewals and contract financial terms.",
     tier: RoleTier.ORGANISATION,
+    defaultScopeType: ScopeType.ORGANISATION,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
@@ -368,22 +615,16 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.FINANCE_VIEW,
     ],
   },
-  {
-    code: "STOREKEEPER",
-    name: "Storekeeper",
-    tier: RoleTier.WORKFORCE,
-    requiresMfa: false,
-    permissions: [
-      PERMISSIONS.PROPERTY_READ,
-      PERMISSIONS.PROCUREMENT_READ,
-      PERMISSIONS.INVENTORY_READ,
-      PERMISSIONS.INVENTORY_MANAGE,
-    ],
-  },
+
+  // =========================================================================
+  // 3. PROPERTY & FACILITY MANAGEMENT TIER (8 Roles)
+  // =========================================================================
   {
     code: "PROPERTY_MANAGER",
     name: "Property Manager",
+    description: "Manages assigned properties, building hierarchy, residents, maintenance, amenities and billing.",
     tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -395,7 +636,12 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.OCCUPANT_MANAGE,
       PERMISSIONS.VISITOR_READ,
       PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
       PERMISSIONS.VISITOR_CHECKIN,
+      PERMISSIONS.INCIDENT_READ,
+      PERMISSIONS.INCIDENT_CREATE,
+      PERMISSIONS.INCIDENT_INVESTIGATE,
+      PERMISSIONS.INCIDENT_CLOSE,
       PERMISSIONS.COMPLAINT_READ,
       PERMISSIONS.COMPLAINT_CREATE,
       PERMISSIONS.COMPLAINT_ASSIGN,
@@ -404,9 +650,12 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.WORK_ORDER_MANAGE,
       PERMISSIONS.WORK_ORDER_ASSIGN,
       PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.WORK_ORDER_APPROVE,
+      PERMISSIONS.WORK_ORDER_CLOSE,
       PERMISSIONS.FINANCE_VIEW,
       PERMISSIONS.FINANCE_INVOICE_CREATE,
       PERMISSIONS.FINANCE_INVOICE_APPROVE,
+      PERMISSIONS.FINANCE_PAYMENT_RECORD,
       PERMISSIONS.EVENT_READ,
       PERMISSIONS.EVENT_CREATE,
       PERMISSIONS.EVENT_REGISTER,
@@ -423,6 +672,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.HOUSEKEEPING_MANAGE,
       PERMISSIONS.WORKFORCE_READ,
       PERMISSIONS.WORKFORCE_MANAGE,
+      PERMISSIONS.ATTENDANCE_APPROVE,
       PERMISSIONS.SLA_MANAGE,
       PERMISSIONS.SOS_MANAGE,
       PERMISSIONS.WORKPLACE_READ,
@@ -440,9 +690,47 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "FACILITY_MANAGER",
+    name: "Facility Manager",
+    description: "Oversees hard/soft FM operations, assets, PM schedules, work orders, SLA and housekeeping.",
+    tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.PROPERTY_DOCS_READ,
+      PERMISSIONS.COMPLAINT_READ,
+      PERMISSIONS.COMPLAINT_ASSIGN,
+      PERMISSIONS.COMPLAINT_APPROVE,
+      PERMISSIONS.WORK_ORDER_READ,
+      PERMISSIONS.WORK_ORDER_MANAGE,
+      PERMISSIONS.WORK_ORDER_ASSIGN,
+      PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.WORK_ORDER_APPROVE,
+      PERMISSIONS.WORK_ORDER_CLOSE,
+      PERMISSIONS.ASSET_READ,
+      PERMISSIONS.ASSET_MANAGE,
+      PERMISSIONS.PM_MANAGE,
+      PERMISSIONS.HOUSEKEEPING_READ,
+      PERMISSIONS.HOUSEKEEPING_MANAGE,
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.ATTENDANCE_APPROVE,
+      PERMISSIONS.SLA_MANAGE,
+      PERMISSIONS.PROCUREMENT_READ,
+      PERMISSIONS.PROCUREMENT_MANAGE,
+      PERMISSIONS.INVENTORY_READ,
+      PERMISSIONS.INCIDENT_READ,
+      PERMISSIONS.SOS_MANAGE,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
+    ],
+  },
+  {
     code: "SOCIETY_ADMIN",
     name: "Society Administrator",
+    description: "Manages housing society residents, units, gates, community events, notices and maintenance dues.",
     tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -450,6 +738,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.OCCUPANT_MANAGE,
       PERMISSIONS.VISITOR_READ,
       PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
       PERMISSIONS.VISITOR_CHECKIN,
       PERMISSIONS.COMPLAINT_READ,
       PERMISSIONS.COMPLAINT_ASSIGN,
@@ -457,6 +746,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.FINANCE_VIEW,
       PERMISSIONS.FINANCE_INVOICE_CREATE,
       PERMISSIONS.FINANCE_INVOICE_APPROVE,
+      PERMISSIONS.FINANCE_PAYMENT_RECORD,
       PERMISSIONS.EVENT_READ,
       PERMISSIONS.EVENT_CREATE,
       PERMISSIONS.EVENT_APPROVE,
@@ -475,9 +765,33 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "COMMITTEE_MEMBER",
+    name: "Society Committee Member",
+    description: "Elected committee oversight for complaints, notices, community events and financial reviews.",
+    tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.OCCUPANT_READ,
+      PERMISSIONS.COMPLAINT_READ,
+      PERMISSIONS.COMPLAINT_APPROVE,
+      PERMISSIONS.FINANCE_VIEW,
+      PERMISSIONS.EVENT_READ,
+      PERMISSIONS.EVENT_APPROVE,
+      PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.AMENITY_READ,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.FEED_MODERATE,
+    ],
+  },
+  {
     code: "SITE_SUPERVISOR",
     name: "Site Supervisor",
+    description: "Supervises on-site work orders, housekeeping checklists, workforce attendance and SOS alerts.",
     tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -491,19 +805,94 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.WORK_ORDER_MANAGE,
       PERMISSIONS.WORK_ORDER_ASSIGN,
       PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.WORK_ORDER_CLOSE,
       PERMISSIONS.ASSET_READ,
       PERMISSIONS.HOUSEKEEPING_READ,
       PERMISSIONS.HOUSEKEEPING_MANAGE,
       PERMISSIONS.WORKFORCE_READ,
       PERMISSIONS.ATTENDANCE_CHECKIN,
+      PERMISSIONS.ATTENDANCE_APPROVE,
+      PERMISSIONS.INCIDENT_READ,
+      PERMISSIONS.INCIDENT_CREATE,
       PERMISSIONS.SOS_MANAGE,
       PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
+    code: "SECURITY_SUPERVISOR",
+    name: "Security Supervisor",
+    description: "Leads security guards, gate visitor operations, patrols, incident investigation and emergency response.",
+    tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.VISITOR_READ,
+      PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
+      PERMISSIONS.VISITOR_CHECKIN,
+      PERMISSIONS.SECURITY_PATROL,
+      PERMISSIONS.INCIDENT_READ,
+      PERMISSIONS.INCIDENT_CREATE,
+      PERMISSIONS.INCIDENT_INVESTIGATE,
+      PERMISSIONS.INCIDENT_CLOSE,
+      PERMISSIONS.SOS_MANAGE,
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.ATTENDANCE_CHECKIN,
+      PERMISSIONS.ATTENDANCE_APPROVE,
+      PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
+    ],
+  },
+  {
+    code: "RECEPTIONIST",
+    name: "Front Desk / Receptionist",
+    description: "Manages front-desk visitor registration, check-in/out, deliveries and office room reservations.",
+    tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.VISITOR_READ,
+      PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_CHECKIN,
+      PERMISSIONS.WORKPLACE_READ,
+      PERMISSIONS.WORKPLACE_BOOK,
+      PERMISSIONS.COMPLAINT_CREATE,
+      PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.EVENT_READ,
+    ],
+  },
+  {
+    code: "PROPERTY_ACCOUNTANT",
+    name: "Property Accountant",
+    description: "Handles property invoices, payment recording, reconciliation and financial statement exports.",
+    tier: RoleTier.PROPERTY,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: true,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.OCCUPANT_READ,
+      PERMISSIONS.FINANCE_VIEW,
+      PERMISSIONS.FINANCE_INVOICE_CREATE,
+      PERMISSIONS.FINANCE_PAYMENT_RECORD,
+      PERMISSIONS.FINANCE_EXPORT,
+      PERMISSIONS.PROCUREMENT_READ,
+    ],
+  },
+
+  // =========================================================================
+  // 4. WORKFORCE TIER (6 Roles)
+  // =========================================================================
+  {
     code: "TECHNICIAN",
     name: "Technician",
+    description: "Executes assigned work orders, reads asset details and uploads completion evidence.",
     tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.ASSIGNED_RESOURCE,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -512,25 +901,34 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.ASSET_READ,
       PERMISSIONS.ATTENDANCE_CHECKIN,
       PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
     code: "HOUSEKEEPING_STAFF",
     name: "Housekeeping Staff",
+    description: "Executes assigned housekeeping schedules, checklists and inspection photos.",
     tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.ASSIGNED_RESOURCE,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
       PERMISSIONS.HOUSEKEEPING_READ,
       PERMISSIONS.HOUSEKEEPING_EXECUTE,
+      PERMISSIONS.COMPLAINT_CREATE,
       PERMISSIONS.ATTENDANCE_CHECKIN,
       PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
     code: "SECURITY_GUARD",
     name: "Security Guard",
+    description: "Performs gate visitor verification, patrol scans, shift check-in and incident/SOS reporting.",
     tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -538,6 +936,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.VISITOR_CREATE,
       PERMISSIONS.VISITOR_CHECKIN,
       PERMISSIONS.SECURITY_PATROL,
+      PERMISSIONS.INCIDENT_CREATE,
       PERMISSIONS.SOS_MANAGE,
       PERMISSIONS.ATTENDANCE_CHECKIN,
       PERMISSIONS.NOTICE_READ,
@@ -545,14 +944,67 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "STOREKEEPER",
+    name: "Storekeeper",
+    description: "Manages store inventory balances, GRN receipts and spare-part material issues.",
+    tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.PROPERTY,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.PROCUREMENT_READ,
+      PERMISSIONS.INVENTORY_READ,
+      PERMISSIONS.INVENTORY_MANAGE,
+      PERMISSIONS.ATTENDANCE_CHECKIN,
+      PERMISSIONS.NOTICE_READ,
+    ],
+  },
+  {
+    code: "DRIVER",
+    name: "Driver / Fleet Staff",
+    description: "Logs assigned transport tasks, attendance check-ins and site notices.",
+    tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.ASSIGNED_RESOURCE,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.ATTENDANCE_CHECKIN,
+      PERMISSIONS.COMPLAINT_CREATE,
+      PERMISSIONS.NOTICE_READ,
+    ],
+  },
+  {
+    code: "CONTRACTOR",
+    name: "External Contractor",
+    description: "Time-bound external vendor technician restricted strictly to assigned work orders and site.",
+    tier: RoleTier.WORKFORCE,
+    defaultScopeType: ScopeType.ASSIGNED_RESOURCE,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.WORK_ORDER_READ,
+      PERMISSIONS.WORK_ORDER_EXECUTE,
+      PERMISSIONS.ASSET_READ,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
+    ],
+  },
+
+  // =========================================================================
+  // 5. OCCUPANT & CUSTOMER TIER (10 Roles)
+  // =========================================================================
+  {
     code: "PROPERTY_OWNER",
     name: "Property Owner",
+    description: "Unit owner accessing unit maintenance dues, payment receipts, visitors, complaints and community.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.UNIT,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
       PERMISSIONS.VISITOR_READ,
       PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
       PERMISSIONS.COMPLAINT_READ,
       PERMISSIONS.COMPLAINT_CREATE,
       PERMISSIONS.FINANCE_VIEW,
@@ -567,19 +1019,50 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.FEED_POST,
       PERMISSIONS.MEDIA_UPLOAD,
       PERMISSIONS.MEDIA_READ,
+      PERMISSIONS.PROPERTY_DOCS_READ,
     ],
   },
   {
     code: "RESIDENT",
     name: "Resident",
+    description: "Residential unit occupant raising service requests, inviting guests and joining society community.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.UNIT,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
       PERMISSIONS.VISITOR_READ,
       PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
       PERMISSIONS.COMPLAINT_READ,
       PERMISSIONS.COMPLAINT_CREATE,
+      PERMISSIONS.BILLING_PAY_OWN,
+      PERMISSIONS.EVENT_READ,
+      PERMISSIONS.EVENT_REGISTER,
+      PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.AMENITY_READ,
+      PERMISSIONS.AMENITY_BOOK,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
+    ],
+  },
+  {
+    code: "TENANT",
+    name: "Leased Tenant",
+    description: "Leased unit occupant excluded from landlord ownership & owner-only ledger records.",
+    tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.UNIT,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.VISITOR_READ,
+      PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
+      PERMISSIONS.COMPLAINT_READ,
+      PERMISSIONS.COMPLAINT_CREATE,
+      PERMISSIONS.BILLING_PAY_OWN,
       PERMISSIONS.EVENT_READ,
       PERMISSIONS.EVENT_REGISTER,
       PERMISSIONS.NOTICE_READ,
@@ -593,8 +1076,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   },
   {
     code: "FAMILY_MEMBER",
-    name: "Family Member",
+    name: "Household Family Member",
+    description: "Household member subject to explicit unit-level delegated billing/visitor permissions.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.UNIT,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -616,7 +1101,9 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
   {
     code: "OFFICE_EMPLOYEE",
     name: "Office Employee",
+    description: "Corporate workplace employee booking desks/meeting rooms and submitting workplace tickets.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.SELF,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -638,9 +1125,35 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
+    code: "DEPT_HEAD",
+    name: "Department Head",
+    description: "Leads an office or operational department with scoped employee/workplace visibility.",
+    tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.DEPARTMENT,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.OCCUPANT_READ,
+      PERMISSIONS.VISITOR_READ,
+      PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
+      PERMISSIONS.COMPLAINT_READ,
+      PERMISSIONS.COMPLAINT_CREATE,
+      PERMISSIONS.COMPLAINT_APPROVE,
+      PERMISSIONS.WORKFORCE_READ,
+      PERMISSIONS.EVENT_READ,
+      PERMISSIONS.EVENT_REGISTER,
+      PERMISSIONS.NOTICE_READ,
+      PERMISSIONS.WORKPLACE_READ,
+      PERMISSIONS.WORKPLACE_BOOK,
+    ],
+  },
+  {
     code: "OFFICE_ADMIN",
     name: "Office Administrator",
+    description: "Manages corporate workplace zones, desks, meeting rooms, visitors and office announcements.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -648,6 +1161,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.OCCUPANT_MANAGE,
       PERMISSIONS.VISITOR_READ,
       PERMISSIONS.VISITOR_CREATE,
+      PERMISSIONS.VISITOR_APPROVE,
       PERMISSIONS.VISITOR_CHECKIN,
       PERMISSIONS.COMPLAINT_READ,
       PERMISSIONS.COMPLAINT_CREATE,
@@ -667,28 +1181,11 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     ],
   },
   {
-    code: "DEPT_HEAD",
-    name: "Department Head",
-    tier: RoleTier.OCCUPANT,
-    requiresMfa: false,
-    permissions: [
-      PERMISSIONS.PROPERTY_READ,
-      PERMISSIONS.OCCUPANT_READ,
-      PERMISSIONS.VISITOR_READ,
-      PERMISSIONS.VISITOR_CREATE,
-      PERMISSIONS.COMPLAINT_READ,
-      PERMISSIONS.COMPLAINT_CREATE,
-      PERMISSIONS.EVENT_READ,
-      PERMISSIONS.EVENT_REGISTER,
-      PERMISSIONS.NOTICE_READ,
-      PERMISSIONS.WORKPLACE_READ,
-      PERMISSIONS.WORKPLACE_BOOK,
-    ],
-  },
-  {
     code: "EVENT_ORGANISER",
     name: "Event Organiser",
+    description: "Creates and coordinates community/corporate event proposals and attendee lists.",
     tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.PROPERTY,
     requiresMfa: false,
     permissions: [
       PERMISSIONS.PROPERTY_READ,
@@ -697,6 +1194,37 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.EVENT_REGISTER,
       PERMISSIONS.NOTICE_READ,
       PERMISSIONS.AMENITY_READ,
+      PERMISSIONS.FEED_READ,
+      PERMISSIONS.FEED_POST,
+      PERMISSIONS.MEDIA_UPLOAD,
+    ],
+  },
+  {
+    code: "AMENITY_USER",
+    name: "Amenity Member",
+    description: "Clubhouse and sports member permitted to browse and reserve community amenities.",
+    tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.SELF,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.PROPERTY_READ,
+      PERMISSIONS.AMENITY_READ,
+      PERMISSIONS.AMENITY_BOOK,
+      PERMISSIONS.EVENT_READ,
+      PERMISSIONS.EVENT_REGISTER,
+      PERMISSIONS.NOTICE_READ,
+    ],
+  },
+  {
+    code: "VISITOR",
+    name: "Verified Visitor",
+    description: "Time-bound guest permitted only to inspect invited visit status and public property notices.",
+    tier: RoleTier.OCCUPANT,
+    defaultScopeType: ScopeType.SELF,
+    requiresMfa: false,
+    permissions: [
+      PERMISSIONS.VISITOR_READ,
+      PERMISSIONS.NOTICE_READ,
     ],
   },
 ];

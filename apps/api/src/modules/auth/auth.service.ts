@@ -518,15 +518,17 @@ export class AuthService {
     });
 
     if (!user || user.deletedAt) {
-      await this.prisma.client.loginAuditLog.create({
-        data: {
-          email: rawIdentifier.slice(0, 255),
-          success: false,
-          reason: "USER_NOT_FOUND",
-          ipAddress,
-          userAgent,
-        },
-      });
+      await this.prisma.withPlatform((tx) =>
+        tx.loginAuditLog.create({
+          data: {
+            email: rawIdentifier.slice(0, 255),
+            success: false,
+            reason: "USER_NOT_FOUND",
+            ipAddress,
+            userAgent,
+          },
+        })
+      );
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
         message: "Invalid credentials",
@@ -534,16 +536,18 @@ export class AuthService {
     }
 
     if (user.status === UserStatus.INVITED || user.status === UserStatus.PENDING_ACTIVATION) {
-      await this.prisma.client.loginAuditLog.create({
-        data: {
-          userId: user.id,
-          email: user.email,
-          success: false,
-          reason: "ACCOUNT_ACTIVATION_REQUIRED",
-          ipAddress,
-          userAgent,
-        },
-      });
+      await this.prisma.withUser(user.id, (tx) =>
+        tx.loginAuditLog.create({
+          data: {
+            userId: user.id,
+            email: user.email,
+            success: false,
+            reason: "ACCOUNT_ACTIVATION_REQUIRED",
+            ipAddress,
+            userAgent,
+          },
+        })
+      );
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
         message: "Invalid credentials or account activation pending",
@@ -555,16 +559,18 @@ export class AuthService {
       user.status === UserStatus.DISABLED ||
       user.status === UserStatus.DEACTIVATED
     ) {
-      await this.prisma.client.loginAuditLog.create({
-        data: {
-          userId: user.id,
-          email: user.email,
-          success: false,
-          reason: `ACCOUNT_${user.status}`,
-          ipAddress,
-          userAgent,
-        },
-      });
+      await this.prisma.withUser(user.id, (tx) =>
+        tx.loginAuditLog.create({
+          data: {
+            userId: user.id,
+            email: user.email,
+            success: false,
+            reason: `ACCOUNT_${user.status}`,
+            ipAddress,
+            userAgent,
+          },
+        })
+      );
       throw new ForbiddenException({
         code: "ACCOUNT_INACTIVE",
         message: `Account is currently ${user.status.toLowerCase()}. Contact your administrator.`,
@@ -699,16 +705,18 @@ export class AuthService {
         mfaOk = usedRecovery;
       }
       if (!mfaOk) {
-        await this.prisma.client.loginAuditLog.create({
-          data: {
-            userId: user.id,
-            email: user.email,
-            success: false,
-            reason: "INVALID_MFA",
-            ipAddress,
-            userAgent,
-          },
-        });
+        await this.prisma.withUser(user.id, (tx) =>
+          tx.loginAuditLog.create({
+            data: {
+              userId: user.id,
+              email: user.email,
+              success: false,
+              reason: "INVALID_MFA",
+              ipAddress,
+              userAgent,
+            },
+          })
+        );
         await this.auditService.record({
           actorId: user.id,
           action: "MFA_CHALLENGE_FAILED",
@@ -1106,7 +1114,7 @@ export class AuthService {
       });
     }
 
-    const recoveryCodes = await this.prisma.client.$transaction(async (tx) => {
+    const recoveryCodes = await this.prisma.withUser(userId, async (tx) => {
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -1158,7 +1166,7 @@ export class AuthService {
       });
     }
 
-    const revoked = await this.prisma.client.$transaction(async (tx) => {
+    const revoked = await this.prisma.withUser(userId, async (tx) => {
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -1218,7 +1226,7 @@ export class AuthService {
       });
     }
 
-    const codes = await this.prisma.client.$transaction(async (tx) => {
+    const codes = await this.prisma.withUser(userId, async (tx) => {
       await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
       const fresh = this.generateRecoveryCodes();
       await tx.mfaRecoveryCode.createMany({
@@ -1249,10 +1257,12 @@ export class AuthService {
    */
   private async consumeRecoveryCode(userId: string, code: string): Promise<boolean> {
     const hash = hashRecoveryCode(code);
-    const res = await this.prisma.client.mfaRecoveryCode.updateMany({
-      where: { userId, codeHash: hash, usedAt: null },
-      data: { usedAt: new Date() },
-    });
+    const res = await this.prisma.withUser(userId, (tx) =>
+      tx.mfaRecoveryCode.updateMany({
+        where: { userId, codeHash: hash, usedAt: null },
+        data: { usedAt: new Date() },
+      })
+    );
     return res.count === 1;
   }
 
@@ -1299,6 +1309,11 @@ export class AuthService {
       roles: authContext.roles,
       permissions: authContext.permissions,
       allowedPropertyIds: authContext.allowedPropertyIds,
+      allowedUnitIds: authContext.allowedUnitIds,
+      allowedDepartmentIds: authContext.allowedDepartmentIds,
+      isSelfScopedOnly: authContext.isSelfScopedOnly,
+      isAssignedResourceOnly: authContext.isAssignedResourceOnly,
+      delegationCount: authContext.delegationCount,
       organisations: memberships.map((m) => ({
         id: m.organisation.id,
         name: m.organisation.name,

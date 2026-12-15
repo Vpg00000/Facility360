@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
   ComplaintPriority,
@@ -27,6 +28,7 @@ import {
   requireTenantId,
 } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
+import { AuthorizationService } from "../auth/authorization.service";
 
 function advanceDate(from: Date, frequency: PmFrequency): Date {
   const next = new Date(from);
@@ -54,7 +56,8 @@ function advanceDate(from: Date, frequency: PmFrequency): Date {
 export class WorkOrdersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   async listWorkOrders(ctx: ServerAuthContext, propertyId?: string) {
@@ -178,12 +181,28 @@ export class WorkOrdersService {
             message: "You can only update work orders assigned to you",
           });
         }
+        if (input.assignedToId && input.assignedToId !== wo.assignedToId) {
+          throw new ForbiddenException({
+            code: "WO_REASSIGN_DENIED",
+            message: "Only managers or supervisors can reassign work orders",
+          });
+        }
         if (nextStatus === WorkOrderStatus.COMPLETED || nextStatus === WorkOrderStatus.CANCELLED) {
           throw new ForbiddenException({
             code: "SUPERVISOR_VERIFY_REQUIRED",
             message: "Supervisor verification is required to complete or cancel a work order",
           });
         }
+      }
+
+      if (nextStatus === WorkOrderStatus.COMPLETED && this.authorizationService) {
+        await this.authorizationService.checkApprovalAuthority(ctx, {
+          module: "WORK_ORDER",
+          action: "APPROVE",
+          amountInr: input.materialCostInr ?? (wo.materialCostInr ? Number(wo.materialCostInr) : 0),
+          creatorUserId: wo.assignedToId,
+          propertyId: wo.propertyId,
+        });
       }
 
       // Enforced status machine — no arbitrary jumps (e.g. OPEN→COMPLETED,
@@ -218,7 +237,7 @@ export class WorkOrdersService {
         where: { id },
         data: {
           status: nextStatus,
-          ...(input.assignedToId ? { assignedToId: input.assignedToId } : {}),
+          ...(isManager && input.assignedToId ? { assignedToId: input.assignedToId } : {}),
           ...(input.checklist ? { checklistJson: input.checklist as unknown as Prisma.InputJsonValue } : {}),
           ...(input.labourMinutes !== undefined ? { labourMinutes: input.labourMinutes } : {}),
           ...(input.materialCostInr !== undefined ? { materialCostInr: input.materialCostInr } : {}),

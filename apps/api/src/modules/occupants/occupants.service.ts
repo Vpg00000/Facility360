@@ -7,6 +7,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import { OccupancyRole, OccupancyStatus, Prisma, ScopeType, UserStatus } from "@facility360/database";
+import { PERMISSIONS } from "@facility360/permissions";
 import { CreateOccupantInput } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -14,8 +15,10 @@ import {
   assertPropertyAccess,
   propertyScopeWhere,
   requireTenantId,
+  unitScopeWhere,
 } from "../../common/scope.helper";
 import { AuditService } from "../audit/audit.service";
+import { AuthorizationService } from "../auth/authorization.service";
 import { hashPassword, normalizeEmail, normalizePhone } from "../auth/password-policy.util";
 import { TokenVerificationService } from "../auth/token-verification.service";
 
@@ -24,12 +27,15 @@ export class OccupantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    @Optional() private readonly tokenVerification?: TokenVerificationService
+    @Optional() private readonly tokenVerification?: TokenVerificationService,
+    @Optional() private readonly authorizationService?: AuthorizationService
   ) {}
 
   async listOccupants(ctx: ServerAuthContext, propertyId?: string) {
     const tenantId = requireTenantId(ctx);
     if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    const canManageOccupants = ctx.permissions.includes(PERMISSIONS.OCCUPANT_MANAGE);
 
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.propertyOccupancy.findMany({
@@ -37,6 +43,11 @@ export class OccupantsService {
           tenantId,
           isActive: true,
           ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+          ...(!canManageOccupants
+            ? ctx.allowedUnitIds !== null
+              ? unitScopeWhere(ctx)
+              : { userId: ctx.userId }
+            : {}),
         },
         include: {
           property: { select: { id: true, name: true, code: true } },
@@ -95,7 +106,7 @@ export class OccupantsService {
 
     const roleCodeMap: Record<OccupancyRole, string> = {
       OWNER: "PROPERTY_OWNER",
-      TENANT: "RESIDENT",
+      TENANT: "TENANT",
       RESIDENT: "RESIDENT",
       FAMILY_MEMBER: "FAMILY_MEMBER",
       OFFICE_EMPLOYEE: "OFFICE_EMPLOYEE",
@@ -103,7 +114,7 @@ export class OccupantsService {
 
     const tempPasswordHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
 
-    const result = await this.prisma.withPlatform(async (tx) => {
+    const result = await this.prisma.withTenant(tenantId, async (tx) => {
       const unit = await tx.unit.findFirst({
         where: { id: input.unitId, tenantId, floor: { building: { propertyId: input.propertyId } } },
       });
@@ -140,23 +151,33 @@ export class OccupantsService {
       });
 
       const targetRoleCode = roleCodeMap[input.occupancyRole as OccupancyRole];
-      const role = await tx.role.findFirst({ where: { tenantId: null, code: targetRoleCode } });
+      const role =
+        (await tx.role.findFirst({ where: { tenantId: null, code: targetRoleCode } })) ??
+        (targetRoleCode === "TENANT"
+          ? await tx.role.findFirst({ where: { tenantId: null, code: "RESIDENT" } })
+          : null);
       if (role) {
         const assignment = await tx.userRoleAssignment.upsert({
           where: { tenantId_userId_roleId: { tenantId, userId: user.id, roleId: role.id } },
-          update: {},
+          update: { isActive: true, revokedAt: null },
           create: { tenantId, userId: user.id, roleId: role.id, assignedBy: ctx.userId },
         });
+        const scopeType =
+          input.occupancyRole === "OFFICE_EMPLOYEE"
+            ? ScopeType.SELF
+            : ScopeType.UNIT;
+        const scopeEntityId =
+          scopeType === ScopeType.UNIT ? input.unitId : null;
         const existingScope = await tx.accessScope.findFirst({
-          where: { assignmentId: assignment.id, scopeEntityId: input.propertyId },
+          where: { assignmentId: assignment.id, scopeType, scopeEntityId },
         });
         if (!existingScope) {
           await tx.accessScope.create({
             data: {
               tenantId,
               assignmentId: assignment.id,
-              scopeType: ScopeType.PROPERTY,
-              scopeEntityId: input.propertyId,
+              scopeType,
+              scopeEntityId,
             },
           });
         }
@@ -211,6 +232,8 @@ export class OccupantsService {
 
       return { created, user, createdNewUser };
     });
+
+    await this.authorizationService?.invalidateUserAccess(result.user.id, tenantId);
 
     await this.auditService.record({
       tenantId,

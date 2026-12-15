@@ -282,6 +282,13 @@ export class PlatformController {
     return { success: true, data };
   }
 
+  @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
+  @Get("roles")
+  async listPlatformRoles() {
+    const data = await this.platformService.listPlatformRoles();
+    return { success: true, data };
+  }
+
   @RequirePermissions(PERMISSIONS.PLATFORM_USERS_MANAGE)
   @Post("users/:id/sessions/revoke-all")
   async revokeAllSessionsForUser(

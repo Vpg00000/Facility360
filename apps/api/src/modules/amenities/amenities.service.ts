@@ -65,12 +65,14 @@ export class AmenitiesService {
 
   async listBookings(ctx: ServerAuthContext, amenityId?: string) {
     const tenantId = requireTenantId(ctx);
+    const canManageAmenities = ctx.permissions.includes(PERMISSIONS.AMENITY_MANAGE);
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.amenityBooking.findMany({
         where: {
           tenantId,
           ...propertyScopeWhere(ctx),
           ...(amenityId ? { amenityId } : {}),
+          ...(canManageAmenities ? {} : { userId: ctx.userId }),
         },
         include: {
           amenity: { select: { id: true, name: true, category: true } },

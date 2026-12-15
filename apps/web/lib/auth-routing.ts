@@ -28,6 +28,8 @@ export function resolvePostLoginRoute(params: {
         "PROPERTY_MANAGER",
         "FACILITY_MANAGER",
         "SOCIETY_ADMIN",
+        "COMMITTEE_MEMBER",
+        "RECEPTIONIST",
         "PROPERTY_ACCOUNTANT",
       ].includes(r)
     )

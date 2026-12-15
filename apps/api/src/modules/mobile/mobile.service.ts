@@ -28,32 +28,36 @@ export class MobileService {
   ) {}
 
   async registerDevice(ctx: ServerAuthContext, dto: RegisterMobileDeviceInput) {
-    return this.prisma.client.userDevice.upsert({
-      where: { pushToken: dto.pushToken },
-      update: {
-        userId: ctx.userId,
-        platform: dto.platform,
-        appVariant: dto.appVariant,
-        deviceName: dto.deviceName,
-        biometricEnabled: dto.biometricEnabled,
-        lastSeenAt: new Date(),
-      },
-      create: {
-        userId: ctx.userId,
-        platform: dto.platform,
-        appVariant: dto.appVariant,
-        pushToken: dto.pushToken,
-        deviceName: dto.deviceName,
-        biometricEnabled: dto.biometricEnabled,
-      },
-    });
+    return this.prisma.withUser(ctx.userId, (tx) =>
+      tx.userDevice.upsert({
+        where: { pushToken: dto.pushToken },
+        update: {
+          userId: ctx.userId,
+          platform: dto.platform,
+          appVariant: dto.appVariant,
+          deviceName: dto.deviceName,
+          biometricEnabled: dto.biometricEnabled,
+          lastSeenAt: new Date(),
+        },
+        create: {
+          userId: ctx.userId,
+          platform: dto.platform,
+          appVariant: dto.appVariant,
+          pushToken: dto.pushToken,
+          deviceName: dto.deviceName,
+          biometricEnabled: dto.biometricEnabled,
+        },
+      })
+    );
   }
 
   async listDevices(ctx: ServerAuthContext) {
-    return this.prisma.client.userDevice.findMany({
-      where: { userId: ctx.userId },
-      orderBy: { lastSeenAt: "desc" },
-    });
+    return this.prisma.withUser(ctx.userId, (tx) =>
+      tx.userDevice.findMany({
+        where: { userId: ctx.userId },
+        orderBy: { lastSeenAt: "desc" },
+      })
+    );
   }
 
   async getBootstrap(ctx: ServerAuthContext) {
@@ -70,7 +74,9 @@ export class MobileService {
           orderBy: { name: "asc" },
         })
       ),
-      this.prisma.client.userDevice.count({ where: { userId: ctx.userId } }),
+      this.prisma.withUser(ctx.userId, (tx) =>
+        tx.userDevice.count({ where: { userId: ctx.userId } })
+      ),
     ]);
 
     return {
@@ -78,6 +84,9 @@ export class MobileService {
       email: ctx.email,
       tenantId,
       roles: ctx.roles,
+      permissions: ctx.permissions,
+      allowedPropertyIds: ctx.allowedPropertyIds,
+      isAssignedResourceOnly: ctx.isAssignedResourceOnly,
       ...experienceInfo,
       properties,
       devicesCount,

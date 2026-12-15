@@ -8,7 +8,7 @@
 import request from "supertest";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { PrismaClient } from "@facility360/database";
+import { withPlatformContext } from "@facility360/database";
 import { AppModule } from "../src/app.module";
 
 type SearchItem = { id: string; title: string; subtitle?: string; meta?: string };
@@ -16,7 +16,6 @@ type SearchGroup = { type: string; label: string; items: SearchItem[] };
 
 describe("Global Search — security & scoping", () => {
   let app: INestApplication;
-  const prisma = new PrismaClient();
 
   const sessionCache = new Map<string, { token: string; tenantId: string }>();
   async function login(email: string, password = "Facility360@Demo!") {
@@ -59,72 +58,73 @@ describe("Global Search — security & scoping", () => {
     app.setGlobalPrefix("api/v1");
     await app.init();
 
-    const orgs = await prisma.organisation.findMany({
-      where: { slug: { in: ["uvg", "horizon"] } },
-      select: { id: true, slug: true },
-    });
-    uvgTenantId = orgs.find((o) => o.slug === "uvg")!.id;
-    horizonTenantId = orgs.find((o) => o.slug === "horizon")!.id;
+    await withPlatformContext(async (tx) => {
+      const orgs = await tx.organisation.findMany({
+        where: { slug: { in: ["uvg", "horizon"] } },
+        select: { id: true, slug: true },
+      });
+      uvgTenantId = orgs.find((o) => o.slug === "uvg")!.id;
+      horizonTenantId = orgs.find((o) => o.slug === "horizon")!.id;
 
-    const props = await prisma.property.findMany({
-      where: { tenantId: uvgTenantId },
-      select: { id: true, name: true },
-    });
-    businessParkId = props.find((p) => p.name.includes("Business Park"))!.id;
-    emeraldId = props.find((p) => p.name.includes("Emerald"))!.id;
+      const props = await tx.property.findMany({
+        where: { tenantId: uvgTenantId },
+        select: { id: true, name: true },
+      });
+      businessParkId = props.find((p) => p.name.includes("Business Park"))!.id;
+      emeraldId = props.find((p) => p.name.includes("Emerald"))!.id;
 
-    // Events: one pending-approval, one published — unique titles per run.
-    const stamp = Date.now();
-    // Organiser is the PM, not the resident — ordinary users may always see
-    // their OWN submissions regardless of status, which would defeat the test.
-    const organiser = await prisma.user.findUnique({
-      where: { email: "pm@uvg.example" },
-      select: { id: true },
-    });
-    const base = {
-      tenantId: uvgTenantId,
-      propertyId: emeraldId,
-      organiserId: organiser!.id,
-      description: "search security fixture",
-      category: "COMMUNITY",
-      location: "Clubhouse",
-      startsAt: new Date(Date.now() + 7 * 864e5),
-      endsAt: new Date(Date.now() + 7 * 864e5 + 3600e3),
-      maxCapacity: 50,
-    };
-    pendingEventTitle = `ZZPendingEvt${stamp}`;
-    publishedEventTitle = `ZZPubEvt${stamp}`;
-    await prisma.communityEvent.create({
-      data: { ...base, title: pendingEventTitle, status: "PENDING_APPROVAL" },
-    });
-    await prisma.communityEvent.create({
-      data: { ...base, title: publishedEventTitle, status: "PUBLISHED" },
-    });
-
-    // Invoice in Emerald only — unique number per run.
-    emeraldInvoiceNumber = `SRCH-EMR-${stamp}`;
-    await prisma.invoice.create({
-      data: {
+      // Events: one pending-approval, one published — unique titles per run.
+      const stamp = Date.now();
+      // Organiser is the PM, not the resident — ordinary users may always see
+      // their OWN submissions regardless of status, which would defeat the test.
+      const organiser = await tx.user.findUnique({
+        where: { email: "pm@uvg.example" },
+        select: { id: true },
+      });
+      const base = {
         tenantId: uvgTenantId,
-        invoiceNumber: emeraldInvoiceNumber,
         propertyId: emeraldId,
-        customerName: `Emerald Search Fixture ${stamp}`,
-        supplierState: "Karnataka",
-        placeOfSupplyState: "Karnataka",
-        subtotalInr: 1000,
-        cgstTotalInr: 90,
-        sgstTotalInr: 90,
-        igstTotalInr: 0,
-        taxTotalInr: 180,
-        totalInr: 1180,
-        status: "ISSUED",
-      },
+        organiserId: organiser!.id,
+        description: "search security fixture",
+        category: "COMMUNITY",
+        location: "Clubhouse",
+        startsAt: new Date(Date.now() + 7 * 864e5),
+        endsAt: new Date(Date.now() + 7 * 864e5 + 3600e3),
+        maxCapacity: 50,
+      };
+      pendingEventTitle = `ZZPendingEvt${stamp}`;
+      publishedEventTitle = `ZZPubEvt${stamp}`;
+      await tx.communityEvent.create({
+        data: { ...base, title: pendingEventTitle, status: "PENDING_APPROVAL" },
+      });
+      await tx.communityEvent.create({
+        data: { ...base, title: publishedEventTitle, status: "PUBLISHED" },
+      });
+
+      // Invoice in Emerald only — unique number per run.
+      emeraldInvoiceNumber = `SRCH-EMR-${stamp}`;
+      await tx.invoice.create({
+        data: {
+          tenantId: uvgTenantId,
+          invoiceNumber: emeraldInvoiceNumber,
+          propertyId: emeraldId,
+          customerName: `Emerald Search Fixture ${stamp}`,
+          supplierState: "Karnataka",
+          placeOfSupplyState: "Karnataka",
+          subtotalInr: 1000,
+          cgstTotalInr: 90,
+          sgstTotalInr: 90,
+          igstTotalInr: 0,
+          taxTotalInr: 180,
+          totalInr: 1180,
+          status: "ISSUED",
+        },
+      });
     });
   });
 
   afterAll(async () => {
     await app.close();
-    await prisma.$disconnect();
   });
 
   it("property-scoped PM cannot find another property's employee", async () => {

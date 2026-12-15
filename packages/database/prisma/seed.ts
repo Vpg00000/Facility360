@@ -14,7 +14,11 @@ import {
   UnitType,
   UserStatus,
 } from "@prisma/client";
-import { PERMISSIONS, SYSTEM_ROLE_DEFINITIONS } from "@facility360/permissions";
+import {
+  PERMISSION_CATALOGUE,
+  PERMISSIONS,
+  SYSTEM_ROLE_DEFINITIONS,
+} from "@facility360/permissions";
 import { DEFAULT_HIERARCHY_PRESETS } from "@facility360/tenancy";
 import { PropertyCategoryCode } from "@facility360/shared-types";
 
@@ -36,16 +40,32 @@ const UVG_SERVICE_CATEGORIES = [
 ];
 
 async function seedPermissionsAndRoles() {
-  const permEntries = Object.values(PERMISSIONS).map((code) => {
-    const [domain, resource, action] = code.split(":");
-    return { code, domain, resource, action };
-  });
-
-  for (const p of permEntries) {
+  for (const p of PERMISSION_CATALOGUE) {
     await prisma.permission.upsert({
       where: { code: p.code },
-      update: { domain: p.domain, resource: p.resource, action: p.action },
-      create: p,
+      update: {
+        name: p.name,
+        module: p.module,
+        domain: p.domain,
+        resource: p.resource,
+        action: p.action,
+        description: p.description,
+        sensitivity: p.sensitivity,
+        isTenantAssignable: p.isTenantAssignable,
+        isActive: true,
+      },
+      create: {
+        code: p.code,
+        name: p.name,
+        module: p.module,
+        domain: p.domain,
+        resource: p.resource,
+        action: p.action,
+        description: p.description,
+        sensitivity: p.sensitivity,
+        isTenantAssignable: p.isTenantAssignable,
+        isActive: true,
+      },
     });
   }
 
@@ -63,9 +83,25 @@ async function seedPermissionsAndRoles() {
           tenantId: null,
           code: r.code,
           name: r.name,
+          description: r.description,
           tier: r.tier as RoleTier,
+          defaultScopeType: r.defaultScopeType as unknown as ScopeType,
           requiresMfa: r.requiresMfa,
           isSystem: true,
+          isActive: true,
+        },
+      });
+    } else {
+      role = await prisma.role.update({
+        where: { id: role.id },
+        data: {
+          name: r.name,
+          description: r.description,
+          tier: r.tier as RoleTier,
+          defaultScopeType: r.defaultScopeType as unknown as ScopeType,
+          requiresMfa: r.requiresMfa,
+          isSystem: true,
+          isActive: true,
         },
       });
     }

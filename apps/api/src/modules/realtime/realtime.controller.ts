@@ -13,6 +13,7 @@ import { CurrentUser } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
+import { AuthorizationService } from "../auth/authorization.service";
 
 const roomTokenSchema = z.object({
   tenantId: z.string().uuid(),
@@ -33,7 +34,8 @@ export class RealtimeController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly authorizationService: AuthorizationService
   ) {}
 
   @Post("room-token")
@@ -41,12 +43,23 @@ export class RealtimeController {
     @CurrentUser() user: ServerAuthContext,
     @Body(new ZodValidationPipe(roomTokenSchema)) body: { tenantId: string; propertyId: string }
   ) {
-    // 1. Active membership in the requested tenant.
-    const member = await this.prisma.withPlatform((tx) =>
-      tx.organisationMember.findFirst({
-        where: { tenantId: body.tenantId, userId: user.userId, status: "ACTIVE" },
-        select: { id: true },
-      })
+    // 1. Active membership in the requested tenant + 2. Property existence under strict RLS tenant context.
+    const { member, property } = await this.prisma.withTenant(
+      body.tenantId,
+      async (tx) => {
+        const [m, p] = await Promise.all([
+          tx.organisationMember.findFirst({
+            where: { tenantId: body.tenantId, userId: user.userId, status: "ACTIVE" },
+            select: { id: true },
+          }),
+          tx.property.findFirst({
+            where: { id: body.propertyId, tenantId: body.tenantId },
+            select: { id: true },
+          }),
+        ]);
+        return { member: m, property: p };
+      },
+      user.userId
     );
     if (!member) {
       throw new ForbiddenException({
@@ -54,14 +67,6 @@ export class RealtimeController {
         message: "Not a member of this organisation.",
       });
     }
-
-    // 2. Property must exist in the tenant.
-    const property = await this.prisma.withPlatform((tx) =>
-      tx.property.findFirst({
-        where: { id: body.propertyId, tenantId: body.tenantId },
-        select: { id: true },
-      })
-    );
     if (!property) {
       throw new NotFoundException({
         code: "PROPERTY_NOT_FOUND",
@@ -75,7 +80,11 @@ export class RealtimeController {
     //    otherwise resolve scopes for the requested tenant.
     let allowed: string[] | null = user.allowedPropertyIds;
     if (user.activeTenantId !== body.tenantId) {
-      allowed = await this.resolveAllowedPropertyIds(user.userId, body.tenantId);
+      const snapshot = await this.authorizationService.resolveEffectiveAuthorization(
+        user.userId,
+        body.tenantId
+      );
+      allowed = snapshot.allowedPropertyIds;
     }
     if (allowed !== null && !allowed.includes(body.propertyId)) {
       throw new ForbiddenException({
@@ -106,22 +115,5 @@ export class RealtimeController {
         room: `tenant:${body.tenantId}:property:${body.propertyId}`,
       },
     };
-  }
-
-  private async resolveAllowedPropertyIds(userId: string, tenantId: string) {
-    return this.prisma.withPlatform(async (tx) => {
-      const assignments = await tx.userRoleAssignment.findMany({
-        where: { tenantId, userId },
-        include: { scopes: true },
-      });
-      const scopes = assignments.flatMap((a) => a.scopes);
-      const orgWide = scopes.some(
-        (s) => s.scopeType === "ORGANISATION" || s.scopeType === "PLATFORM"
-      );
-      if (orgWide) return null;
-      return scopes
-        .filter((s) => s.scopeType === "PROPERTY" && s.scopeEntityId)
-        .map((s) => s.scopeEntityId as string);
-    });
   }
 }

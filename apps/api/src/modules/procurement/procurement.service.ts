@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { roundInr } from "@facility360/billing";
 import {
@@ -21,10 +22,14 @@ import {
   requireTenantId,
 } from "../../common/scope.helper";
 import { nextDocumentNumber } from "../../common/doc-number";
+import { AuthorizationService } from "../auth/authorization.service";
 
 @Injectable()
 export class ProcurementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly authorizationService?: AuthorizationService
+  ) {}
 
   async listContracts(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
@@ -431,6 +436,16 @@ export class ProcurementService {
       assertScopedPropertyAccess(ctx, po.propertyId ?? po.store?.propertyId);
       if (po.status !== "DRAFT") {
         throw new ConflictException(`Purchase order ${po.poNumber} is already ${po.status}.`);
+      }
+
+      if (this.authorizationService) {
+        await this.authorizationService.checkApprovalAuthority(ctx, {
+          module: "PROCUREMENT",
+          action: "APPROVE",
+          amountInr: Number(po.totalInr),
+          creatorUserId: po.createdById,
+          propertyId: po.propertyId ?? po.store?.propertyId,
+        });
       }
 
       const updated = await tx.purchaseOrder.update({

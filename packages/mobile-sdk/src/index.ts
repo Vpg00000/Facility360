@@ -51,7 +51,11 @@ export function resolveMobileExperience(roles: readonly string[]): {
   appVariant: "CUSTOMER" | "WORKFORCE";
   tabs: string[];
 } {
-  if (roles.includes("SECURITY_GUARD") || roles.includes("RECEPTIONIST")) {
+  if (
+    roles.includes("SECURITY_GUARD") ||
+    roles.includes("SECURITY_SUPERVISOR") ||
+    roles.includes("RECEPTIONIST")
+  ) {
     return {
       experience: "GUARD_RECEPTION",
       appVariant: "WORKFORCE",
@@ -67,6 +71,8 @@ export function resolveMobileExperience(roles: readonly string[]): {
   }
   if (
     roles.includes("TECHNICIAN") ||
+    roles.includes("CONTRACTOR") ||
+    roles.includes("DRIVER") ||
     roles.includes("ELECTRICIAN") ||
     roles.includes("PLUMBER") ||
     roles.includes("HVAC_TECHNICIAN") ||

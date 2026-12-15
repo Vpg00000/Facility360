@@ -23,7 +23,9 @@ import {
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import {
+  assertDepartmentAccess,
   assertPropertyAccess,
+  departmentScopeWhere,
   propertyScopeWhere,
   requireTenantId,
 } from "../../common/scope.helper";
@@ -230,7 +232,12 @@ export class WorkplaceService {
 
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.officeWorkstation.findMany({
-        where: { tenantId, isActive: true, ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)) },
+        where: {
+          tenantId,
+          isActive: true,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+          ...departmentScopeWhere(ctx),
+        },
         include: {
           department: { select: { name: true } },
           floor: { select: { label: true } },
@@ -243,6 +250,7 @@ export class WorkplaceService {
   async createWorkstation(ctx: ServerAuthContext, input: CreateWorkstationInput) {
     const tenantId = requireTenantId(ctx);
     assertPropertyAccess(ctx, input.propertyId);
+    if (input.departmentId) assertDepartmentAccess(ctx, input.departmentId);
 
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.officeWorkstation.create({
@@ -263,7 +271,11 @@ export class WorkplaceService {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) =>
       tx.workspaceBooking.findMany({
-        where: { tenantId, ...propertyScopeWhere(ctx) },
+        where: {
+          tenantId,
+          ...propertyScopeWhere(ctx),
+          ...(ctx.allowedDepartmentIds !== null ? { workstation: departmentScopeWhere(ctx) } : {}),
+        },
         include: {
           workstation: { select: { deskCode: true } },
           user: { select: { id: true, profile: { select: { fullName: true } } } },
