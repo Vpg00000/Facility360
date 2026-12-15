@@ -12,7 +12,7 @@ import {
   VerifyPaymentInput,
   verifyPaymentSchema,
 } from "@facility360/validation";
-import { CurrentUser, Public, RequirePermissions } from "../../common/decorators";
+import { AllowRestrictedTenant, CurrentUser, Public, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { SaasService } from "./saas.service";
@@ -30,6 +30,7 @@ export class SubscriptionsController {
   }
 
   @ApiBearerAuth()
+  @AllowRestrictedTenant()
   @RequirePermissions(PERMISSIONS.ORG_SUBSCRIPTION_READ)
   @Get("current")
   async getCurrent(@CurrentUser() user: ServerAuthContext) {
@@ -38,6 +39,7 @@ export class SubscriptionsController {
   }
 
   @ApiBearerAuth()
+  @AllowRestrictedTenant()
   @RequirePermissions(PERMISSIONS.ORG_SUBSCRIPTION_MANAGE)
   @Post("checkout")
   async createCheckout(
@@ -49,6 +51,7 @@ export class SubscriptionsController {
   }
 
   @ApiBearerAuth()
+  @AllowRestrictedTenant()
   @RequirePermissions(PERMISSIONS.ORG_SUBSCRIPTION_MANAGE)
   @Post("verify-payment")
   async verifyPayment(

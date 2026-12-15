@@ -13,6 +13,10 @@ import { z } from "zod";
 import { OrgStatus } from "@facility360/database";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
+  PlatformLifecycleTransitionInput,
+  platformLifecycleTransitionSchema,
+  ReviewKycDocumentInput,
+  reviewKycDocumentSchema,
   UpdateSupportTicketInput,
   updateSupportTicketSchema,
   UpdateTenantSubscriptionInput,
@@ -30,6 +34,7 @@ import {
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { PlatformService } from "./platform.service";
+import { TenantDomainService } from "../organisations/tenant-domain.service";
 
 const updateStatusSchema = z.object({
   status: z.nativeEnum(OrgStatus),
@@ -40,7 +45,10 @@ const updateStatusSchema = z.object({
 @RequirePlatformUser()
 @Controller("platform")
 export class PlatformController {
-  constructor(private readonly platformService: PlatformService) {}
+  constructor(
+    private readonly platformService: PlatformService,
+    private readonly domainService: TenantDomainService
+  ) {}
 
   @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
   @Get("dashboard")
@@ -53,6 +61,76 @@ export class PlatformController {
   @Get("organisations")
   async listOrganisations() {
     const data = await this.platformService.listOrganisations();
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
+  @Get("organisations/:id")
+  async getOrganisationDetail(@Param("id", new ParseUUIDPipe()) id: string) {
+    const data = await this.platformService.getOrganisationDetail(id);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_READ)
+  @Get("applications")
+  async listApplications() {
+    const data = await this.platformService.listOnboardingApplications();
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_ORGS_APPROVE)
+  @Post("organisations/:id/lifecycle")
+  async transitionLifecycle(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(platformLifecycleTransitionSchema))
+    body: PlatformLifecycleTransitionInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.transitionOrganisationLifecycle(
+      id,
+      body,
+      user.userId
+    );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_KYC_REVIEW)
+  @Post("kyc-documents/:docId/review")
+  async reviewKycDocument(
+    @Param("docId", new ParseUUIDPipe()) docId: string,
+    @Body(new ZodValidationPipe(reviewKycDocumentSchema)) body: ReviewKycDocumentInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.reviewKycDocument(docId, body, user.userId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_KYC_REVIEW)
+  @Get("kyc-documents/:docId/download")
+  async downloadKycForReview(
+    @Param("docId", new ParseUUIDPipe()) docId: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.getKycDocumentDownloadUrlForPlatform(
+      docId,
+      user.userId
+    );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_DOMAINS_MANAGE)
+  @Patch("domains/:domainId/status")
+  async updateDomainStatus(
+    @Param("domainId", new ParseUUIDPipe()) domainId: string,
+    @Body() body: { status: "ACTIVE" | "DISABLED" | "BLOCKED"; sslStatus?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.domainService.platformUpdateDomainStatus(
+      domainId,
+      body.status,
+      body.sslStatus,
+      user.userId
+    );
     return { success: true, data };
   }
 

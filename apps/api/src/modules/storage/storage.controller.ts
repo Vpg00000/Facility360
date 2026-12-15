@@ -14,7 +14,7 @@ import {
   presignUploadSchema,
 } from "@facility360/validation";
 import { PERMISSIONS } from "@facility360/permissions";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { AllowRestrictedTenant, CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { StorageService } from "./storage.service";
@@ -25,6 +25,7 @@ import { StorageService } from "./storage.service";
 export class StorageController {
   constructor(private readonly storageService: StorageService) {}
 
+  @AllowRestrictedTenant()
   @RequirePermissions(PERMISSIONS.MEDIA_UPLOAD)
   @Post("presign")
   async presign(
@@ -35,6 +36,7 @@ export class StorageController {
     return { success: true, data };
   }
 
+  @AllowRestrictedTenant()
   @RequirePermissions(PERMISSIONS.MEDIA_UPLOAD)
   @Post("confirm")
   async confirm(

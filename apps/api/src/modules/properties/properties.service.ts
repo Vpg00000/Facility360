@@ -148,6 +148,8 @@ export class PropertiesService {
         where: { tenantId, deletedAt: null, ...propFilter },
         include: {
           client: { select: { id: true, name: true } },
+          businessUnit: { select: { id: true, name: true, code: true } },
+          branch: { select: { id: true, name: true, code: true } },
           _count: { select: { buildings: true, parking: true } },
         },
         orderBy: { createdAt: "desc" },
@@ -238,11 +240,49 @@ export class PropertiesService {
         }
       }
 
+      if (input.portfolioId) {
+        const pf = await tx.propertyPortfolio.findFirst({
+          where: { id: input.portfolioId, tenantId, deletedAt: null },
+        });
+        if (!pf) {
+          throw new NotFoundException({
+            code: "PORTFOLIO_NOT_FOUND",
+            message: "Portfolio not found in this organisation",
+          });
+        }
+      }
+
+      if (input.businessUnitId) {
+        const bu = await tx.businessUnit.findFirst({
+          where: { id: input.businessUnitId, tenantId, deletedAt: null },
+        });
+        if (!bu) {
+          throw new NotFoundException({
+            code: "BUSINESS_UNIT_NOT_FOUND",
+            message: "Business unit not found in this organisation",
+          });
+        }
+      }
+
+      if (input.branchId) {
+        const br = await tx.organisationBranch.findFirst({
+          where: { id: input.branchId, tenantId, deletedAt: null },
+        });
+        if (!br) {
+          throw new NotFoundException({
+            code: "BRANCH_NOT_FOUND",
+            message: "Branch not found in this organisation",
+          });
+        }
+      }
+
       return tx.property.create({
         data: {
           tenantId,
           clientId: input.clientId ?? null,
           portfolioId: input.portfolioId ?? null,
+          businessUnitId: input.businessUnitId ?? null,
+          branchId: input.branchId ?? null,
           name: input.name,
           code: input.code,
           category: input.categoryCode as PropertyCategory,

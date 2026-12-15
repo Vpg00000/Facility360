@@ -218,6 +218,28 @@ async function bootstrap() {
     { connection: redisConnection }
   );
 
+  // Tenant lifecycle & draft cleanup scheduler (hourly)
+  const lifecycleQueue = new Queue("facility360-tenant-lifecycle", { connection: redisConnection });
+  await lifecycleQueue.upsertJobScheduler(
+    "tenant-lifecycle-hourly",
+    { every: 60 * 60 * 1000 },
+    { name: "lifecycle-sweep" }
+  );
+
+  const lifecycleWorker = new Worker(
+    "facility360-tenant-lifecycle",
+    async () => {
+      const cleanedDrafts = await withPlatformContext(async (tx) => {
+        const deleted = await tx.organisationRegistrationDraft.deleteMany({
+          where: { submittedOrgId: null, expiresAt: { lt: new Date() } },
+        });
+        return deleted.count;
+      });
+      console.log(`[workers] Tenant lifecycle sweep cleaned ${cleanedDrafts} expired onboarding drafts`);
+    },
+    { connection: redisConnection }
+  );
+
   // Kubernetes readiness/liveness HTTP probe on port 4200
   const healthServer = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -230,6 +252,8 @@ async function bootstrap() {
     await pmQueue.close();
     await birthdayWorker.close();
     await birthdayQueue.close();
+    await lifecycleWorker.close();
+    await lifecycleQueue.close();
     healthServer.close();
     process.exit(0);
   };

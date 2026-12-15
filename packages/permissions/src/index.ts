@@ -13,10 +13,16 @@ export const PERMISSIONS = {
   PLATFORM_AUDIT_READ: "platform:audit:read",
   PLATFORM_SUPPORT_MANAGE: "platform:support:manage",
   PLATFORM_SUPPORT_IMPERSONATE: "platform:support:impersonate",
+  PLATFORM_KYC_REVIEW: "platform:kyc:review",
+  PLATFORM_DOMAINS_MANAGE: "platform:domains:manage",
 
   // Organisation & IAM
   ORG_PROFILE_READ: "org:profile:read",
   ORG_PROFILE_UPDATE: "org:profile:update",
+  ORG_SETTINGS_MANAGE: "org:settings:manage",
+  ORG_KYC_MANAGE: "org:kyc:manage",
+  ORG_DOMAINS_MANAGE: "org:domains:manage",
+  ORG_HIERARCHY_MANAGE: "org:hierarchy:manage",
   ORG_MEMBERS_READ: "org:members:read",
   ORG_MEMBERS_MANAGE: "org:members:manage",
   ORG_ROLES_READ: "org:roles:read",
@@ -147,6 +153,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.PLATFORM_AUDIT_READ,
       PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
       PERMISSIONS.PLATFORM_PRIVACY_MANAGE,
+      PERMISSIONS.PLATFORM_KYC_REVIEW,
+      PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
     ],
   },
   {
@@ -159,6 +167,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.PLATFORM_ORGS_APPROVE,
       PERMISSIONS.PLATFORM_HEALTH_READ,
       PERMISSIONS.PLATFORM_SUPPORT_MANAGE,
+      PERMISSIONS.PLATFORM_KYC_REVIEW,
+      PERMISSIONS.PLATFORM_DOMAINS_MANAGE,
     ],
   },
   {
@@ -180,6 +190,10 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
       PERMISSIONS.ORG_PROFILE_UPDATE,
+      PERMISSIONS.ORG_SETTINGS_MANAGE,
+      PERMISSIONS.ORG_KYC_MANAGE,
+      PERMISSIONS.ORG_DOMAINS_MANAGE,
+      PERMISSIONS.ORG_HIERARCHY_MANAGE,
       PERMISSIONS.ORG_MEMBERS_READ,
       PERMISSIONS.ORG_MEMBERS_MANAGE,
       PERMISSIONS.ORG_ROLES_READ,
@@ -253,6 +267,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.FEED_POST,
       PERMISSIONS.FEED_MODERATE,
       PERMISSIONS.FEED_ADMIN,
+      PERMISSIONS.MEDIA_UPLOAD,
+      PERMISSIONS.MEDIA_READ,
     ],
   },
   {
@@ -262,6 +278,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
     requiresMfa: false,
     permissions: [
       PERMISSIONS.ORG_PROFILE_READ,
+      PERMISSIONS.ORG_HIERARCHY_MANAGE,
       PERMISSIONS.ORG_CLIENTS_READ,
       PERMISSIONS.ORG_CONTRACTS_READ,
       PERMISSIONS.PROPERTY_READ,

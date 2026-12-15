@@ -1,8 +1,11 @@
 import { z } from "zod";
 import {
   HierarchyLevel,
+  KycDocumentType,
   OccupancyStatus,
+  OrganisationTypeCode,
   PropertyCategoryCode,
+  ScopeType,
   UnitType,
 } from "@facility360/shared-types";
 
@@ -41,22 +44,66 @@ export const RESERVED_TENANT_SLUGS = new Set([
   "billing",
   "webhook",
   "webhooks",
+  "ns1",
+  "ns2",
+  "ftp",
+  "smtp",
+  "localhost",
+  "system",
+  "root",
+  "internal",
 ]);
+
+export const addressSchema = z.object({
+  line1: z.string().min(2).max(200),
+  line2: z.string().max(200).optional(),
+  city: z.string().min(2).max(80),
+  state: z.string().min(2).max(80),
+  country: z.string().min(2).max(80).default("India"),
+  postalCode: z.string().min(3).max(16),
+});
+
+export const orgTypeEnumSchema = z.nativeEnum(OrganisationTypeCode);
 
 export const registerOrganisationSchema = z.object({
   organisationName: z.string().min(2).max(150),
+  displayName: z.string().min(2).max(160).optional(),
+  legalName: z.string().min(2).max(200).optional(),
   slug: z
     .string()
     .min(2)
     .max(60)
     .regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens")
     .refine((val) => !RESERVED_TENANT_SLUGS.has(val.toLowerCase()), "This tenant slug is reserved"),
-  orgType: z.enum(["FM_COMPANY", "RESIDENTIAL_SOCIETY", "CORPORATE", "PROPERTY_DEVELOPER", "HOSPITALITY"]),
+  orgType: orgTypeEnumSchema,
+  businessType: z.string().max(80).optional(),
+  registrationNumber: z.string().max(80).optional(),
   gstin: z
     .string()
     .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, "Invalid Indian GSTIN")
     .optional()
     .or(z.literal("")),
+  pan: z
+    .string()
+    .regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Invalid Indian PAN")
+    .optional()
+    .or(z.literal("")),
+  registeredAddress: addressSchema.optional(),
+  operationalAddress: addressSchema.optional(),
+  officialEmail: z.string().email().max(255).optional().or(z.literal("")),
+  officialPhone: z
+    .string()
+    .regex(/^\+?[1-9]\d{7,14}$/, "Invalid phone number")
+    .optional()
+    .or(z.literal("")),
+  website: z.string().url().max(255).optional().or(z.literal("")),
+  contactPersonName: z.string().min(2).max(120).optional(),
+  description: z.string().max(1500).optional(),
+  expectedPropertyCount: z.number().int().min(0).max(100000).optional(),
+  expectedUserCount: z.number().int().min(0).max(1000000).optional(),
+  operationalScale: z.string().max(60).optional(),
+  submitForReview: z.boolean().optional(),
+  draftToken: z.string().min(16).max(128).optional(),
   ownerFullName: z.string().min(2).max(120),
   ownerEmail: z.string().email().max(255),
   ownerPhone: z
@@ -97,7 +144,11 @@ export const inviteMemberSchema = z.object({
   email: z.string().email().max(255),
   fullName: z.string().min(2).max(120),
   roleCode: z.string().min(2).max(60),
+  scopeType: z.nativeEnum(ScopeType).optional(),
   propertyId: z.string().uuid().optional(),
+  businessUnitId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  unitId: z.string().uuid().optional(),
 });
 
 export const createCustomRoleSchema = z.object({
@@ -123,6 +174,8 @@ export const createPropertySchema = z.object({
   categoryCode: z.nativeEnum(PropertyCategoryCode),
   clientId: z.string().uuid().optional(),
   portfolioId: z.string().uuid().optional(),
+  businessUnitId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
   city: z.string().min(2).max(80),
   state: z.string().min(2).max(80),
   country: z.string().default("India"),
@@ -967,6 +1020,7 @@ export const presignUploadSchema = z.object({
     "FEED_IMAGE", "FEED_VIDEO", "COMPLAINT_ATTACHMENT",
     "WORK_ORDER_EVIDENCE", "DOCUMENT", "PROFILE_AVATAR",
     "EMPLOYEE_DOCUMENT", "VENDOR_DOCUMENT",
+    "ORG_KYC_DOCUMENT", "ORG_BRANDING",
   ]),
   fileName: z.string().min(1).max(200),
   mimeType: z.string().min(3).max(80),
@@ -1000,6 +1054,208 @@ export type BlockUserInput = z.infer<typeof blockUserSchema>;
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
 export type ConfirmUploadInput = z.infer<typeof confirmUploadSchema>;
 export type SetStorageQuotaInput = z.infer<typeof setStorageQuotaSchema>;
+
+// ==========================================
+// MASTER PROMPT 02: MULTI-TENANCY, LIFECYCLE, HIERARCHY & DOMAINS
+// ==========================================
+
+export const registrationDraftSaveSchema = z.object({
+  draftToken: z.string().min(16).max(128).optional(),
+  organisationName: z.string().min(2).max(150).optional(),
+  slug: z
+    .string()
+    .min(2)
+    .max(60)
+    .regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens")
+    .refine((val) => !RESERVED_TENANT_SLUGS.has(val.toLowerCase()), "This tenant slug is reserved")
+    .optional(),
+  orgType: orgTypeEnumSchema.optional(),
+  ownerEmail: z.string().email().max(255).optional(),
+  payload: z.record(z.unknown()),
+});
+
+export const registrationDraftVerifyEmailSchema = z.object({
+  draftToken: z.string().min(16).max(128),
+  code: z.string().min(6).max(16),
+});
+
+export const switchOrganisationSchema = z.object({
+  tenantId: z.string().uuid(),
+});
+
+export const updateMemberStatusSchema = z.object({
+  status: z.enum(["ACTIVE", "SUSPENDED", "DEACTIVATED"]),
+  memberType: z.string().min(2).max(40).optional(),
+});
+
+export const assignMemberRoleSchema = z.object({
+  roleCode: z.string().min(2).max(60),
+  scopeType: z.nativeEnum(ScopeType).default(ScopeType.ORGANISATION),
+  scopeEntityId: z.string().uuid().optional(),
+});
+
+export const updateOrganisationProfileSchema = z.object({
+  name: z.string().min(2).max(160).optional(),
+  displayName: z.string().min(2).max(160).optional(),
+  legalName: z.string().min(2).max(200).optional(),
+  slug: z
+    .string()
+    .min(2)
+    .max(60)
+    .regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens")
+    .refine((val) => !RESERVED_TENANT_SLUGS.has(val.toLowerCase()), "This tenant slug is reserved")
+    .optional(),
+  businessType: z.string().max(80).optional(),
+  registrationNumber: z.string().max(80).optional(),
+  gstin: z
+    .string()
+    .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, "Invalid Indian GSTIN")
+    .optional()
+    .or(z.literal("")),
+  pan: z
+    .string()
+    .regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Invalid Indian PAN")
+    .optional()
+    .or(z.literal("")),
+  registeredAddress: addressSchema.optional(),
+  operationalAddress: addressSchema.optional(),
+  officialEmail: z.string().email().max(255).optional().or(z.literal("")),
+  officialPhone: z.string().max(30).optional(),
+  website: z.string().url().max(255).optional().or(z.literal("")),
+  contactPersonName: z.string().max(120).optional(),
+  description: z.string().max(2000).optional(),
+  expectedPropertyCount: z.number().int().min(0).max(100000).optional(),
+  expectedUserCount: z.number().int().min(0).max(1000000).optional(),
+  operationalScale: z.string().max(60).optional(),
+  defaultLocale: z.string().min(2).max(16).optional(),
+  defaultCurrency: z.string().min(3).max(8).optional(),
+  defaultTimezone: z.string().min(2).max(64).optional(),
+  dateFormat: z.string().min(4).max(32).optional(),
+  timeFormat: z.enum(["12h", "24h"]).optional(),
+  numberFormat: z.string().min(2).max(32).optional(),
+  branding: z
+    .object({
+      primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+      secondaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+      accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+      portalTitle: z.string().min(2).max(80).optional(),
+      logoObjectKey: z.string().max(300).optional(),
+      logoUrl: z.string().max(500).optional(),
+      supportEmail: z.string().email().max(255).optional().or(z.literal("")),
+      footerText: z.string().max(200).optional(),
+    })
+    .optional(),
+});
+
+export const upsertOrganisationSettingSchema = z.object({
+  key: z.string().min(2).max(100).regex(/^[a-zA-Z0-9._-]+$/),
+  value: z.unknown(),
+});
+
+export const createKycDocumentSchema = z.object({
+  docType: z.nativeEnum(KycDocumentType),
+  title: z.string().min(2).max(160),
+  mediaAttachmentId: z.string().uuid().optional(),
+  objectKey: z.string().min(5).max(255).optional(),
+  fileName: z.string().min(1).max(255),
+  mimeType: z.string().min(3).max(120),
+  sizeBytes: z.number().int().positive().max(100 * 1024 * 1024),
+  expiresAt: z.string().datetime().optional(),
+});
+
+export const reviewKycDocumentSchema = z.object({
+  status: z.enum(["APPROVED", "ACTION_REQUIRED", "REJECTED"]),
+  reviewNotes: z.string().max(1000).optional(),
+  rejectionReason: z.string().max(1000).optional(),
+});
+
+export const platformLifecycleTransitionSchema = z.object({
+  action: z.enum(["APPROVE", "REJECT", "REQUEST_INFO", "SUSPEND", "REACTIVATE", "CLOSE"]),
+  reason: z.string().max(1000).optional(),
+  referenceCode: z.string().max(80).optional(),
+  activateTrialDays: z.number().int().min(1).max(90).optional(),
+});
+
+export const requestOrganisationClosureSchema = z.object({
+  reason: z.string().min(5).max(1000),
+  retentionDays: z.number().int().min(30).max(3650).default(90),
+});
+
+export const createBusinessUnitSchema = z.object({
+  name: z.string().min(2).max(150),
+  code: z.string().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  description: z.string().max(1000).optional(),
+  headUserId: z.string().uuid().optional(),
+});
+
+export const updateBusinessUnitSchema = createBusinessUnitSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const createOrganisationBranchSchema = z.object({
+  businessUnitId: z.string().uuid().optional().nullable(),
+  name: z.string().min(2).max(150),
+  code: z.string().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  addressLine1: z.string().max(200).optional(),
+  city: z.string().max(80).optional(),
+  state: z.string().max(80).optional(),
+  country: z.string().max(80).default("India"),
+  postalCode: z.string().max(16).optional(),
+  isHeadquarters: z.boolean().default(false),
+});
+
+export const updateOrganisationBranchSchema = createOrganisationBranchSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const createOrganisationDepartmentSchema = z.object({
+  businessUnitId: z.string().uuid().optional().nullable(),
+  branchId: z.string().uuid().optional().nullable(),
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  description: z.string().max(1000).optional(),
+  headUserId: z.string().uuid().optional().nullable(),
+});
+
+export const updateOrganisationDepartmentSchema = createOrganisationDepartmentSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const createPortfolioExtendedSchema = z.object({
+  name: z.string().min(2).max(150),
+  code: z.string().min(2).max(40).optional(),
+  region: z.string().max(80).optional(),
+  description: z.string().max(300).optional(),
+});
+
+export const createTenantDomainSchema = z.object({
+  domain: z
+    .string()
+    .min(4)
+    .max(253)
+    .transform((v) => v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+    .refine((v) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(v), "Invalid domain hostname"),
+  isPrimary: z.boolean().optional(),
+});
+
+export type RegistrationDraftSaveInput = z.infer<typeof registrationDraftSaveSchema>;
+export type RegistrationDraftVerifyEmailInput = z.infer<typeof registrationDraftVerifyEmailSchema>;
+export type SwitchOrganisationInput = z.infer<typeof switchOrganisationSchema>;
+export type UpdateMemberStatusInput = z.infer<typeof updateMemberStatusSchema>;
+export type AssignMemberRoleInput = z.infer<typeof assignMemberRoleSchema>;
+export type UpdateOrganisationProfileInput = z.infer<typeof updateOrganisationProfileSchema>;
+export type UpsertOrganisationSettingInput = z.infer<typeof upsertOrganisationSettingSchema>;
+export type CreateKycDocumentInput = z.infer<typeof createKycDocumentSchema>;
+export type ReviewKycDocumentInput = z.infer<typeof reviewKycDocumentSchema>;
+export type PlatformLifecycleTransitionInput = z.infer<typeof platformLifecycleTransitionSchema>;
+export type RequestOrganisationClosureInput = z.infer<typeof requestOrganisationClosureSchema>;
+export type CreateBusinessUnitInput = z.infer<typeof createBusinessUnitSchema>;
+export type UpdateBusinessUnitInput = z.infer<typeof updateBusinessUnitSchema>;
+export type CreateOrganisationBranchInput = z.infer<typeof createOrganisationBranchSchema>;
+export type UpdateOrganisationBranchInput = z.infer<typeof updateOrganisationBranchSchema>;
+export type CreateOrganisationDepartmentInput = z.infer<typeof createOrganisationDepartmentSchema>;
+export type UpdateOrganisationDepartmentInput = z.infer<typeof updateOrganisationDepartmentSchema>;
+export type CreateTenantDomainInput = z.infer<typeof createTenantDomainSchema>;
 
 
 

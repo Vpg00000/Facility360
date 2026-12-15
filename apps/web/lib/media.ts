@@ -13,7 +13,9 @@ export type UploadCategory =
   | "DOCUMENT"
   | "PROFILE_AVATAR"
   | "EMPLOYEE_DOCUMENT"
-  | "VENDOR_DOCUMENT";
+  | "VENDOR_DOCUMENT"
+  | "ORG_KYC_DOCUMENT"
+  | "ORG_BRANDING";
 
 export interface UploadResult {
   objectKey: string;

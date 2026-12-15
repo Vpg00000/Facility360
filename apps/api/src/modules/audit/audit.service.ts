@@ -15,16 +15,18 @@ export class AuditService {
     metadata?: Record<string, unknown>;
     ipAddress?: string;
   }) {
-    await this.prisma.client.auditLog.create({
-      data: {
-        tenantId: params.tenantId ?? null,
-        actorId: params.actorId ?? null,
-        action: params.action,
-        entityType: params.entityType,
-        entityId: params.entityId ?? null,
-        metadata: (params.metadata ?? {}) as Prisma.InputJsonValue,
-        ipAddress: params.ipAddress,
-      },
+    await this.prisma.withPlatform(async (tx) => {
+      await tx.auditLog.create({
+        data: {
+          tenantId: params.tenantId ?? null,
+          actorId: params.actorId ?? null,
+          action: params.action,
+          entityType: params.entityType,
+          entityId: params.entityId ?? null,
+          metadata: (params.metadata ?? {}) as Prisma.InputJsonValue,
+          ipAddress: params.ipAddress,
+        },
+      });
     });
   }
 }

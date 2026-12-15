@@ -4,11 +4,31 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import { SupportedLocale, translateUi } from "./i18n";
 
+export interface SessionOrgBranding {
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  portalTitle?: string;
+  logoUrl?: string;
+  supportEmail?: string;
+  footerText?: string;
+}
+
 export interface SessionOrg {
   id: string;
   name: string;
+  displayName?: string | null;
   slug: string;
+  orgType?: string;
   status: string;
+  kycStatus?: string;
+  brandingJson?: SessionOrgBranding | null;
+  defaultLocale?: string;
+  defaultCurrency?: string;
+  defaultTimezone?: string;
+  dateFormat?: string;
+  timeFormat?: string;
+  numberFormat?: string;
 }
 
 export interface SessionUser {
@@ -41,7 +61,7 @@ interface SessionContextValue {
   setLocale: (next: SupportedLocale) => void;
   t: (key: string) => string;
   setSessionTokens: (accessToken: string, refreshToken: string, tenantId?: string | null) => void;
-  switchTenant: (tenantId: string) => void;
+  switchTenant: (tenantId: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
 }
@@ -138,7 +158,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setRefreshToken(newRefreshToken);
   };
 
-  const switchTenant = (nextTenantId: string) => {
+  const switchTenant = async (nextTenantId: string) => {
+    if (token) {
+      try {
+        const res = await apiRequest<{
+          accessToken: string;
+          refreshToken: string;
+          activeTenantId: string;
+        }>("/auth/switch-organisation", {
+          method: "POST",
+          token,
+          tenantId,
+          body: { tenantId: nextTenantId },
+        });
+        localStorage.setItem("f360_access_token", res.accessToken);
+        localStorage.setItem("f360_refresh_token", res.refreshToken);
+        localStorage.setItem("f360_tenant_id", res.activeTenantId);
+        setToken(res.accessToken);
+        setRefreshToken(res.refreshToken);
+        setTenantId(res.activeTenantId);
+        return;
+      } catch (err) {
+        localStorage.setItem("f360_tenant_id", nextTenantId);
+        setTenantId(nextTenantId);
+        throw err;
+      }
+    }
     localStorage.setItem("f360_tenant_id", nextTenantId);
     setTenantId(nextTenantId);
   };

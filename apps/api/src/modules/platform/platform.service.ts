@@ -1,6 +1,14 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { OrgStatus, SubscriptionStatus, SupportTicketStatus } from "@facility360/database";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
+  DomainVerificationStatus,
+  KycDocumentStatus,
+  OrgStatus,
+  SubscriptionStatus,
+  SupportTicketStatus,
+} from "@facility360/database";
+import {
+  PlatformLifecycleTransitionInput,
+  ReviewKycDocumentInput,
   UpdateSupportTicketInput,
   UpdateTenantSubscriptionInput,
   UpsertEntitlementOverrideInput,
@@ -8,12 +16,14 @@ import {
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { StorageService } from "../storage/storage.service";
 
 @Injectable()
 export class PlatformService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly auditService: AuditService
+    private readonly auditService: AuditService,
+    @Optional() private readonly storageService?: StorageService
   ) {}
 
   async getDashboard() {
@@ -370,6 +380,291 @@ export class PlatformService {
     });
 
     return updated;
+  }
+
+  async getOrganisationDetail(organisationId: string) {
+    return this.prisma.withPlatform(async (tx) => {
+      const org = await tx.organisation.findUnique({
+        where: { id: organisationId },
+        include: {
+          subscriptions: {
+            orderBy: { createdAt: "desc" },
+            include: { plan: true },
+          },
+          entitlements: true,
+          domains: {
+            orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
+            select: {
+              id: true,
+              domain: true,
+              domainType: true,
+              verificationStatus: true,
+              sslStatus: true,
+              isPrimary: true,
+              verifiedAt: true,
+              activatedAt: true,
+              lastError: true,
+            },
+          },
+          kycDocuments: {
+            where: { deletedAt: null },
+            orderBy: { createdAt: "desc" },
+          },
+          lifecycleEvents: {
+            orderBy: { createdAt: "desc" },
+            take: 30,
+          },
+          _count: {
+            select: {
+              properties: true,
+              members: true,
+              businessUnits: true,
+              branches: true,
+              orgDepartments: true,
+              clients: true,
+            },
+          },
+        },
+      });
+      if (!org) throw new NotFoundException("Organisation not found");
+      return {
+        ...org,
+        kycDocuments: org.kycDocuments.map((d) => ({
+          ...d,
+          sizeBytes: Number(d.sizeBytes),
+        })),
+      };
+    });
+  }
+
+  async listOnboardingApplications() {
+    return this.prisma.withPlatform(async (tx) =>
+      tx.organisation.findMany({
+        where: {
+          status: {
+            in: [
+              OrgStatus.PENDING_VERIFICATION,
+              OrgStatus.UNDER_REVIEW,
+              OrgStatus.ACTION_REQUIRED,
+              OrgStatus.PENDING_APPROVAL,
+              OrgStatus.CLOSURE_REQUESTED,
+            ],
+          },
+        },
+        include: {
+          kycDocuments: {
+            where: { deletedAt: null },
+            select: { id: true, docType: true, status: true, title: true, createdAt: true },
+          },
+          _count: { select: { members: true, properties: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    );
+  }
+
+  async transitionOrganisationLifecycle(
+    organisationId: string,
+    input: PlatformLifecycleTransitionInput,
+    actorId: string
+  ) {
+    const result = await this.prisma.withPlatform(async (tx) => {
+      const org = await tx.organisation.findUnique({ where: { id: organisationId } });
+      if (!org) throw new NotFoundException("Organisation not found");
+
+      let nextStatus: OrgStatus;
+      let nextKycStatus = org.kycStatus;
+      let verifiedAt = org.verifiedAt;
+      let verifiedBy = org.verifiedBy;
+      let closedAt = org.closedAt;
+
+      switch (input.action) {
+        case "APPROVE":
+          nextStatus = input.activateTrialDays ? OrgStatus.TRIAL : OrgStatus.ACTIVE;
+          nextKycStatus = "VERIFIED";
+          verifiedAt = new Date();
+          verifiedBy = actorId;
+          await tx.tenantDomain.updateMany({
+            where: {
+              tenantId: organisationId,
+              domainType: "TENANT_SUBDOMAIN",
+              verificationStatus: { not: DomainVerificationStatus.DISABLED },
+            },
+            data: {
+              verificationStatus: DomainVerificationStatus.ACTIVE,
+              activatedAt: new Date(),
+            },
+          });
+          if (input.activateTrialDays) {
+            const existingSub = await tx.organisationSubscription.findFirst({
+              where: { tenantId: organisationId },
+              orderBy: { createdAt: "desc" },
+            });
+            if (existingSub) {
+              await tx.organisationSubscription.update({
+                where: { id: existingSub.id },
+                data: {
+                  status: SubscriptionStatus.TRIAL,
+                  currentPeriodStart: new Date(),
+                  currentPeriodEnd: new Date(
+                    Date.now() + input.activateTrialDays * 24 * 60 * 60 * 1000
+                  ),
+                },
+              });
+            }
+          }
+          break;
+        case "REQUEST_INFO":
+          nextStatus = OrgStatus.ACTION_REQUIRED;
+          nextKycStatus = "ACTION_REQUIRED";
+          break;
+        case "REJECT":
+          nextStatus = OrgStatus.REJECTED;
+          nextKycStatus = "REJECTED";
+          break;
+        case "SUSPEND":
+          nextStatus = OrgStatus.SUSPENDED;
+          break;
+        case "REACTIVATE":
+          if (org.status === OrgStatus.CLOSED) {
+            throw new BadRequestException("Closed organisations cannot be automatically reactivated");
+          }
+          nextStatus = OrgStatus.ACTIVE;
+          break;
+        case "CLOSE":
+          nextStatus = OrgStatus.CLOSED;
+          closedAt = new Date();
+          await tx.tenantDomain.updateMany({
+            where: { tenantId: organisationId },
+            data: {
+              verificationStatus: DomainVerificationStatus.DISABLED,
+              deactivatedAt: new Date(),
+            },
+          });
+          break;
+      }
+
+      const updated = await tx.organisation.update({
+        where: { id: organisationId },
+        data: {
+          status: nextStatus,
+          kycStatus: nextKycStatus,
+          verifiedAt,
+          verifiedBy,
+          closedAt,
+          updatedBy: actorId,
+        },
+      });
+
+      await tx.organisationLifecycleEvent.create({
+        data: {
+          tenantId: organisationId,
+          fromStatus: org.status,
+          toStatus: nextStatus,
+          actorId,
+          reason: input.reason ?? `Platform ${input.action.toLowerCase()}`,
+          referenceCode: input.referenceCode ?? null,
+        },
+      });
+
+      return { fromStatus: org.status, updated };
+    });
+
+    await this.auditService.record({
+      tenantId: organisationId,
+      actorId,
+      action: `PLATFORM_ORG_${input.action}`,
+      entityType: "Organisation",
+      entityId: organisationId,
+      metadata: {
+        fromStatus: result.fromStatus,
+        toStatus: result.updated.status,
+        reason: input.reason,
+        referenceCode: input.referenceCode,
+      },
+    });
+
+    return result.updated;
+  }
+
+  async reviewKycDocument(
+    docId: string,
+    input: ReviewKycDocumentInput,
+    actorId: string
+  ) {
+    const updated = await this.prisma.withPlatform(async (tx) => {
+      const existing = await tx.organisationKycDocument.findUnique({ where: { id: docId } });
+      if (!existing || existing.deletedAt) throw new NotFoundException("KYC document not found");
+
+      const doc = await tx.organisationKycDocument.update({
+        where: { id: docId },
+        data: {
+          status: input.status as KycDocumentStatus,
+          reviewedBy: actorId,
+          reviewedAt: new Date(),
+          reviewNotes: input.reviewNotes ?? null,
+          rejectionReason: input.rejectionReason ?? null,
+        },
+      });
+
+      const allDocs = await tx.organisationKycDocument.findMany({
+        where: { tenantId: existing.tenantId, deletedAt: null },
+      });
+      const anyRejected = allDocs.some((d) => d.status === "REJECTED");
+      const anyActionRequired = allDocs.some((d) => d.status === "ACTION_REQUIRED");
+      const allApproved =
+        allDocs.length > 0 && allDocs.every((d) => d.status === "APPROVED");
+
+      await tx.organisation.update({
+        where: { id: existing.tenantId },
+        data: {
+          kycStatus: anyRejected
+            ? "REJECTED"
+            : anyActionRequired
+              ? "ACTION_REQUIRED"
+              : allApproved
+                ? "VERIFIED"
+                : "PENDING_REVIEW",
+          updatedBy: actorId,
+        },
+      });
+
+      return doc;
+    });
+
+    await this.auditService.record({
+      tenantId: updated.tenantId,
+      actorId,
+      action: "PLATFORM_KYC_DOCUMENT_REVIEWED",
+      entityType: "OrganisationKycDocument",
+      entityId: updated.id,
+      metadata: { status: updated.status, reviewNotes: input.reviewNotes },
+    });
+
+    return { ...updated, sizeBytes: Number(updated.sizeBytes) };
+  }
+
+  async getKycDocumentDownloadUrlForPlatform(docId: string, actorId: string) {
+    const doc = await this.prisma.withPlatform((tx) =>
+      tx.organisationKycDocument.findUnique({ where: { id: docId } })
+    );
+    if (!doc || doc.deletedAt) throw new NotFoundException("KYC document not found");
+    if (!doc.objectKey || !this.storageService) {
+      throw new BadRequestException("No stored file is attached to this KYC document");
+    }
+
+    const signed = await this.storageService.createShortLivedDownloadUrl(doc.objectKey, 300);
+
+    await this.auditService.record({
+      tenantId: doc.tenantId,
+      actorId,
+      action: "PLATFORM_KYC_DOCUMENT_VIEWED",
+      entityType: "OrganisationKycDocument",
+      entityId: doc.id,
+      metadata: { fileName: doc.fileName },
+    });
+
+    return signed;
   }
 
   async listRecentAuditLogs(limit = 50) {

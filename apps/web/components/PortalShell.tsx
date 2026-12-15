@@ -125,6 +125,31 @@ export function PortalShell({
     router.push("/login");
   };
 
+  const activeOrg = me?.organisations?.find((o) => o.id === (tenantId ?? me.activeTenantId)) ?? null;
+  const activeBranding = activeOrg?.brandingJson ?? null;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (activeBranding?.primaryColor && /^#[0-9A-Fa-f]{6}$/.test(activeBranding.primaryColor)) {
+      root.style.setProperty("--accent", activeBranding.primaryColor);
+    } else {
+      root.style.removeProperty("--accent");
+    }
+    return () => {
+      root.style.removeProperty("--accent");
+    };
+  }, [activeBranding?.primaryColor]);
+
+  const handleSwitchTenant = async (nextTenantId: string) => {
+    try {
+      await switchTenant(nextTenantId);
+      const targetOrg = me?.organisations?.find((o) => o.id === nextTenantId);
+      toast.success(`Switched to ${targetOrg?.displayName || targetOrg?.name || "organisation"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to switch organisation");
+    }
+  };
+
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
@@ -155,8 +180,13 @@ export function PortalShell({
             FACILITY<span>360</span>
           </Link>
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-            {portalTitle}
+            {activeBranding?.portalTitle || portalTitle}
           </div>
+          {activeOrg && (
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
+              {activeOrg.displayName || activeOrg.name}
+            </div>
+          )}
         </div>
 
         {navItems.map((item) => (
@@ -217,15 +247,20 @@ export function PortalShell({
                   className="select"
                   style={{ width: "auto", padding: "6px 10px", fontSize: 13 }}
                   value={tenantId ?? me.organisations[0].id}
-                  onChange={(e) => switchTenant(e.target.value)}
+                  onChange={(e) => {
+                    void handleSwitchTenant(e.target.value);
+                  }}
                   aria-label="Switch Organisation"
                 >
                   {me.organisations.map((org) => (
                     <option key={org.id} value={org.id}>
-                      {org.name} ({org.status})
+                      {org.displayName || org.name} ({org.status})
                     </option>
                   ))}
                 </select>
+                <Link href="/onboarding-status" className="btn btn-sm" title="Onboarding & KYC Status">
+                  Status
+                </Link>
               </div>
             ) : null}
           </div>
@@ -324,7 +359,35 @@ export function PortalShell({
           </div>
         </header>
 
-        <main className="content">{children}</main>
+        <main className="content">
+          {activeOrg &&
+            ["PENDING_VERIFICATION", "UNDER_REVIEW", "ACTION_REQUIRED", "SUSPENDED", "CLOSURE_REQUESTED", "EXPIRED"].includes(
+              activeOrg.status
+            ) && (
+              <div
+                className="error-box"
+                style={{
+                  marginBottom: 16,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                }}
+              >
+                <span>
+                  <strong>Organisation status: {activeOrg.status.replace(/_/g, " ")}</strong> —{" "}
+                  {activeOrg.status === "SUSPENDED" || activeOrg.status === "EXPIRED"
+                    ? "Operational features are suspended until resolved or subscription is renewed."
+                    : "Complete KYC document upload and await platform approval to unlock full operations."}
+                </span>
+                <Link href="/onboarding-status" className="btn btn-sm btn-primary">
+                  Open Onboarding &amp; KYC Status
+                </Link>
+              </div>
+            )}
+          {children}
+        </main>
       </div>
     </div>
   );

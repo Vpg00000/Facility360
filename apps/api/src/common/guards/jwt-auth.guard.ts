@@ -1,17 +1,20 @@
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
-import { ScopeType } from "@facility360/database";
+import { OrgStatus, ScopeType } from "@facility360/database";
 import { AuthenticatedContext } from "@facility360/shared-types";
-import { IS_PUBLIC_KEY } from "../decorators";
+import { ALLOW_RESTRICTED_TENANT_KEY, IS_PUBLIC_KEY } from "../decorators";
 import { PrismaService } from "../prisma.service";
+import { TenantDomainService } from "../../modules/organisations/tenant-domain.service";
 
 export interface ServerAuthContext extends AuthenticatedContext {
   allowedPropertyIds: string[] | null;
@@ -27,7 +30,8 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Optional() private readonly domainService?: TenantDomainService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -66,12 +70,77 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
+    const allowRestrictedTenant =
+      this.reflector.getAllAndOverride<boolean>(ALLOW_RESTRICTED_TENANT_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? false;
+
     const requestedTenantId =
       (request.headers["x-tenant-id"] as string | undefined)?.trim() || null;
     const requestedPropertyId =
       (request.headers["x-property-id"] as string | undefined)?.trim() || null;
 
+    let hostTenantId: string | null = null;
+    if (this.domainService && request.headers.host) {
+      const hostRes = await this.domainService.resolveHost(
+        String(request.headers.host)
+      );
+      if (hostRes.mode === "INVALID_HOST") {
+        throw new BadRequestException({
+          code: "INVALID_HOST_HEADER",
+          message: "Malformed Host header",
+        });
+      }
+      if (hostRes.mode === "UNKNOWN_HOST") {
+        throw new ForbiddenException({
+          code: "UNKNOWN_TENANT_HOST",
+          message: "Unknown host or unregistered tenant domain",
+        });
+      }
+      if (hostRes.mode === "UNVERIFIED_HOST") {
+        throw new ForbiddenException({
+          code: "UNVERIFIED_TENANT_DOMAIN",
+          message: "Tenant domain is unverified or disabled",
+        });
+      }
+      if (hostRes.mode === "TENANT_HOST") {
+        hostTenantId = hostRes.tenantId;
+        if (requestedTenantId && requestedTenantId !== hostTenantId) {
+          throw new ForbiddenException({
+            code: "TENANT_HOST_MISMATCH",
+            message: "Requested tenant header does not match domain tenant",
+          });
+        }
+      }
+    }
+
     const authContext = await this.prisma.withPlatform(async (tx) => {
+      if (payload.sid) {
+        const session = await tx.userSession.findUnique({
+          where: { id: payload.sid },
+          select: {
+            id: true,
+            userId: true,
+            activeTenantId: true,
+            revokedAt: true,
+            expiresAt: true,
+          },
+        });
+        if (
+          !session ||
+          session.userId !== payload.sub ||
+          session.revokedAt ||
+          session.expiresAt <= new Date()
+        ) {
+          throw new UnauthorizedException({
+            code: "SESSION_REVOKED",
+            message: "Session has been revoked or expired",
+          });
+        }
+        request.__sessionActiveTenantId = session.activeTenantId;
+      }
+
       const user = await tx.user.findUnique({
         where: { id: payload.sub },
         include: {
@@ -100,29 +169,69 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      const effectiveRequestedTenantId = hostTenantId ?? requestedTenantId;
+      const sessionTenantId =
+        (request.__sessionActiveTenantId as string | undefined) ?? null;
+
       let activeTenantId: string | null = null;
-      if (requestedTenantId) {
-        const membership = user.memberships.find(
-          (m) => m.tenantId === requestedTenantId
-        );
-        if (!membership) {
-          throw new ForbiddenException({
-            code: "TENANT_ACCESS_DENIED",
-            message: "You do not have membership in the requested organisation",
-          });
+      let activeMembership =
+        effectiveRequestedTenantId
+          ? user.memberships.find((m) => m.tenantId === effectiveRequestedTenantId)
+          : !user.isPlatformUser && user.memberships.length > 0
+            ? (sessionTenantId
+                ? user.memberships.find((m) => m.tenantId === sessionTenantId)
+                : undefined) ??
+              user.memberships.find(
+                (m) =>
+                  m.organisation.status === OrgStatus.ACTIVE ||
+                  m.organisation.status === OrgStatus.TRIAL ||
+                  m.organisation.status === OrgStatus.APPROVED ||
+                  m.organisation.status === OrgStatus.PENDING_APPROVAL
+              ) ??
+              user.memberships[0]
+            : undefined;
+
+      if (effectiveRequestedTenantId && !activeMembership) {
+        throw new ForbiddenException({
+          code: "TENANT_ACCESS_DENIED",
+          message: "You do not have membership in the requested organisation",
+        });
+      }
+
+      if (activeMembership) {
+        const orgStatus = activeMembership.organisation.status;
+        const operationalStatuses: readonly OrgStatus[] = [
+          OrgStatus.ACTIVE,
+          OrgStatus.TRIAL,
+          OrgStatus.APPROVED,
+          OrgStatus.PENDING_APPROVAL,
+        ];
+        const terminalStatuses: readonly OrgStatus[] = [
+          OrgStatus.CANCELLED,
+          OrgStatus.REJECTED,
+          OrgStatus.CLOSED,
+        ];
+
+        if (!allowRestrictedTenant) {
+          if (
+            orgStatus === OrgStatus.SUSPENDED ||
+            orgStatus === OrgStatus.EXPIRED ||
+            orgStatus === OrgStatus.CLOSURE_REQUESTED ||
+            terminalStatuses.includes(orgStatus)
+          ) {
+            throw new ForbiddenException({
+              code: "ORGANISATION_SUSPENDED",
+              message: `Organisation is currently ${orgStatus.toLowerCase().replace(/_/g, " ")}`,
+            });
+          }
+          if (!operationalStatuses.includes(orgStatus)) {
+            throw new ForbiddenException({
+              code: "ORGANISATION_VERIFICATION_PENDING",
+              message: "Organisation verification is pending before operational access is enabled",
+            });
+          }
         }
-        if (
-          membership.organisation.status === "SUSPENDED" ||
-          membership.organisation.status === "CANCELLED"
-        ) {
-          throw new ForbiddenException({
-            code: "ORGANISATION_SUSPENDED",
-            message: "Organisation is currently suspended or cancelled",
-          });
-        }
-        activeTenantId = membership.tenantId;
-      } else if (!user.isPlatformUser && user.memberships.length > 0) {
-        activeTenantId = user.memberships[0].tenantId;
+        activeTenantId = activeMembership.tenantId;
       }
 
       const relevantAssignments = user.roleAssignments.filter((a) =>
@@ -166,7 +275,14 @@ export class JwtAuthGuard implements CanActivate {
           if (buIds.length > 0) {
             allowedBusinessUnitIds = Array.from(new Set(buIds));
             const buProps = await tx.property.findMany({
-              where: { tenantId: activeTenantId, portfolioId: { in: allowedBusinessUnitIds }, deletedAt: null },
+              where: {
+                tenantId: activeTenantId,
+                OR: [
+                  { businessUnitId: { in: allowedBusinessUnitIds } },
+                  { portfolioId: { in: allowedBusinessUnitIds } },
+                ],
+                deletedAt: null,
+              },
               select: { id: true },
             });
             for (const p of buProps) propIds.add(p.id);

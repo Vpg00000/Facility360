@@ -46,6 +46,8 @@ const CATEGORY_MAX_BYTES: Record<string, number> = {
   PROFILE_AVATAR: 5 * 1024 * 1024,
   EMPLOYEE_DOCUMENT: 50 * 1024 * 1024,
   VENDOR_DOCUMENT: 50 * 1024 * 1024,
+  ORG_KYC_DOCUMENT: 25 * 1024 * 1024,
+  ORG_BRANDING: 5 * 1024 * 1024,
 };
 
 // MIME types permitted per upload category. Anything else is rejected at
@@ -77,6 +79,12 @@ const CATEGORY_ALLOWED_MIME: Record<string, string[]> = {
   VENDOR_DOCUMENT: [
     "image/jpeg", "image/png", "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  ORG_KYC_DOCUMENT: [
+    "image/jpeg", "image/png", "image/webp", "application/pdf",
+  ],
+  ORG_BRANDING: [
+    "image/jpeg", "image/png", "image/webp",
   ],
 };
 
@@ -522,6 +530,17 @@ export class StorageService {
     return { url, expiresIn: 900 }; // 15 min
   }
 
+  /** Used internally by authorised KYC / platform review services after ACL checks pass. */
+  async createShortLivedDownloadUrl(objectKey: string, expiresInSeconds = 300) {
+    const { client, bucket } = this.s3();
+    const url = await getSignedUrl(
+      client,
+      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+      { expiresIn: expiresInSeconds }
+    );
+    return { url, expiresIn: expiresInSeconds };
+  }
+
   /**
    * List confirmed media attachments for an entity, filtered through the same
    * per-record authorisation used for signed URLs. Rows the caller cannot
@@ -690,6 +709,17 @@ export class StorageService {
         if (entityId !== ctx.userId) throw deny();
         return;
       }
+      case "organisations":
+      case "organisation_kyc_documents": {
+        if (entityId !== tenantId) throw deny();
+        if (
+          !ctx.permissions.includes("org:kyc:manage") &&
+          !ctx.permissions.includes("org:profile:update")
+        ) {
+          throw deny();
+        }
+        return;
+      }
       default:
         throw deny();
     }
@@ -841,6 +871,21 @@ export class StorageService {
           workOrder.verifiedById !== ctx.userId
         ) {
           throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to this attachment." });
+        }
+        return;
+      }
+      case "organisations": {
+        if (attachment.entityId !== tenantId) {
+          throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "Cross-tenant media access denied." });
+        }
+        return;
+      }
+      case "organisation_kyc_documents": {
+        if (
+          !ctx.permissions.includes("org:kyc:manage") &&
+          !ctx.permissions.includes("org:profile:update")
+        ) {
+          throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to KYC documents." });
         }
         return;
       }

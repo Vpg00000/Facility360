@@ -1,5 +1,6 @@
 import argon2 from "argon2";
 import {
+  DomainVerificationStatus,
   OccupancyStatus,
   OrgStatus,
   OrgType,
@@ -9,6 +10,7 @@ import {
   RoleTier,
   ScopeType,
   SubscriptionStatus,
+  TenantDomainType,
   UnitType,
   UserStatus,
 } from "@prisma/client";
@@ -1257,6 +1259,98 @@ async function main() {
         status: SubscriptionStatus.ACTIVE,
         currentPeriodStart: new Date(),
         currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
+    });
+  }
+
+  const baseDomain = (process.env.APP_BASE_DOMAIN || "360facility.com").toLowerCase();
+  await prisma.tenantDomain.upsert({
+    where: { domain: baseDomain },
+    update: { verificationStatus: DomainVerificationStatus.ACTIVE },
+    create: {
+      tenantId: null,
+      domain: baseDomain,
+      domainType: TenantDomainType.PLATFORM,
+      verificationStatus: DomainVerificationStatus.ACTIVE,
+      sslStatus: "ACTIVE",
+      isPrimary: true,
+      activatedAt: new Date(),
+    },
+  });
+
+  await prisma.tenantDomain.upsert({
+    where: { domain: `uvg.${baseDomain}` },
+    update: { tenantId: uvg.id, verificationStatus: DomainVerificationStatus.ACTIVE },
+    create: {
+      tenantId: uvg.id,
+      domain: `uvg.${baseDomain}`,
+      domainType: TenantDomainType.TENANT_SUBDOMAIN,
+      verificationStatus: DomainVerificationStatus.ACTIVE,
+      sslStatus: "ACTIVE",
+      isPrimary: true,
+      verifiedAt: new Date(),
+      activatedAt: new Date(),
+    },
+  });
+
+  await prisma.tenantDomain.upsert({
+    where: { domain: `horizon.${baseDomain}` },
+    update: { tenantId: horizon.id, verificationStatus: DomainVerificationStatus.ACTIVE },
+    create: {
+      tenantId: horizon.id,
+      domain: `horizon.${baseDomain}`,
+      domainType: TenantDomainType.TENANT_SUBDOMAIN,
+      verificationStatus: DomainVerificationStatus.ACTIVE,
+      sslStatus: "ACTIVE",
+      isPrimary: true,
+      verifiedAt: new Date(),
+      activatedAt: new Date(),
+    },
+  });
+
+  const uvgBu = await prisma.businessUnit.upsert({
+    where: { tenantId_code: { tenantId: uvg.id, code: "IFM-WEST" } },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      name: "West India IFM Division",
+      code: "IFM-WEST",
+      description: "Integrated Facility Management operations across Maharashtra & Gujarat",
+    },
+  });
+
+  const uvgHqBranch = await prisma.organisationBranch.upsert({
+    where: { tenantId_code: { tenantId: uvg.id, code: "MUM-HQ" } },
+    update: {},
+    create: {
+      tenantId: uvg.id,
+      businessUnitId: uvgBu.id,
+      name: "Mumbai Corporate Headquarters",
+      code: "MUM-HQ",
+      addressLine1: "Bandra Kurla Complex",
+      city: "Mumbai",
+      state: "Maharashtra",
+      country: "India",
+      postalCode: "400051",
+      isHeadquarters: true,
+    },
+  });
+
+  for (const dept of [
+    { code: "OPS", name: "Operations & Site Management" },
+    { code: "SEC", name: "Security & Patrol Services" },
+    { code: "FIN", name: "Finance & Client Billing" },
+    { code: "HR", name: "Workforce & HR" },
+  ]) {
+    await prisma.organisationDepartment.upsert({
+      where: { tenantId_code: { tenantId: uvg.id, code: dept.code } },
+      update: {},
+      create: {
+        tenantId: uvg.id,
+        businessUnitId: uvgBu.id,
+        branchId: uvgHqBranch.id,
+        name: dept.name,
+        code: dept.code,
       },
     });
   }

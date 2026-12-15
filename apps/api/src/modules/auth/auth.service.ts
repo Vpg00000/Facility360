@@ -3,7 +3,10 @@ import argon2 from "argon2";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
+  NotFoundException,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -11,6 +14,7 @@ import { JwtService } from "@nestjs/jwt";
 import {
   OrgStatus,
   OrgType,
+  Prisma,
   ScopeType,
   SubscriptionStatus,
   UserStatus,
@@ -19,12 +23,15 @@ import {
   AcceptInvitationInput,
   LoginInput,
   RegisterOrganisationInput,
+  RegistrationDraftSaveInput,
+  RegistrationDraftVerifyEmailInput,
   RESERVED_TENANT_SLUGS,
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { RealtimePublisher } from "../../common/realtime.publisher";
 import { AuditService } from "../audit/audit.service";
+import { TenantDomainService } from "../organisations/tenant-domain.service";
 import {
   decryptSecret,
   encryptSecret,
@@ -44,8 +51,204 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
-    private readonly realtime: RealtimePublisher
+    private readonly realtime: RealtimePublisher,
+    @Optional() private readonly domainService?: TenantDomainService
   ) {}
+
+  async getPublicTenantContext(hostHeader: string | undefined) {
+    if (!this.domainService) {
+      return { mode: "PLATFORM_HOST", organisation: null };
+    }
+    const res = await this.domainService.resolveHost(hostHeader);
+    if (res.mode === "TENANT_HOST") {
+      return {
+        mode: "TENANT_HOST",
+        host: res.host,
+        organisation: {
+          id: res.organisation.id,
+          name: res.organisation.name,
+          displayName: res.organisation.displayName,
+          slug: res.organisation.slug,
+          status: res.organisation.status,
+          branding: res.organisation.brandingJson,
+        },
+      };
+    }
+    return {
+      mode: res.mode,
+      host: res.host,
+      organisation: null,
+    };
+  }
+
+  async saveRegistrationDraft(input: RegistrationDraftSaveInput) {
+    const slug = input.slug?.toLowerCase().trim() || null;
+    if (slug && RESERVED_TENANT_SLUGS.has(slug)) {
+      throw new BadRequestException({
+        code: "RESERVED_SLUG",
+        message: "This tenant slug is reserved",
+      });
+    }
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    return this.prisma.withPlatform(async (tx) => {
+      if (slug) {
+        const existingOrg = await tx.organisation.findUnique({ where: { slug } });
+        if (existingOrg) {
+          throw new ConflictException({
+            code: "ORG_SLUG_TAKEN",
+            message: "An organisation with this slug already exists",
+          });
+        }
+      }
+
+      if (input.draftToken) {
+        const draftTokenHash = crypto
+          .createHash("sha256")
+          .update(input.draftToken.trim())
+          .digest("hex");
+        const existing = await tx.organisationRegistrationDraft.findUnique({
+          where: { draftTokenHash },
+        });
+        if (existing && !existing.submittedOrgId && existing.expiresAt > new Date()) {
+          const updated = await tx.organisationRegistrationDraft.update({
+            where: { id: existing.id },
+            data: {
+              organisationName: input.organisationName ?? existing.organisationName,
+              slug: slug ?? existing.slug,
+              orgType: (input.orgType as OrgType | undefined) ?? existing.orgType,
+              ownerEmail: input.ownerEmail?.toLowerCase().trim() ?? existing.ownerEmail,
+              payloadJson: input.payload as Prisma.InputJsonValue,
+              expiresAt,
+            },
+          });
+          return {
+            draftToken: input.draftToken,
+            emailVerified: updated.emailVerified,
+            expiresAt: updated.expiresAt,
+          };
+        }
+      }
+
+      const rawToken = crypto.randomBytes(24).toString("hex");
+      const draftTokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const created = await tx.organisationRegistrationDraft.create({
+        data: {
+          draftTokenHash,
+          organisationName: input.organisationName ?? null,
+          slug,
+          orgType: (input.orgType as OrgType | undefined) ?? null,
+          ownerEmail: input.ownerEmail?.toLowerCase().trim() ?? null,
+          payloadJson: input.payload as Prisma.InputJsonValue,
+          expiresAt,
+        },
+      });
+      return {
+        draftToken: rawToken,
+        emailVerified: created.emailVerified,
+        expiresAt: created.expiresAt,
+      };
+    });
+  }
+
+  async getRegistrationDraft(rawToken: string) {
+    const draftTokenHash = crypto.createHash("sha256").update(rawToken.trim()).digest("hex");
+    const draft = await this.prisma.withPlatform((tx) =>
+      tx.organisationRegistrationDraft.findUnique({ where: { draftTokenHash } })
+    );
+    if (!draft || draft.submittedOrgId || draft.expiresAt < new Date()) {
+      throw new NotFoundException({
+        code: "DRAFT_NOT_FOUND",
+        message: "Registration draft not found or expired",
+      });
+    }
+    return {
+      organisationName: draft.organisationName,
+      slug: draft.slug,
+      orgType: draft.orgType,
+      ownerEmail: draft.ownerEmail,
+      emailVerified: draft.emailVerified,
+      payload: draft.payloadJson,
+      expiresAt: draft.expiresAt,
+    };
+  }
+
+  async sendDraftEmailVerification(rawToken: string) {
+    const draftTokenHash = crypto.createHash("sha256").update(rawToken.trim()).digest("hex");
+    const code = String(crypto.randomInt(100000, 999999));
+    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+    const verificationExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const draft = await this.prisma.withPlatform(async (tx) => {
+      const existing = await tx.organisationRegistrationDraft.findUnique({
+        where: { draftTokenHash },
+      });
+      if (!existing || existing.submittedOrgId || existing.expiresAt < new Date()) {
+        throw new NotFoundException("Registration draft not found or expired");
+      }
+      if (!existing.ownerEmail) {
+        throw new BadRequestException("Owner email must be saved on draft first");
+      }
+      return tx.organisationRegistrationDraft.update({
+        where: { id: existing.id },
+        data: {
+          emailVerificationHash: codeHash,
+          verificationExpiresAt,
+        },
+      });
+    });
+
+    const isProd = this.configService.get<string>("NODE_ENV") === "production";
+    const smtpConfigured = Boolean(this.configService.get<string>("SMTP_HOST"));
+
+    return {
+      email: draft.ownerEmail,
+      expiresAt: verificationExpiresAt,
+      deliveryStatus: smtpConfigured ? "QUEUED" : "SMTP_UNCONFIGURED_DEV_PREVIEW",
+      ...(!isProd && !smtpConfigured ? { devPreviewCode: code } : {}),
+    };
+  }
+
+  async verifyDraftEmail(input: RegistrationDraftVerifyEmailInput) {
+    const draftTokenHash = crypto.createHash("sha256").update(input.draftToken.trim()).digest("hex");
+    const codeHash = crypto.createHash("sha256").update(input.code.trim()).digest("hex");
+
+    const updated = await this.prisma.withPlatform(async (tx) => {
+      const existing = await tx.organisationRegistrationDraft.findUnique({
+        where: { draftTokenHash },
+      });
+      if (!existing || existing.submittedOrgId || existing.expiresAt < new Date()) {
+        throw new NotFoundException("Registration draft not found or expired");
+      }
+      if (
+        !existing.emailVerificationHash ||
+        !existing.verificationExpiresAt ||
+        existing.verificationExpiresAt < new Date()
+      ) {
+        throw new BadRequestException({
+          code: "VERIFICATION_CODE_EXPIRED",
+          message: "Verification code expired or was not requested",
+        });
+      }
+      const expected = Buffer.from(existing.emailVerificationHash, "hex");
+      const actual = Buffer.from(codeHash, "hex");
+      if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+        throw new BadRequestException({
+          code: "INVALID_VERIFICATION_CODE",
+          message: "Invalid verification code",
+        });
+      }
+      return tx.organisationRegistrationDraft.update({
+        where: { id: existing.id },
+        data: {
+          emailVerified: true,
+          emailVerificationHash: null,
+        },
+      });
+    });
+
+    return { emailVerified: updated.emailVerified, ownerEmail: updated.ownerEmail };
+  }
 
   async registerOrganisation(input: RegisterOrganisationInput, ipAddress?: string) {
     const email = input.ownerEmail.toLowerCase().trim();
@@ -114,16 +317,73 @@ export class AuthService {
         },
       });
 
+      const initialStatus = input.submitForReview
+        ? OrgStatus.PENDING_VERIFICATION
+        : OrgStatus.TRIAL;
+
       const org = await tx.organisation.create({
         data: {
           name: input.organisationName,
+          displayName: input.displayName?.trim() || input.organisationName,
+          legalName: input.legalName?.trim() || null,
           slug,
           orgType: input.orgType as OrgType,
+          businessType: input.businessType?.trim() || null,
+          registrationNumber: input.registrationNumber?.trim() || null,
           gstin: input.gstin || null,
-          status: OrgStatus.TRIAL,
+          pan: input.pan || null,
+          registeredAddressJson: input.registeredAddress
+            ? (input.registeredAddress as unknown as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+          operationalAddressJson: input.operationalAddress
+            ? (input.operationalAddress as unknown as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+          officialEmail: input.officialEmail || email,
+          officialPhone: input.officialPhone || input.ownerPhone || null,
+          website: input.website || null,
+          contactPersonName: input.contactPersonName?.trim() || input.ownerFullName,
+          description: input.description?.trim() || null,
+          expectedPropertyCount: input.expectedPropertyCount ?? null,
+          expectedUserCount: input.expectedUserCount ?? null,
+          operationalScale: input.operationalScale?.trim() || null,
+          kycStatus: input.submitForReview ? "PENDING_REVIEW" : "NOT_SUBMITTED",
+          status: initialStatus,
           createdBy: user.id,
         },
       });
+
+      if (this.domainService) {
+        await this.domainService.ensureSubdomainForOrganisation(
+          tx,
+          org.id,
+          org.slug,
+          user.id,
+          initialStatus !== OrgStatus.PENDING_VERIFICATION
+        );
+      }
+
+      await tx.organisationLifecycleEvent.create({
+        data: {
+          tenantId: org.id,
+          fromStatus: null,
+          toStatus: initialStatus,
+          actorId: user.id,
+          reason: input.submitForReview
+            ? "Organisation submitted for KYC and platform verification"
+            : "Self-service organisation onboarding started on 14-day trial",
+        },
+      });
+
+      if (input.draftToken) {
+        const draftHash = crypto
+          .createHash("sha256")
+          .update(input.draftToken.trim())
+          .digest("hex");
+        await tx.organisationRegistrationDraft.updateMany({
+          where: { draftTokenHash: draftHash, submittedOrgId: null },
+          data: { submittedOrgId: org.id },
+        });
+      }
 
       await tx.organisationMember.create({
         data: {
@@ -191,7 +451,12 @@ export class AuthService {
     };
   }
 
-  async login(input: LoginInput, ipAddress?: string, userAgent?: string) {
+  async login(
+    input: LoginInput,
+    ipAddress?: string,
+    userAgent?: string,
+    hostHeader?: string
+  ) {
     const email = input.email.toLowerCase().trim();
 
     const user = await this.prisma.withPlatform(async (tx) =>
@@ -282,12 +547,40 @@ export class AuthService {
       }
     }
 
+    let initialTenantId: string | null = null;
+    if (hostHeader && this.domainService) {
+      const hostRes = await this.domainService.resolveHost(hostHeader);
+      if (hostRes.mode === "UNKNOWN_HOST") {
+        throw new ForbiddenException({
+          code: "UNKNOWN_TENANT_HOST",
+          message: "Unknown tenant domain",
+        });
+      }
+      if (hostRes.mode === "UNVERIFIED_HOST") {
+        throw new ForbiddenException({
+          code: "UNVERIFIED_TENANT_DOMAIN",
+          message: "Tenant domain is unverified or disabled",
+        });
+      }
+      if (hostRes.mode === "TENANT_HOST") {
+        const isMember = user.memberships.some((m) => m.tenantId === hostRes.tenantId);
+        if (!isMember) {
+          throw new ForbiddenException({
+            code: "TENANT_ACCESS_DENIED",
+            message: "Account does not belong to this domain's organisation",
+          });
+        }
+        initialTenantId = hostRes.tenantId;
+      }
+    }
+
     const tokens = await this.issueSessionTokens(
       user.id,
       user.email,
       user.isPlatformUser,
       ipAddress,
-      userAgent
+      userAgent,
+      initialTenantId
     );
 
     await this.prisma.withPlatform(async (tx) => {
@@ -361,7 +654,8 @@ export class AuthService {
       session.user.email,
       session.user.isPlatformUser,
       ipAddress,
-      userAgent
+      userAgent,
+      session.activeTenantId
     );
   }
 
@@ -628,9 +922,110 @@ export class AuthService {
       organisations: memberships.map((m) => ({
         id: m.organisation.id,
         name: m.organisation.name,
+        displayName: m.organisation.displayName,
         slug: m.organisation.slug,
+        orgType: m.organisation.orgType,
         status: m.organisation.status,
+        kycStatus: m.organisation.kycStatus,
+        brandingJson: m.organisation.brandingJson,
+        defaultLocale: m.organisation.defaultLocale,
+        defaultCurrency: m.organisation.defaultCurrency,
+        defaultTimezone: m.organisation.defaultTimezone,
+        dateFormat: m.organisation.dateFormat,
+        timeFormat: m.organisation.timeFormat,
+        numberFormat: m.organisation.numberFormat,
       })),
+    };
+  }
+
+  async switchOrganisation(
+    authContext: ServerAuthContext,
+    targetTenantId: string,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    const membership = await this.prisma.withPlatform((tx) =>
+      tx.organisationMember.findUnique({
+        where: {
+          tenantId_userId: {
+            tenantId: targetTenantId,
+            userId: authContext.userId,
+          },
+        },
+        include: { organisation: true },
+      })
+    );
+
+    if (!membership || membership.status !== UserStatus.ACTIVE) {
+      throw new ForbiddenException({
+        code: "TENANT_ACCESS_DENIED",
+        message: "You do not have active membership in the requested organisation",
+      });
+    }
+
+    if (
+      membership.organisation.status === OrgStatus.CANCELLED ||
+      membership.organisation.status === OrgStatus.REJECTED ||
+      membership.organisation.status === OrgStatus.CLOSED
+    ) {
+      throw new ForbiddenException({
+        code: "ORGANISATION_INACTIVE",
+        message: `Organisation is currently ${membership.organisation.status}`,
+      });
+    }
+
+    if (authContext.sessionId) {
+      await this.prisma.withPlatform((tx) =>
+        tx.userSession.updateMany({
+          where: { id: authContext.sessionId, userId: authContext.userId, revokedAt: null },
+          data: { activeTenantId: targetTenantId },
+        })
+      );
+    }
+
+    const rotated = await this.issueSessionTokens(
+      authContext.userId,
+      authContext.email,
+      authContext.isPlatformUser,
+      ipAddress,
+      userAgent,
+      targetTenantId
+    );
+
+    if (authContext.sessionId) {
+      await this.prisma.withPlatform((tx) =>
+        tx.userSession.updateMany({
+          where: { id: authContext.sessionId, userId: authContext.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        })
+      );
+      this.realtime.revokeSession(
+        authContext.userId,
+        authContext.sessionId,
+        Number(this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900)
+      );
+    }
+
+    await this.auditService.record({
+      tenantId: targetTenantId,
+      actorId: authContext.userId,
+      action: "ORGANISATION_SWITCHED",
+      entityType: "Organisation",
+      entityId: targetTenantId,
+      ipAddress,
+    });
+
+    return {
+      ...rotated,
+      activeTenantId: targetTenantId,
+      organisation: {
+        id: membership.organisation.id,
+        name: membership.organisation.name,
+        displayName: membership.organisation.displayName,
+        slug: membership.organisation.slug,
+        status: membership.organisation.status,
+        brandingJson: membership.organisation.brandingJson,
+      },
     };
   }
 
@@ -649,15 +1044,22 @@ export class AuthService {
         where: { tokenHash },
         include: { organisation: true },
       });
-      if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
+      if (
+        !invitation ||
+        invitation.revokedAt ||
+        invitation.acceptedAt ||
+        invitation.expiresAt < new Date()
+      ) {
         throw new BadRequestException({
           code: "INVALID_INVITATION",
-          message: "Invitation token is invalid, already used, or expired",
+          message: "Invitation token is invalid, revoked, already used, or expired",
         });
       }
       if (
         invitation.organisation.status === OrgStatus.SUSPENDED ||
-        invitation.organisation.status === OrgStatus.CANCELLED
+        invitation.organisation.status === OrgStatus.CANCELLED ||
+        invitation.organisation.status === OrgStatus.CLOSED ||
+        invitation.organisation.status === OrgStatus.REJECTED
       ) {
         throw new BadRequestException({
           code: "ORGANISATION_INACTIVE",
@@ -755,6 +1157,29 @@ export class AuthService {
         },
       });
 
+      const targetScopeType: ScopeType =
+        invitation.scopeType ??
+        (invitation.unitId
+          ? ScopeType.UNIT
+          : invitation.departmentId
+            ? ScopeType.DEPARTMENT
+            : invitation.businessUnitId
+              ? ScopeType.BUSINESS_UNIT
+              : invitation.propertyId
+                ? ScopeType.PROPERTY
+                : ScopeType.ORGANISATION);
+
+      const targetScopeEntityId: string =
+        targetScopeType === ScopeType.UNIT
+          ? invitation.unitId!
+          : targetScopeType === ScopeType.DEPARTMENT
+            ? invitation.departmentId!
+            : targetScopeType === ScopeType.BUSINESS_UNIT
+              ? invitation.businessUnitId!
+              : targetScopeType === ScopeType.PROPERTY
+                ? invitation.propertyId!
+                : invitation.tenantId;
+
       if (!existingAssignment) {
         await tx.userRoleAssignment.create({
           data: {
@@ -763,12 +1188,32 @@ export class AuthService {
             roleId: role.id,
             assignedBy: invitation.createdBy,
             scopes: {
-              create: invitation.propertyId
-                ? { scopeType: ScopeType.PROPERTY, scopeEntityId: invitation.propertyId }
-                : { scopeType: ScopeType.ORGANISATION, scopeEntityId: invitation.tenantId },
+              create: {
+                tenantId: invitation.tenantId,
+                scopeType: targetScopeType,
+                scopeEntityId: targetScopeEntityId,
+              },
             },
           },
         });
+      } else {
+        const duplicateScope = await tx.accessScope.findFirst({
+          where: {
+            assignmentId: existingAssignment.id,
+            scopeType: targetScopeType,
+            scopeEntityId: targetScopeEntityId,
+          },
+        });
+        if (!duplicateScope) {
+          await tx.accessScope.create({
+            data: {
+              tenantId: invitation.tenantId,
+              assignmentId: existingAssignment.id,
+              scopeType: targetScopeType,
+              scopeEntityId: targetScopeEntityId,
+            },
+          });
+        }
       }
 
       return { user, invitation };
@@ -789,7 +1234,8 @@ export class AuthService {
       accepted.user.email,
       accepted.user.isPlatformUser,
       ipAddress,
-      userAgent
+      userAgent,
+      accepted.invitation.tenantId
     );
 
     return {
@@ -813,7 +1259,8 @@ export class AuthService {
     email: string,
     isPlatformUser: boolean,
     ipAddress?: string,
-    userAgent?: string
+    userAgent?: string,
+    activeTenantId?: string | null
   ) {
     const accessTtl = Number(
       this.configService.get<string>("JWT_ACCESS_TTL_SECONDS") ?? 900
@@ -831,6 +1278,7 @@ export class AuthService {
     const session = await this.prisma.client.userSession.create({
       data: {
         userId,
+        activeTenantId: activeTenantId ?? null,
         refreshTokenHash,
         ipAddress,
         userAgent,

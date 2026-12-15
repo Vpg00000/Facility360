@@ -29,6 +29,7 @@ import { OperationsSecurityController } from "./modules/operations-security/oper
 import { OperationsSecurityService } from "./modules/operations-security/operations-security.service";
 import { OrganisationsController } from "./modules/organisations/organisations.controller";
 import { OrganisationsService } from "./modules/organisations/organisations.service";
+import { TenantDomainService } from "./modules/organisations/tenant-domain.service";
 import { PlatformController } from "./modules/platform/platform.controller";
 import { PlatformService } from "./modules/platform/platform.service";
 import { PropertiesController } from "./modules/properties/properties.controller";
@@ -118,6 +119,7 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     AuthService,
     PlatformService,
     OrganisationsService,
+    TenantDomainService,
     PropertiesService,
     OccupantsService,
     VisitorsService,

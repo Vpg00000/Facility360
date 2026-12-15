@@ -8,9 +8,11 @@ import {
   Building2,
   CreditCard,
   FileText,
+  Globe,
   Layers,
   LayoutDashboard,
   Package,
+  Palette,
   Plus,
   Receipt,
   ScrollText,
@@ -23,6 +25,11 @@ import { PropertyCategoryCode, UnitType } from "@facility360/shared-types";
 import { DEFAULT_HIERARCHY_PRESETS } from "@facility360/tenancy";
 import { OrgErpTabs } from "../../components/OrgErpTabs";
 import { OrgIntelligenceTab } from "../../components/OrgIntelligenceTab";
+import {
+  OrgDomainsKycTab,
+  OrgHierarchyTab,
+  OrgProfileBrandingTab,
+} from "../../components/OrgSettingsHierarchyPanel";
 import { OrgSubscriptionTab } from "../../components/OrgSubscriptionTab";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
@@ -125,7 +132,10 @@ interface AuditRow {
 
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Organisation Dashboard", icon: <LayoutDashboard size={16} /> },
-  { id: "properties", label: "Properties & Hierarchy", icon: <Building2 size={16} /> },
+  { id: "org_profile", label: "Profile & Branding", icon: <Palette size={16} /> },
+  { id: "org_hierarchy", label: "Business Hierarchy", icon: <Layers size={16} /> },
+  { id: "org_domains", label: "Domains & KYC Vault", icon: <Globe size={16} /> },
+  { id: "properties", label: "Properties & Sites", icon: <Building2 size={16} /> },
   { id: "clients", label: "Clients", icon: <Briefcase size={16} /> },
   { id: "contracts_vendors", label: "Contracts & Vendors", icon: <FileText size={16} /> },
   { id: "procurement", label: "Procurement & Inventory", icon: <Package size={16} /> },
@@ -815,7 +825,34 @@ export default function OrgAdminPage() {
                 { key: "name", label: "Name", primary: true, render: (m) => <strong>{m.user.profile?.fullName ?? m.user.email}</strong> },
                 { key: "email", label: "Email", render: (m) => m.user.email },
                 { key: "roles", label: "Roles", render: (m) => m.user.roleAssignments.map((ra) => ra.role.name).join(", ") },
-                { key: "status", label: "Status", render: (m) => <span className="badge badge-active">{m.status}</span> },
+                {
+                  key: "status",
+                  label: "Status",
+                  render: (m) => (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <span className={`badge ${m.status === "ACTIVE" ? "badge-active" : "badge-trial"}`}>{m.status}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          apiRequest(`/organisations/members/${m.id}/status`, {
+                            method: "PATCH",
+                            token,
+                            tenantId,
+                            body: { status: m.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" },
+                          })
+                            .then(() => {
+                              setNotice(`Updated member ${m.user.email}`);
+                              return apiRequest<MemberRow[]>("/organisations/members", { token, tenantId }).then(setMembers);
+                            })
+                            .catch((err) => setError(err instanceof Error ? err.message : "Member update failed"))
+                        }
+                      >
+                        {m.status === "ACTIVE" ? "Suspend" : "Activate"}
+                      </button>
+                    </div>
+                  ),
+                },
               ]}
             />
           </div>
@@ -943,6 +980,9 @@ export default function OrgAdminPage() {
           />
         </div>
       )}
+      {tab === "org_profile" && <OrgProfileBrandingTab />}
+      {tab === "org_hierarchy" && <OrgHierarchyTab />}
+      {tab === "org_domains" && <OrgDomainsKycTab />}
       {(tab === "contracts_vendors" || tab === "procurement" || tab === "finance") && token && tenantId && (
         <OrgErpTabs
           token={token}
