@@ -1,0 +1,24 @@
+# FACILITY360 — Authentication Threat Model
+
+**Product:** FACILITY360 (`360facility.com`)  
+**Standard Alignment:** OWASP ASVS Level 2 Authentication & Session Management
+
+---
+
+| Threat Vector | Concrete Mitigation Implemented | Verified Coverage |
+|---|---|---|
+| **XSS Token Theft in Browser (`localStorage`)** | Removed web `localStorage` storage of access & refresh tokens; access token lives in JS React memory (`session.tsx`) while long-lived `f360_rt` and `f360_at` sit in `HttpOnly` `SameSite=Lax` cookies. | Verified in `apps/web/lib/api.ts`, `session.tsx`, E2E cookies test (`prompt03-authentication.e2e-spec.ts`), and browser reload check (`POST /auth/refresh` 200). |
+| **CSRF on Cookie-Authenticated Mutations** | Non-HttpOnly `f360_csrf` cookie validated via double-submit `X-CSRF-Token` header equality inside `JwtAuthGuard`, `/auth/refresh`, `/auth/logout`, and `/auth/logout-all` whenever cookie auth is used without `Bearer`. | Verified 403 rejection when `X-CSRF-Token` is omitted and 201/200 success when matching (`prompt03-authentication.e2e-spec.ts`). |
+| **Refresh Token Replay / Theft** | Every refresh rotates `s1 -> s2` inside `s1.familyId` via atomic `updateMany` claim (`revokedAt IS NULL`). Presenting an already-rotated or revoked refresh token revokes **every session sharing `familyId`** + publishes Redis revocation (`401 REFRESH_TOKEN_REUSE_DETECTED`). | Verified in `prompt03-authentication.e2e-spec.ts` (replaying `rt1` kills both `rt2` and `at2`). |
+| **Credential Stuffing & Brute Force** | Per-IP endpoint throttling (`ThrottlerGuard` 25/min login, 5/min reset/OTP), Argon2id (`m=65536, t=3`), breached password blocklist, 5-attempt per-account lockout (`15m`, `429 ACCOUNT_LOCKED`), `LoginAttempt` logging. | Verified in `prompt03-authentication.e2e-spec.ts` (5th/6th failures trigger `429`, expired lockout / password reset unlocks cleanly). |
+| **Account Enumeration** | Forgot-password & activation re-request return uniform generic success messages regardless of account existence; login errors avoid leaking existence on invalid password. | Verified in `prompt03-authentication.e2e-spec.ts` + live `/forgot-password` check. |
+| **Unusable Random-Password Accounts** | Eliminated pattern where Workforce/Occupant creation wrote random passwords on `ACTIVE` users; new accounts start as `PENDING_ACTIVATION` with hashed single-use 48h `AccountActionToken`. | Verified in `prompt03-authentication.e2e-spec.ts` (`403 ACCOUNT_PENDING_ACTIVATION` before activation, replay `400` after activation, email & phone login works afterward). |
+| **MFA Bypass via Password Replay** | Separated `MFA_REQUIRED` first factor into a dedicated 5m, 5-attempt, single-use `MfaChallenge` token; neither cookies nor `UserSession` are created before step 2 passes; `UserSession` records `authMethod = PASSWORD_MFA`. | Verified in `prompt03-authentication.e2e-spec.ts`. |
+| **Stale WebSocket Sessions After Logout/Suspension** | Realtime Gateway validates `iss`/`aud`, checks Redis `rt:revoked:sid:<sid>` at handshake AND `subscribe:property`, and disconnects sockets immediately upon Redis `facility360:session:revoked` pub/sub event. | Verified code + `services/realtime-gateway` build; API Redis publish verified during logout/suspension tests. |
+| **Cross-Tenant Host Spoofing & JWT Confusion** | `JwtAuthGuard` & `SessionSecurityService` pin `iss: "facility360-api"` and `aud: "facility360-clients"`, plus verify `Host` against trusted `TenantDomain` and `UserSession.activeTenantId`. | Verified in `prompt02-multitenancy.e2e-spec.ts` & `phase1.e2e-spec.ts`. |
+| **DPDP Erasure Residual Login Identifier** | Updated `anonymiseUserGlobal` (`enterprise.service.ts`) to also wipe `emailNormalized`, `phoneNormalized`, and `displayName` so erased accounts cannot be identified or hit lock/status hints. | Verified in `phase8.e2e-spec.ts` (`401` after global anonymisation). |
+
+## Residual Risk / Honest Production Prerequisites
+1. **TLS Enforcement (`Cookie Secure` flag):** Cookies automatically set `Secure` when `NODE_ENV=production` or HTTPS proxy (`x-forwarded-proto: https`); local HTTP `localhost:3000` -> `localhost:4000` dev mode runs without `Secure`. Production must run behind HTTPS reverse proxy with `SameSite=Lax` or subdomain cookie domain configured cleanly.
+2. **SMTP & SMS Credentials:** `SMTP_URL`/`SMTP_HOST` and `SMS_PROVIDER_KEY` are currently unset in `.env`, causing `AuthNotificationsService` to return `SKIPPED_UNCONFIGURED` (non-prod previews only). Production deployment must configure real verified SMTP + SMS providers.
+3. **Mobile Keychain Hardware Runtime:** `expo-secure-store` TypeScript integration compiled cleanly (`pnpm typecheck`), while live execution on physical iOS/Android devices requires an Expo Dev Client / EAS build outside this workspace shell.
