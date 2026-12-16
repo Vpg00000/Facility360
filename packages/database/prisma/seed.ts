@@ -21,6 +21,7 @@ import {
 } from "@facility360/permissions";
 import { DEFAULT_HIERARCHY_PRESETS } from "@facility360/tenancy";
 import { PropertyCategoryCode } from "@facility360/shared-types";
+import { seedUniversalProperties } from "./seed-properties";
 
 const prisma = new PrismaClient();
 
@@ -1390,6 +1391,8 @@ async function main() {
       },
     });
   }
+
+  await seedUniversalProperties(prisma, uvg.id);
 
   console.log("Seed completed: Platform Super Admin, Plans, UVG (Tenant 1), Horizon (Tenant 2).");
 }

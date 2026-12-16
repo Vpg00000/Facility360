@@ -177,13 +177,17 @@ export const createCustomRoleSchema = z.object({
   permissionCodes: z.array(z.string()).min(1),
 });
 
+import {
+  propertyExtendedProfileFieldsSchema,
+} from "./property-universal";
+
 export const hierarchyNodeConfigSchema = z.object({
   level: z.nativeEnum(HierarchyLevel),
   label: z.string().min(1).max(60),
   enabled: z.boolean(),
 });
 
-export const createPropertySchema = z.object({
+export const createPropertySchema = propertyExtendedProfileFieldsSchema.extend({
   name: z.string().min(2).max(160),
   code: z.string().min(2).max(40),
   categoryCode: z.nativeEnum(PropertyCategoryCode),
@@ -1436,6 +1440,9 @@ export type RevokeRoleAssignmentInput = z.infer<typeof revokeRoleAssignmentSchem
 export type CreateDelegationInput = z.infer<typeof createDelegationSchema>;
 export type UpsertApprovalRuleInput = z.infer<typeof upsertApprovalRuleSchema>;
 export type EvaluateAccessInput = z.infer<typeof evaluateAccessSchema>;
+
+export * from "./property-universal";
+export * from "./occupancy-lifecycle";
 
 
 

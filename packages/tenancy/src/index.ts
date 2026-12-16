@@ -44,6 +44,45 @@ export const DEFAULT_HIERARCHY_PRESETS: Record<PropertyCategoryCode, HierarchyNo
     { level: HierarchyLevel.FLOOR, label: "Floor / Department", enabled: true },
     { level: HierarchyLevel.UNIT, label: "Zone / Space", enabled: true },
   ],
+  [PropertyCategoryCode.HEALTHCARE]: [
+    { level: HierarchyLevel.PROPERTY, label: "Hospital / Campus", enabled: true },
+    { level: HierarchyLevel.CAMPUS, label: "Campus", enabled: true },
+    { level: HierarchyLevel.BUILDING, label: "Building", enabled: true },
+    { level: HierarchyLevel.WING, label: "Medical Wing", enabled: true },
+    { level: HierarchyLevel.FLOOR, label: "Floor", enabled: true },
+    { level: HierarchyLevel.FLOOR_DEPARTMENT, label: "Clinical Department", enabled: true },
+    { level: HierarchyLevel.ROOM, label: "Room / Ward / OT", enabled: true },
+  ],
+  [PropertyCategoryCode.EDUCATION]: [
+    { level: HierarchyLevel.PROPERTY, label: "Institution", enabled: true },
+    { level: HierarchyLevel.CAMPUS, label: "Campus", enabled: true },
+    { level: HierarchyLevel.BUILDING, label: "Academic Block", enabled: true },
+    { level: HierarchyLevel.FLOOR, label: "Floor", enabled: true },
+    { level: HierarchyLevel.ROOM, label: "Classroom / Lab", enabled: true },
+  ],
+  [PropertyCategoryCode.WAREHOUSE_LOGISTICS]: [
+    { level: HierarchyLevel.PROPERTY, label: "Warehouse / Park", enabled: true },
+    { level: HierarchyLevel.BUILDING, label: "Warehouse Building", enabled: true },
+    { level: HierarchyLevel.ZONE, label: "Storage Zone", enabled: true },
+    { level: HierarchyLevel.AISLE, label: "Aisle", enabled: true },
+    { level: HierarchyLevel.RACK, label: "Rack", enabled: true },
+    { level: HierarchyLevel.BIN, label: "Bin / Position", enabled: true },
+  ],
+  [PropertyCategoryCode.INSTITUTIONAL_GOVT]: [
+    { level: HierarchyLevel.PROPERTY, label: "Facility", enabled: true },
+    { level: HierarchyLevel.SITE, label: "Operational Site", enabled: true },
+    { level: HierarchyLevel.BUILDING, label: "Building", enabled: true },
+    { level: HierarchyLevel.FLOOR, label: "Floor", enabled: true },
+    { level: HierarchyLevel.ROOM, label: "Office / Room", enabled: true },
+  ],
+  [PropertyCategoryCode.SPECIALISED]: [
+    { level: HierarchyLevel.PROPERTY, label: "Specialised Facility", enabled: true },
+    { level: HierarchyLevel.SITE, label: "Operational Site", enabled: true },
+    { level: HierarchyLevel.ZONE, label: "Functional Zone", enabled: true },
+    { level: HierarchyLevel.BUILDING, label: "Structure", enabled: true },
+    { level: HierarchyLevel.FLOOR, label: "Level", enabled: true },
+    { level: HierarchyLevel.ROOM, label: "Space", enabled: true },
+  ],
 };
 
 export function resolveHierarchyConfig(

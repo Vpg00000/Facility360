@@ -228,27 +228,7 @@ export const ORGANISATION_TYPE_CATALOGUE: readonly OrganisationTypeCatalogueEntr
   },
 ];
 
-export enum PropertyCategoryCode {
-  RESIDENTIAL = "RESIDENTIAL",
-  COMMERCIAL = "COMMERCIAL",
-  INDUSTRIAL = "INDUSTRIAL",
-  HOSPITALITY = "HOSPITALITY",
-  MIXED_USE = "MIXED_USE",
-  IFM_SITE = "IFM_SITE",
-}
-
-export enum HierarchyLevel {
-  PORTFOLIO = "PORTFOLIO",
-  CLIENT = "CLIENT",
-  PROPERTY = "PROPERTY",
-  SITE = "SITE",
-  BUILDING = "BUILDING",
-  TOWER = "TOWER",
-  BLOCK = "BLOCK",
-  FLOOR = "FLOOR",
-  UNIT = "UNIT",
-  ROOM = "ROOM",
-}
+export * from "./property-enums";
 
 export enum UnitType {
   APARTMENT = "APARTMENT",
@@ -311,3 +291,5 @@ export interface AuthenticatedContext {
   sessionId?: string;
   delegationCount?: number;
 }
+
+export * from "./property-catalogue";

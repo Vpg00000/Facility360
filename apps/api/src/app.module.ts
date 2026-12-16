@@ -27,6 +27,8 @@ import { ComplaintsController } from "./modules/complaints/complaints.controller
 import { ComplaintsService } from "./modules/complaints/complaints.service";
 import { HousekeepingController } from "./modules/housekeeping/housekeeping.controller";
 import { HousekeepingService } from "./modules/housekeeping/housekeeping.service";
+import { OccupancyLifecycleController } from "./modules/occupancy/occupancy-lifecycle.controller";
+import { OccupancyLifecycleService } from "./modules/occupancy/occupancy-lifecycle.service";
 import { OccupantsController } from "./modules/occupants/occupants.controller";
 import { OccupantsService } from "./modules/occupants/occupants.service";
 import { OperationsSecurityController } from "./modules/operations-security/operations-security.controller";
@@ -40,6 +42,8 @@ import { PlatformController } from "./modules/platform/platform.controller";
 import { PlatformService } from "./modules/platform/platform.service";
 import { PropertiesController } from "./modules/properties/properties.controller";
 import { PropertiesService } from "./modules/properties/properties.service";
+import { PropertyUniversalController } from "./modules/properties/property-universal.controller";
+import { PropertyUniversalService } from "./modules/properties/property-universal.service";
 import { SocietyBillingController } from "./modules/society-billing/society-billing.controller";
 import { SocietyBillingService } from "./modules/society-billing/society-billing.service";
 import { VisitorsController } from "./modules/visitors/visitors.controller";
@@ -93,6 +97,8 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     OrganisationsController,
     RbacController,
     PropertiesController,
+    PropertyUniversalController,
+    OccupancyLifecycleController,
     OccupantsController,
     VisitorsController,
     ComplaintsController,
@@ -133,6 +139,8 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     RbacService,
     TenantDomainService,
     PropertiesService,
+    PropertyUniversalService,
+    OccupancyLifecycleService,
     OccupantsService,
     VisitorsService,
     ComplaintsService,
