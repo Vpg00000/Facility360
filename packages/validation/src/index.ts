@@ -1339,8 +1339,7 @@ export type VerifyPhoneOtpInput = z.infer<typeof verifyPhoneOtpSchema>;
 export type RenameDeviceInput = z.infer<typeof renameDeviceSchema>;
 export type PlatformUserLifecycleInput = z.infer<typeof platformUserLifecycleSchema>;
 
-export type RegistrationDraftSaveInput = z.infer<typeof registrationDraftSaveSchema>;
-export type RegistrationDraftVerifyEmailInput = z.infer<typeof registrationDraftVerifyEmailSchema>;
+export * from "./helpdesk";
 export type SwitchOrganisationInput = z.infer<typeof switchOrganisationSchema>;
 export type UpdateMemberStatusInput = z.infer<typeof updateMemberStatusSchema>;
 export type AssignMemberRoleInput = z.infer<typeof assignMemberRoleSchema>;

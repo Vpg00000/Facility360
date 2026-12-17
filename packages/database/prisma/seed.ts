@@ -13,6 +13,19 @@ import {
   TenantDomainType,
   UnitType,
   UserStatus,
+  SupportTeamType,
+  TicketDomain,
+  TicketPriority,
+  TicketType,
+  SLAStatus,
+  EscalationLevel,
+  KnowledgeArticleStatus,
+  KnowledgeVisibility,
+  CSATRatingScale,
+  AutomationTrigger,
+  AutomationAction,
+  SupportTeamType,
+  FeedbackType,
 } from "@prisma/client";
 import {
   PERMISSION_CATALOGUE,
@@ -1394,7 +1407,753 @@ async function main() {
 
   await seedUniversalProperties(prisma, uvg.id);
 
+  // Seed Helpdesk Default Data for UVG
+  await seedHelpdeskDefaults(prisma, uvg.id);
+
   console.log("Seed completed: Platform Super Admin, Plans, UVG (Tenant 1), Horizon (Tenant 2).");
+}
+
+async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
+  console.log("Seeding Helpdesk defaults...");
+
+  // Create default SLA Calendar
+  const defaultCalendar = await prisma.slaCalendar.upsert({
+    where: { tenantId_name_isDefault: { tenantId, name: "Standard Business Hours", isDefault: true } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Standard Business Hours",
+      timezone: "Asia/Kolkata",
+      isDefault: true,
+      workingDaysJson: {
+        monday: { start: "09:00", end: "18:00" },
+        tuesday: { start: "09:00", end: "18:00" },
+        wednesday: { start: "09:00", end: "18:00" },
+        thursday: { start: "09:00", end: "18:00" },
+        friday: { start: "09:00", end: "18:00" },
+        saturday: { start: "10:00", end: "14:00" },
+        sunday: null,
+      },
+      holidaysJson: [
+        { date: "2026-01-26", name: "Republic Day" },
+        { date: "2026-08-15", name: "Independence Day" },
+        { date: "2026-10-02", name: "Gandhi Jayanti" },
+        { date: "2026-12-25", name: "Christmas" },
+      ],
+      createdBy: "system",
+    },
+  });
+
+  // Create default SLA Policies
+  const slaPolicyUrgent = await prisma.slaPolicy.upsert({
+    where: { tenantId_code: { tenantId, code: "SLA-URGENT" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Urgent Response SLA",
+      code: "SLA-URGENT",
+      description: "4-hour first response, 12-hour resolution for urgent tickets",
+      domain: "TENANT_HELPDESK",
+      applicablePriorities: ["URGENT", "CRITICAL"],
+      calendarId: defaultCalendar.id,
+      timezone: "Asia/Kolkata",
+      firstResponseTargetMinutes: 240,
+      resolutionTargetMinutes: 720,
+      acknowledgementTargetMinutes: 60,
+      assignmentTargetMinutes: 120,
+      pauseRulesJson: { waitingForRequester: true, waitingForVendor: true, waitingForParts: true },
+      escalationRulesJson: { levels: 3, escalationIntervalMinutes: 180 },
+      warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const slaPolicyHigh = await prisma.slaPolicy.upsert({
+    where: { tenantId_code: { tenantId, code: "SLA-HIGH" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "High Priority SLA",
+      code: "SLA-HIGH",
+      description: "8-hour first response, 24-hour resolution for high priority tickets",
+      domain: "TENANT_HELPDESK",
+      applicablePriorities: ["HIGH"],
+      calendarId: defaultCalendar.id,
+      timezone: "Asia/Kolkata",
+      firstResponseTargetMinutes: 480,
+      resolutionTargetMinutes: 1440,
+      acknowledgementTargetMinutes: 120,
+      assignmentTargetMinutes: 240,
+      pauseRulesJson: { waitingForRequester: true, waitingForVendor: true },
+      escalationRulesJson: { levels: 3, escalationIntervalMinutes: 240 },
+      warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const slaPolicyNormal = await prisma.slaPolicy.upsert({
+    where: { tenantId_code: { tenantId, code: "SLA-NORMAL" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Normal Priority SLA",
+      code: "SLA-NORMAL",
+      description: "24-hour first response, 72-hour resolution for normal tickets",
+      domain: "TENANT_HELPDESK",
+      applicablePriorities: ["NORMAL"],
+      calendarId: defaultCalendar.id,
+      timezone: "Asia/Kolkata",
+      firstResponseTargetMinutes: 1440,
+      resolutionTargetMinutes: 4320,
+      acknowledgementTargetMinutes: 240,
+      assignmentTargetMinutes: 480,
+      pauseRulesJson: { waitingForRequester: true, waitingForVendor: true },
+      escalationRulesJson: { levels: 2, escalationIntervalMinutes: 480 },
+      warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const slaPolicyLow = await prisma.slaPolicy.upsert({
+    where: { tenantId_code: { tenantId, code: "SLA-LOW" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Low Priority SLA",
+      code: "SLA-LOW",
+      description: "72-hour first response, 168-hour resolution for low priority tickets",
+      domain: "TENANT_HELPDESK",
+      applicablePriorities: ["LOW"],
+      calendarId: defaultCalendar.id,
+      timezone: "Asia/Kolkata",
+      firstResponseTargetMinutes: 4320,
+      resolutionTargetMinutes: 10080,
+      acknowledgementTargetMinutes: 480,
+      assignmentTargetMinutes: 1440,
+      pauseRulesJson: { waitingForRequester: true, waitingForVendor: true },
+      escalationRulesJson: { levels: 1, escalationIntervalMinutes: 1440 },
+      warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create default SLA Escalations
+  await prisma.slaEscalation.upsert({
+    where: { slaPolicyId_level: { slaPolicyId: slaPolicyUrgent.id, level: "LEVEL_1" } },
+    update: {},
+    create: {
+      tenantId: tenantId,
+      slaPolicyId: slaPolicyUrgent.id,
+      level: "LEVEL_1",
+      triggerCondition: "first_response_breach OR resolution_approaching_80",
+      targetRole: "SUPERVISOR",
+      notificationTemplate: "Urgent ticket {{ticketNumber}} approaching SLA breach. Please review immediately.",
+      isActive: true,
+    },
+  });
+
+  await prisma.slaEscalation.upsert({
+    where: { slaPolicyId_level: { slaPolicyId: slaPolicyUrgent.id, level: "LEVEL_2" } },
+    update: {},
+    create: {
+      tenantId: tenantId,
+      slaPolicyId: slaPolicyUrgent.id,
+      level: "LEVEL_2",
+      triggerCondition: "resolution_breach OR first_response_breach_2x",
+      targetRole: "MANAGER",
+      notificationTemplate: "Critical SLA breach on ticket {{ticketNumber}}. Escalated to management.",
+      isActive: true,
+    },
+  });
+
+  // Create default Ticket Categories
+  const catTechnical = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "TECHNICAL" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "TECHNICAL",
+      name: "Technical Maintenance",
+      description: "Plumbing, Electrical, HVAC, Lift, Generator, Civil work",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["SERVICE_REQUEST", "COMPLAINT"],
+      defaultPriority: "NORMAL",
+      applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "INDUSTRIAL", "MIXED_USE"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const catHousekeeping = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "HOUSEKEEPING" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "HOUSEKEEPING",
+      name: "Housekeeping & Cleanliness",
+      description: "Common area cleaning, residential cleaning, waste disposal, pest control",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["SERVICE_REQUEST", "COMPLAINT"],
+      defaultPriority: "NORMAL",
+      applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "HOSPITALITY"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const catProperty = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "PROPERTY_COMMUNITY" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "PROPERTY_COMMUNITY",
+      name: "Property & Community",
+      description: "Parking, noise, water supply, drainage, landscaping, amenities",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["COMPLAINT", "SERVICE_REQUEST"],
+      defaultPriority: "NORMAL",
+      applicablePropertyTypes: ["RESIDENTIAL", "MIXED_USE"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const catSecurity = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "SECURITY" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "SECURITY",
+      name: "Security & Access",
+      description: "Access control, gate operations, visitor management, guard services",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["SERVICE_REQUEST", "COMPLAINT", "INCIDENT"],
+      defaultPriority: "HIGH",
+      applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "INDUSTRIAL", "MIXED_USE"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const catOffice = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "OFFICE_WORKPLACE" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "OFFICE_WORKPLACE",
+      name: "Office & Workplace",
+      description: "IT support, desk requests, meeting rooms, pantry, office equipment",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["SERVICE_REQUEST", "SUPPORT_TICKET"],
+      defaultPriority: "NORMAL",
+      applicablePropertyTypes: ["COMMERCIAL", "OFFICE_CAMPUS"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const catFinance = await prisma.ticketCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "FINANCE_BILLING" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "FINANCE_BILLING",
+      name: "Finance & Billing",
+      description: "Maintenance billing, invoice clarification, payment queries, receipts",
+      domain: "TENANT_HELPDESK",
+      applicableTypes: ["SUPPORT_TICKET", "QUESTION"],
+      defaultPriority: "NORMAL",
+      applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL"],
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create Subcategories
+  await prisma.ticketSubcategory.upsert({
+    where: { tenantId_categoryId_code: { tenantId, categoryId: catTechnical.id, code: "PLUMBING" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      code: "PLUMBING",
+      name: "Plumbing",
+      description: "Leaks, blockages, pipe repairs, fixture replacement",
+      defaultPriority: "HIGH",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.ticketSubcategory.upsert({
+    where: { tenantId_categoryId_code: { tenantId, categoryId: catTechnical.id, code: "ELECTRICAL" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      code: "ELECTRICAL",
+      name: "Electrical",
+      description: "Power outages, wiring, lighting, switchgear",
+      defaultPriority: "HIGH",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.ticketSubcategory.upsert({
+    where: { tenantId_categoryId_code: { tenantId, categoryId: catTechnical.id, code: "HVAC" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      code: "HVAC",
+      name: "HVAC & Air Conditioning",
+      description: "AC servicing, cooling issues, ventilation",
+      defaultPriority: "NORMAL",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.ticketSubcategory.upsert({
+    where: { tenantId_categoryId_code: { tenantId, categoryId: catTechnical.id, code: "LIFT" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      code: "LIFT",
+      name: "Lift & Elevator",
+      description: "Breakdowns, maintenance, entrapment",
+      defaultPriority: "URGENT",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create Support Teams
+  const techTeam = await prisma.supportTeam.upsert({
+    where: { tenantId_code: { tenantId, code: "TECH-TEAM" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Technical Maintenance Team",
+      code: "TECH-TEAM",
+      type: "TECHNICAL",
+      description: "Plumbing, Electrical, HVAC, Lift, Civil maintenance",
+      queueName: "Technical Maintenance Queue",
+      assignmentMode: "SKILL_BASED",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const hkTeam = await prisma.supportTeam.upsert({
+    where: { tenantId_code: { tenantId, code: "HK-TEAM" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Housekeeping Team",
+      code: "HK-TEAM",
+      type: "HOUSEKEEPING",
+      description: "Cleaning, waste management, pest control",
+      queueName: "Housekeeping Queue",
+      assignmentMode: "ROUND_ROBIN",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const securityTeam = await prisma.supportTeam.upsert({
+    where: { tenantId_code: { tenantId, code: "SEC-TEAM" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Security Operations Team",
+      code: "SEC-TEAM",
+      type: "SECURITY",
+      description: "Access control, guard management, patrols, incidents",
+      queueName: "Security Queue",
+      assignmentMode: "PROPERTY_BASED",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const itTeam = await prisma.supportTeam.upsert({
+    where: { tenantId_code: { tenantId, code: "IT-TEAM" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "IT Support Team",
+      code: "IT-TEAM",
+      type: "IT_SUPPORT",
+      description: "Office IT, network, software, hardware support",
+      queueName: "IT Support Queue",
+      assignmentMode: "SKILL_BASED",
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create Service Catalogue Items
+  await prisma.serviceCatalogueItem.upsert({
+    where: { tenantId_code: { tenantId, code: "PLUMBING_REPAIR" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      subcategoryId: (await prisma.ticketSubcategory.findFirst({ where: { tenantId, categoryId: catTechnical.id, code: "PLUMBING" } }))?.id,
+      code: "PLUMBING_REPAIR",
+      name: "Plumbing Repair Request",
+      description: "Request plumbing repair for leaks, blockages, or fixture issues",
+      defaultPriority: "HIGH",
+      defaultSlaPolicyId: (await prisma.slaPolicy.findFirst({ where: { tenantId, code: "SLA-HIGH" } }))?.id,
+      assignmentTeamId: techTeam.id,
+      approvalRequired: false,
+      estimatedWindowMinutes: 240,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.serviceCatalogueItem.upsert({
+    where: { tenantId_code: { tenantId, code: "AC_SERVICING" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      subcategoryId: (await prisma.ticketSubcategory.findFirst({ where: { tenantId, categoryId: catTechnical.id, code: "HVAC" } }))?.id,
+      code: "AC_SERVICING",
+      name: "AC Servicing & Maintenance",
+      description: "Scheduled or on-demand AC servicing and gas refilling",
+      defaultPriority: "NORMAL",
+      defaultSlaPolicyId: (await prisma.slaPolicy.findFirst({ where: { tenantId, code: "SLA-NORMAL" } }))?.id,
+      assignmentTeamId: techTeam.id,
+      approvalRequired: false,
+      estimatedWindowMinutes: 480,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.serviceCatalogueItem.upsert({
+    where: { tenantId_code: { tenantId, code: "LIFT_BREAKDOWN" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: catTechnical.id,
+      subcategoryId: (await prisma.ticketSubcategory.findFirst({ where: { tenantId, categoryId: catTechnical.id, code: "LIFT" } }))?.id,
+      code: "LIFT_BREAKDOWN",
+      name: "Lift Breakdown Emergency",
+      description: "Report lift breakdown or passenger entrapment",
+      defaultPriority: "URGENT",
+      defaultSlaPolicyId: (await prisma.slaPolicy.findFirst({ where: { tenantId, code: "SLA-URGENT" } }))?.id,
+      assignmentTeamId: techTeam.id,
+      approvalRequired: false,
+      estimatedWindowMinutes: 60,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create Knowledge Categories
+  const kbGeneral = await prisma.knowledgeCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "GENERAL" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "GENERAL",
+      name: "General Information",
+      description: "General facility information and policies",
+      visibility: "AUTHENTICATED",
+      applicableDomains: ["TENANT_HELPDESK"],
+      sortOrder: 1,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  const kbTechnical = await prisma.knowledgeCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "TECHNICAL_GUIDES" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "TECHNICAL_GUIDES",
+      name: "Technical Guides",
+      description: "Step-by-step troubleshooting guides for common issues",
+      visibility: "AUTHENTICATED",
+      applicableDomains: ["TENANT_HELPDESK"],
+      sortOrder: 2,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.knowledgeCategory.upsert({
+    where: { tenantId_code: { tenantId, code: "POLICIES" } },
+    update: {},
+    create: {
+      tenantId,
+      code: "POLICIES",
+      name: "Policies & Procedures",
+      description: "Facility policies, SOPs, and compliance documents",
+      visibility: "AUTHENTICATED",
+      applicableDomains: ["TENANT_HELPDESK"],
+      sortOrder: 3,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create CSAT Survey
+  await prisma.csatSurvey.upsert({
+    where: { tenantId_name: { tenantId, name: "Standard CSAT Survey" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Standard CSAT Survey",
+      ratingScale: "SCALE_1_TO_5",
+      questionsJson: {
+        overall: "How satisfied are you with the overall service?",
+        responseQuality: "How would you rate the quality of the response?",
+        resolutionQuality: "How satisfied are you with the resolution?",
+        communication: "How would you rate the communication?",
+        timeliness: "How satisfied are you with the timeliness?",
+      },
+      triggerConditionsJson: {
+        onTicketClosed: true,
+        onTicketResolved: true,
+        delayHours: 2,
+      },
+      reminderPolicyJson: {
+        maxReminders: 2,
+        reminderIntervalHours: 24,
+      },
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create default Automation Rules
+  await prisma.automationRule.upsert({
+    where: { tenantId_name: { tenantId, name: "Auto-assign Technical Tickets" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Auto-assign Technical Tickets",
+      description: "Automatically assign technical tickets to the Technical Maintenance Team",
+      trigger: "TICKET_CREATED",
+      conditionsJson: {
+        categoryCode: "TECHNICAL",
+        status: "SUBMITTED",
+      },
+      actionsJson: {
+        action: "ASSIGN_TO_TEAM",
+        teamCode: "TECH-TEAM",
+      },
+      priority: 10,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.automationRule.upsert({
+    where: { tenantId_name: { tenantId, name: "Auto-assign Security Tickets" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Auto-assign Security Tickets",
+      description: "Automatically assign security tickets to the Security Operations Team",
+      trigger: "TICKET_CREATED",
+      conditionsJson: {
+        categoryCode: "SECURITY",
+        status: "SUBMITTED",
+      },
+      actionsJson: {
+        action: "ASSIGN_TO_TEAM",
+        teamCode: "SEC-TEAM",
+      },
+      priority: 10,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.automationRule.upsert({
+    where: { tenantId_name: { tenantId, name: "SLA Warning at 75%" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "SLA Warning at 75%",
+      description: "Send warning notification when SLA reaches 75% of allowance",
+      trigger: "SLA_APPROACHING",
+      conditionsJson: {
+        threshold: 0.75,
+      },
+      actionsJson: {
+        action: "SEND_NOTIFICATION",
+        template: "SLA_WARNING",
+        recipients: ["ASSIGNED_AGENT", "SUPERVISOR"],
+      },
+      priority: 5,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.automationRule.upsert({
+    where: { tenantId_name: { tenantId, name: "SLA Breach Escalation" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "SLA Breach Escalation",
+      description: "Escalate to supervisor when SLA is breached",
+      trigger: "SLA_BREACHED",
+      conditionsJson: {},
+      actionsJson: {
+        action: "ESCALATE",
+        level: "LEVEL_1",
+      },
+      priority: 5,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  await prisma.automationRule.upsert({
+    where: { tenantId_name: { tenantId, name: "Auto-create Work Order from Technical Ticket" } },
+    update: {},
+    create: {
+      tenantId,
+      name: "Auto-create Work Order from Technical Ticket",
+      description: "Create a work order when a technical ticket is assigned",
+      trigger: "ASSIGNMENT_CHANGED",
+      conditionsJson: {
+        categoryCode: "TECHNICAL",
+        assignedTeamCode: "TECH-TEAM",
+      },
+      actionsJson: {
+        action: "CREATE_WORK_ORDER",
+        type: "CORRECTIVE",
+        priority: "INHERIT",
+      },
+      priority: 8,
+      isActive: true,
+      createdBy: "system",
+    },
+  });
+
+  // Create sample Knowledge Articles
+  await prisma.knowledgeArticle.upsert({
+    where: { tenantId_slug: { tenantId, slug: "how-to-report-water-leak" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))?.id,
+      title: "How to Report a Water Leak",
+      slug: "how-to-report-water-leak",
+      summary: "Step-by-step guide for reporting water leaks in your unit",
+      body: `
+# How to Report a Water Leak
+
+If you notice a water leak in your unit or common area, follow these steps:
+
+## Immediate Actions
+1. **Shut off the water supply** if you can locate the isolation valve
+2. **Contain the water** using towels or buckets to prevent damage
+3. **Take photos** of the leak for documentation
+
+## Submit a Ticket
+1. Open the FACILITY360 portal or mobile app
+2. Navigate to **My Complaints** or **Service Requests**
+3. Click **Raise Service Request / Complaint**
+4. Select **Technical Maintenance** → **Plumbing**
+5. Fill in the details:
+   - Title: "Water leak in [Unit/Location]"
+   - Description: Include location, severity, and any immediate actions taken
+   - Priority: **HIGH** (for active leaks) or **NORMAL** (for minor seepage)
+   - Attach photos if available
+
+## What Happens Next
+- The ticket is automatically assigned to the Technical Maintenance Team
+- You will receive a ticket number (e.g., TKT-2026-000123)
+- A technician will be dispatched based on priority
+- You can track progress in the portal
+
+## Emergency Situations
+For major flooding or risk to electrical systems:
+- Call the emergency number displayed in your lobby
+- Use the **SOS** button in the mobile app
+- Contact security at the main gate
+      `,
+      tags: ["plumbing", "water-leak", "emergency", "troubleshooting"],
+      language: "en",
+      status: "PUBLISHED",
+      visibility: "AUTHENTICATED",
+      applicableDomains: ["TENANT_HELPDESK"],
+      authorId: "system",
+      publishedAt: new Date(),
+      createdBy: "system",
+    },
+  });
+
+  await prisma.knowledgeArticle.upsert({
+    where: { tenantId_slug: { tenantId, slug: "ac-not-cooling-troubleshooting" } },
+    update: {},
+    create: {
+      tenantId,
+      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))?.id,
+      title: "AC Not Cooling - Troubleshooting Guide",
+      slug: "ac-not-cooling-troubleshooting",
+      summary: "Common causes and solutions for AC not cooling properly",
+      body: `
+# AC Not Cooling - Troubleshooting Guide
+
+Before raising a ticket, try these basic checks:
+
+## Quick Checks
+1. **Check the thermostat** - Ensure it's set to "Cool" mode and temperature is below room temperature
+2. **Check the filters** - Dirty filters restrict airflow; clean or replace if needed
+3. **Check the outdoor unit** - Ensure it's not blocked by debris, plants, or objects
+4. **Check the circuit breaker** - Ensure the AC breaker hasn't tripped
+
+## When to Raise a Ticket
+If the above checks don't resolve the issue, raise a ticket with:
+- **Category**: Technical Maintenance → HVAC
+- **Priority**: NORMAL (unless it's a health/safety issue)
+- **Details**: Include AC brand/model if known, when the issue started, and any error codes displayed
+
+## Information to Include
+- Unit/Room number
+- AC type (Split, Window, Central, Cassette)
+- Age of the unit (if known)
+- Last servicing date
+- Any unusual noises or smells
+- Error codes on display (if any)
+
+## What the Technician Will Check
+- Refrigerant levels
+- Compressor operation
+- Coil condition
+- Electrical connections
+- Drainage system
+      `,
+      tags: ["hvac", "ac", "troubleshooting", "cooling"],
+      language: "en",
+      status: "PUBLISHED",
+      visibility: "AUTHENTICATED",
+      applicableDomains: ["TENANT_HELPDESK"],
+      authorId: "system",
+      publishedAt: new Date(),
+      createdBy: "system",
+    },
+  });
+
+  console.log("Helpdesk defaults seeded successfully.");
 }
 
 main()
