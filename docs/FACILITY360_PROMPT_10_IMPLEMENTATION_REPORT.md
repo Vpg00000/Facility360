@@ -3,7 +3,8 @@
 
 **Implementation Date:** 2026-12-17
 **Branch:** main
-**Base Commit:** dac0ffe (phase 9 HEAD)
+**Local commit SHA:** `2bb45a2546ab9c49bac53e1387491446f6d40608` (phase 10 — not pushed)
+**Remote commit SHA:** `dac0ffeff2d39b32e1b44922e02c33e32823952a` (origin/main, phase 9 — local ahead by 1)
 **Status:** ✅ COMPLETE — backend, web console, mobile offline sync, background workers, and e2e coverage all implemented and verified.
 
 ---
@@ -193,21 +194,32 @@ Regression fixes made to existing specs during the phase: `prompt05-database-sec
 
 ---
 
-## K. Overall Status
+## L. Overall status (exact labels)
 
-| Feature Area | Status |
+| Capability | Label |
 |---|---|
-| WO numbering, state machine, verification | ✅ |
-| PM plans/occurrences (idempotent) + sweeps | ✅ |
-| Meter-based predictive maintenance | ✅ |
-| Checklists, inspections, templates | ✅ |
-| Teams, technicians, dispatch, capacity | ✅ |
-| Materials, labour, cost refs, permits | ✅ |
-| Breakdowns, downtime, failure analysis | ✅ |
-| Dashboard KPIs | ✅ |
-| Web maintenance workspace | ✅ |
-| Mobile offline technician workflow | ✅ |
-| Full-repo typecheck | ✅ |
-| API e2e suite | ✅ 118/118 |
+| Corrective work orders | VERIFIED |
+| Preventive maintenance plans | VERIFIED |
+| Automatic PM occurrence generation | VERIFIED (idempotent, DB-backed) |
+| Duplicate occurrence prevention | VERIFIED (`@@unique([planId,scheduledAt])` + `generatedWorkOrderId @unique`) |
+| Meter-based maintenance | VERIFIED (threshold → deduped predictive WO) |
+| Job plans (versioned) | VERIFIED |
+| Checklists | VERIFIED |
+| Inspections | VERIFIED |
+| Technician assignment & dispatch | IMPLEMENTED+TESTED (capacity-checked; no calendar/skill-matching engine) |
+| Work scheduling | PARTIAL (plannedStart/End + dispatch scheduledAt; no calendar UI/conflict detection) |
+| Mobile work execution | IMPLEMENTED (checklist/meter/dispatch offline sync; device E2E not run) |
+| Completion evidence & verification | VERIFIED |
+| Material requests / labour tracking | IMPLEMENTED (records + approval; no warehouse engine — Phase 13) |
+| Maintenance verification | VERIFIED |
+| SLA integration | IMPLEMENTED (Phase-09 `SlaPolicy` → `slaDueAt`; no WO-specific escalation jobs) |
+| Downtime tracking | VERIFIED |
+| Repeat failure analysis | IMPLEMENTED (`FailureAnalysis` + `isRecurring`; no automated rate KPI) |
+| Maintenance reports/dashboards | IMPLEMENTED (`/work-orders/dashboard` + web KPIs; MTBF/backlog-age views pending) |
+| Condition-based/predictive maintenance | DATABASE ONLY (`conditionBasedConfigJson` stored; no verified sensor feed) |
+| Notification provider delivery | BLOCKED on credentials (templates + in-app events implemented) |
+| Browser E2E for web console | NOT RUN (typecheck + API tests only) |
+
+Companion docs: `FACILITY360_MAINTENANCE_ARCHITECTURE.md`, `FACILITY360_WORK_ORDER_LIFECYCLE.md`, `FACILITY360_PREVENTIVE_MAINTENANCE_ENGINE.md`, `FACILITY360_MAINTENANCE_JOB_PLANS.md`, `FACILITY360_MAINTENANCE_CHECKLISTS_AND_INSPECTIONS.md`, `FACILITY360_TECHNICIAN_DISPATCH_AND_SCHEDULING.md`, `FACILITY360_MAINTENANCE_MATERIALS_AND_LABOUR.md`, `FACILITY360_MAINTENANCE_SAFETY_AND_VERIFICATION.md`, `FACILITY360_ASSET_MAINTENANCE_HISTORY.md`, `FACILITY360_MAINTENANCE_REPORTING.md`, `FACILITY360_MAINTENANCE_API_REFERENCE.md`, `FACILITY360_MAINTENANCE_SECURITY_AND_TEST_RESULTS.md`.
 
 **Prompt 10 is complete.** Prompt 11 has NOT been started.
