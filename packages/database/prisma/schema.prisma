@@ -347,6 +347,52 @@ model User {
   securityAuditActor          SecurityAuditEvent[]    @relation("SecurityAuditActor")
   personUserAccount           PersonUserAccount?
 
+  // Ticket / Helpdesk relations
+  assignedAgentTickets          Ticket[]              @relation("TicketAssignedAgent")
+  assignedAgentTicketAssignments TicketAssignment[]  @relation("TicketAssignmentAgent")
+  assignedByTicketAssignments   TicketAssignment[]   @relation("TicketAssignmentBy")
+  assignedSupervisorTickets     Ticket[]              @relation("TicketAssignedSupervisor")
+  requestedTickets              Ticket[]              @relation("TicketRequesterUser")
+  createdOnBehalfOfTickets      Ticket[]              @relation("TicketCreatedOnBehalfOf")
+  submittedChecklists           WorkOrderChecklist[]  @relation("ChecklistSubmittedBy")
+  inspections                   MaintenanceInspection[] @relation("InspectionInspector")
+  workOrderDispatches           WorkOrderDispatch[]     @relation("DispatchTechnician")
+  workOrderDispatchesAssignedBy WorkOrderDispatch[]     @relation("DispatchAssignedBy")
+  technicianProfile             TechnicianProfile?
+  supervisedTeams               MaintenanceTeam[]       @relation("TeamSupervisor")
+  detectedBreakdowns            MaintenanceBreakdown[]  @relation("BreakdownDetectedBy")
+  reportedBreakdowns            MaintenanceBreakdown[]  @relation("BreakdownReportedBy")
+  approvedCostReferences        MaintenanceCostReference[] @relation("CostApprovedBy")
+  verifications                 MaintenanceVerification[] @relation("VerificationVerifier")
+  approvedApprovals             TicketApproval[]      @relation("ApprovalApprover")
+  requestedApprovals            TicketApproval[]      @relation("ApprovalRequester")
+  authoredArticles              KnowledgeArticle[]    @relation("ArticleAuthor")
+  reviewedArticles              KnowledgeArticle[]    @relation("ArticleReviewer")
+  approvedArticles              KnowledgeArticle[]    @relation("ArticleApprover")
+  authoredInternalNotes         TicketInternalNote[]
+  authoredMessages              TicketMessage[]
+  changedPriorities             TicketPriorityHistory[]
+  changedStatuses               TicketStatusHistory[]
+  createdRelations              TicketRelation[]
+  supervisedMaintenancePlans    MaintenancePlan[]     @relation("MaintenancePlanSupervisor")
+  teamMemberships               SupportTeamMember[]
+  meterReadingsSubmitted        MeterReading[]        @relation("MeterReadingSubmittedBy")
+  meterReadingsVerified         MeterReading[]        @relation("MeterReadingVerifiedBy")
+  requestedMaterials            WorkOrderMaterial[]  @relation("MaterialRequestedBy")
+  approvedMaterials             WorkOrderMaterial[]  @relation("MaterialApprovedBy")
+  issuedMaterials               WorkOrderMaterial[]  @relation("MaterialIssuedBy")
+  receivedMaterials             WorkOrderMaterial[]  @relation("MaterialReceivedBy")
+  labourEntries                 WorkOrderLabour[]    @relation("LabourTechnician")
+  requestedPermits              SafetyPermit[]       @relation("PermitRequestedBy")
+  approvedPermits               SafetyPermit[]       @relation("PermitApprovedBy")
+  closedPermits                 SafetyPermit[]       @relation("PermitClosedBy")
+  reviewedFailureAnalyses       FailureAnalysis[]    @relation("FailureAnalysisReviewer")
+  uploadedAttachments           TicketAttachment[]
+  csatResponses                 CsatResponse[]
+  knowledgeFeedback             KnowledgeFeedback[]
+  acknowledgedExecutions        SlaEscalationExecution[]
+  acknowledgedEscalations       TicketEscalation[]
+
   @@index([phoneNormalized])
   @@map("users")
 }
@@ -545,6 +591,18 @@ model Organisation {
   announcements            AnnouncementPost[]
   polls                    CommunityPoll[]
   maintenanceBills         MaintenanceBill[]
+  maintenanceChecklistTemplates MaintenanceChecklistTemplate[]
+  maintenanceJobPlans      MaintenanceJobPlan[]
+  maintenanceOccurrences   MaintenanceOccurrence[]
+  maintenanceInspections   MaintenanceInspection[]
+  workOrderChecklists      WorkOrderChecklist[]
+  inspectionTemplates      InspectionTemplate[]
+  workOrderDispatches      WorkOrderDispatch[]
+  technicianProfiles       TechnicianProfile[]
+  maintenanceBreakdowns    MaintenanceBreakdown[]
+  maintenanceTeams         MaintenanceTeam[]
+  maintenanceCostReferences MaintenanceCostReference[]
+  maintenanceVerifications MaintenanceVerification[]
   events                   CommunityEvent[]
   amenities                Amenity[]
   amenityBookings          AmenityBooking[]
@@ -654,6 +712,41 @@ model Organisation {
   emergencyAlerts        EmergencyAlert[]
   securityAuditEvents    SecurityAuditEvent[]
   securityPolicies       PropertySecurityPolicy[]
+  ticketCategories       TicketCategory[]
+  ticketSubcategories    TicketSubcategory[]
+  serviceCatalogueItems  ServiceCatalogueItem[]
+  supportTeams           SupportTeam[]
+  supportTeamMembers     SupportTeamMember[]
+  tickets                Ticket[]
+  automationExecutions   AutomationExecution[]
+  automationRules        AutomationRule[]
+  csatResponses          CsatResponse[]
+  csatSurveys            CsatSurvey[]
+  knowledgeArticles      KnowledgeArticle[]
+  knowledgeCategories    KnowledgeCategory[]
+  knowledgeFeedback      KnowledgeFeedback[]
+  slaCalendars           SlaCalendar[]
+  slaEscalationExecutions SlaEscalationExecution[]
+  slaEscalations         SlaEscalation[]
+  slaTrackings           SlaTracking[]
+  ticketApprovals        TicketApproval[]
+  ticketAssignments      TicketAssignment[]
+  ticketAttachments      TicketAttachment[]
+  ticketEscalations      TicketEscalation[]
+  ticketInternalNotes    TicketInternalNote[]
+  ticketMessages         TicketMessage[]
+  ticketPriorityHistories TicketPriorityHistory[]
+  ticketRelations        TicketRelation[]
+  ticketStatusHistories  TicketStatusHistory[]
+  maintenancePlans       MaintenancePlan[]
+  maintenanceMeters      MaintenanceMeter[]
+  meterReadings          MeterReading[]
+  maintenancePlanMeterConfigs MaintenancePlanMeterConfig[]
+  workOrderMaterials     WorkOrderMaterial[]
+  workOrderLabours       WorkOrderLabour[]
+  safetyPermits          SafetyPermit[]
+  downtimeRecords        DowntimeRecord[]
+  failureAnalyses        FailureAnalysis[]
 
   @@index([status])
   @@map("organisations")
@@ -994,6 +1087,7 @@ model BusinessUnit {
   orgDepartments OrganisationDepartment[]
   properties     Property[]
   employees      Employee[]
+  tickets        Ticket[] @relation("TicketBusinessUnit")
 
   @@unique([tenantId, code])
   @@index([tenantId, isActive])
@@ -1048,6 +1142,7 @@ model OrganisationDepartment {
   businessUnit BusinessUnit?       @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
   branch       OrganisationBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   employees    Employee[]
+  tickets      Ticket[] @relation("TicketDepartment")
 
   @@unique([tenantId, code])
   @@index([tenantId, businessUnitId])
@@ -1230,6 +1325,13 @@ model Property {
   sites               PropertySite[]
   buildings           Building[]
   towers              Tower[]
+  maintenancePlans    MaintenancePlan[]
+  maintenanceOccurrences MaintenanceOccurrence[]
+  maintenanceInspections MaintenanceInspection[]
+  maintenanceBreakdowns MaintenanceBreakdown[]
+  downtimeRecords DowntimeRecord[]
+  maintenanceMeters MaintenanceMeter[]
+  safetyPermits SafetyPermit[]
   parking             ParkingSpace[]
   structureNodes      PropertyStructureNode[]
   spaces              PropertySpace[]
@@ -1267,6 +1369,7 @@ model Property {
   expenses            Expense[]
   utilityReadings     UtilityMeterReading[]
   feedSettings        PropertyFeedSettings[]
+  tickets             Ticket[]
 
   households             Household[]
   tenancies              Tenancy[]
@@ -1324,12 +1427,15 @@ model PropertySite {
 
   property  Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   buildings Building[]
+  workOrders WorkOrder[]
+  maintenancePlans MaintenancePlan[]
 
   gates             Gate[]
   guardProfiles     GuardProfile[]
   patrols           Patrol[]
   securityIncidents SecurityIncident[]
   emergencyAlerts   EmergencyAlert[]
+  tickets           Ticket[]
 
   @@unique([tenantId, propertyId, code])
   @@map("property_sites")
@@ -1368,11 +1474,14 @@ model Building {
   site     PropertySite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
   tower    Tower?        @relation(fields: [towerId], references: [id], onDelete: SetNull)
   floors   Floor[]
+  workOrders WorkOrder[]
+  maintenancePlans MaintenancePlan[]
 
   gates                  Gate[]
   patrolRouteCheckpoints PatrolRouteCheckpoint[]
   restrictedAreas        RestrictedArea[]
   securityIncidents      SecurityIncident[]
+  tickets                Ticket[]
 
   @@unique([tenantId, propertyId, code])
   @@index([tenantId, propertyId])
@@ -1393,10 +1502,12 @@ model Floor {
   units        Unit[]
   workstations OfficeWorkstation[]
   meetingRooms MeetingRoom[]
+  workOrders WorkOrder[]
 
   patrolRouteCheckpoints PatrolRouteCheckpoint[]
   restrictedAreas        RestrictedArea[]
   securityIncidents      SecurityIncident[]
+  tickets                Ticket[]
 
   @@unique([tenantId, buildingId, floorNumber])
   @@index([tenantId, buildingId])
@@ -1419,6 +1530,7 @@ model Unit {
   floor            Floor               @relation(fields: [floorId], references: [id], onDelete: Cascade)
   parkingSpaces    ParkingSpace[]
   occupancies      PropertyOccupancy[]
+  workOrders WorkOrder[]
   visitorInvites   VisitorInvitation[]
   complaints       Complaint[]
   maintenanceBills MaintenanceBill[]
@@ -1435,6 +1547,7 @@ model Unit {
   serviceVisits        ServiceVisit[]
   vehicles             Vehicle[]
   securityIncidents    SecurityIncident[]
+  tickets              Ticket[]
 
   @@unique([tenantId, floorId, unitNumber])
   @@index([tenantId, occupancyStatus])
@@ -2257,6 +2370,7 @@ model Person {
   accessEventPerson           AccessEvent[]         @relation("AccessEventPerson")
   incidentReportedBy          SecurityIncident[]    @relation("IncidentReportedBy")
   emergencyTriggeredBy        EmergencyAlert[]      @relation("EmergencyTriggeredBy")
+  tickets                     Ticket[] @relation("TicketRequesterPerson")
 
   @@index([tenantId, status])
   @@index([tenantId, fullName])
@@ -2759,7 +2873,7 @@ model TicketCategory {
   defaultSlaPolicyId String?   @map("default_sla_policy_id") @db.Uuid
   requiredFields  Json?         @map("required_fields")
   approvalRequired Boolean      @default(false) @map("approval_required")
-  applicablePropertyTypes String[] @map("applicable_property_types") @db.VarChar(40)[]
+  applicablePropertyTypes String[] @map("applicable_property_types")
   isActive        Boolean       @default(true) @map("is_active")
   createdBy       String?       @map("created_by") @db.Uuid
   createdAt       DateTime      @default(now()) @map("created_at")
@@ -2771,6 +2885,8 @@ model TicketCategory {
   children     TicketCategory[]   @relation("CategoryHierarchy")
   defaultSlaPolicy SlaPolicy?     @relation(fields: [defaultSlaPolicyId], references: [id], onDelete: SetNull)
   subcategories  TicketSubcategory[]
+  tickets        Ticket[]
+  serviceCatalogueItems ServiceCatalogueItem[]
 
   @@unique([tenantId, code])
   @@index([tenantId, domain, isActive])
@@ -2798,6 +2914,8 @@ model TicketSubcategory {
   organisation Organisation       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   category    TicketCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   defaultSlaPolicy SlaPolicy?   @relation(fields: [defaultSlaPolicyId], references: [id], onDelete: SetNull)
+  tickets        Ticket[]
+  serviceCatalogueItems ServiceCatalogueItem[]
 
   @@unique([tenantId, categoryId, code])
   @@index([tenantId, categoryId, isActive])
@@ -2813,10 +2931,10 @@ model ServiceCatalogueItem {
   name                String        @db.VarChar(120)
   description         String?       @db.Text
   requestFormJson     Json?         @map("request_form_json")
-  applicablePropertyTypes String[]  @map("applicable_property_types") @db.VarChar(40)[]
+  applicablePropertyTypes String[]  @map("applicable_property_types")
   applicableLocations String[]      @map("applicable_locations")
   requiredInfo        Json?         @map("required_info")
-  requiredDocuments   String[]      @map("required_documents") @db.VarChar(80)[]
+  requiredDocuments   String[]      @map("required_documents")
   eligibilityRules    Json?         @map("eligibility_rules")
   defaultPriority     TicketPriority @default(NORMAL) @map("default_priority")
   defaultSlaPolicyId  String?       @map("default_sla_policy_id") @db.Uuid
@@ -2862,7 +2980,9 @@ model SupportTeam {
   organisation Organisation     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   escalationPolicy SlaPolicy?   @relation(fields: [escalationPolicyId], references: [id], onDelete: SetNull)
   members        SupportTeamMember[]
-  tickets        Ticket[]
+  tickets        Ticket[]        @relation("TicketAssignedTeam")
+  ticketAssignments TicketAssignment[]
+  slaEscalations   SlaEscalation[]
   catalogues     ServiceCatalogueItem[]
 
   @@unique([tenantId, code])
@@ -2876,7 +2996,7 @@ model SupportTeamMember {
   teamId        String   @map("team_id") @db.Uuid
   userId        String   @map("user_id") @db.Uuid
   role          String   @default("AGENT") @db.VarChar(40)
-  skillTags     String[] @map("skill_tags") @db.VarChar(60)[]
+  skillTags     String[] @map("skill_tags")
   maxConcurrentTickets Int  @default(20) @map("max_concurrent_tickets")
   isActive      Boolean  @default(true) @map("is_active")
   joinedAt      DateTime @default(now()) @map("joined_at")
@@ -2919,7 +3039,7 @@ model Ticket {
   channel                 TicketChannel     @default(WEB_PORTAL)
   sourceReference         String?           @map("source_reference") @db.VarChar(120)
   customFieldsJson        Json?             @map("custom_fields_json")
-  tags                    String[]          @db.VarChar(60)[]
+  tags                    String[]
 
   // Requester
   requesterPersonId       String?           @map("requester_person_id") @db.Uuid
@@ -2992,7 +3112,7 @@ model Ticket {
   floor        Floor?             @relation(fields: [floorId], references: [id], onDelete: SetNull)
   unit         Unit?              @relation(fields: [unitId], references: [id], onDelete: SetNull)
   department   OrganisationDepartment? @relation("TicketDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
-  businessUnit OrganisationBusinessUnit? @relation("TicketBusinessUnit", fields: [businessUnitId], references: [id], onDelete: SetNull)
+  businessUnit BusinessUnit? @relation("TicketBusinessUnit", fields: [businessUnitId], references: [id], onDelete: SetNull)
   category     TicketCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   subcategory  TicketSubcategory? @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
   catalogueItem ServiceCatalogueItem? @relation(fields: [catalogueItemId], references: [id], onDelete: SetNull)
@@ -3008,11 +3128,12 @@ model Ticket {
   vendor       Vendor?            @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   parentTicket  Ticket?           @relation("TicketHierarchy", fields: [parentTicketId], references: [id], onDelete: SetNull)
   childTickets  Ticket[]          @relation("TicketHierarchy")
+  duplicates    Ticket[]          @relation("TicketDuplicate")
   duplicateOf  Ticket?           @relation("TicketDuplicate", fields: [duplicateOfId], references: [id], onDelete: SetNull)
   assignedAgentMessages TicketMessage[] @relation("TicketAgentMessages")
   messages    TicketMessage[]
   internalNotes TicketInternalNote[]
-  attachments TicketAttachment[]
+  attachments TicketAttachment[] @relation("TicketAttachments")
   statusHistory TicketStatusHistory[]
   priorityHistory TicketPriorityHistory[]
   approvals   TicketApproval[]
@@ -3021,6 +3142,9 @@ model Ticket {
   assignments TicketAssignment[]
   escalations TicketEscalation[]
   csat        CsatResponse?
+  automationExecutions AutomationExecution[]
+  slaEscalationExecutions SlaEscalationExecution[]
+  slaTrackings SlaTracking[]
 
   @@unique([tenantId, ticketNumber])
   @@index([tenantId, propertyId, status])
@@ -3050,6 +3174,7 @@ model TicketMessage {
   ticket        Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author        User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
   attachments   TicketAttachment[]
+  assignedAgentTickets Ticket[] @relation("TicketAgentMessages")
 
   @@index([tenantId, ticketId, createdAt])
   @@index([tenantId, authorId])
@@ -3070,6 +3195,7 @@ model TicketInternalNote {
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   ticket       Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  attachments  TicketAttachment[]
 
   @@index([tenantId, ticketId, createdAt])
   @@map("ticket_internal_notes")
@@ -3202,8 +3328,8 @@ model TicketAssignment {
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   ticket       Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   assignedTeam SupportTeam?  @relation(fields: [assignedTeamId], references: [id], onDelete: SetNull)
-  assignedAgent User?        @relation(fields: [assignedAgentId], references: [id], onDelete: SetNull)
-  assignedBy   User         @relation(fields: [assignedById], references: [id], onDelete: Cascade)
+  assignedAgent User?        @relation("TicketAssignmentAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  assignedBy    User         @relation("TicketAssignmentBy", fields: [assignedById], references: [id], onDelete: Cascade)
 
   @@index([tenantId, ticketId, createdAt])
   @@map("ticket_assignments")
@@ -3214,11 +3340,13 @@ model SlaPolicy {
   tenantId                String       @map("tenant_id") @db.Uuid
   name                    String       @db.VarChar(120)
   code                    String       @db.VarChar(40)
+  targetType              String       @map("target_type") @db.VarChar(30)
+  priority                ComplaintPriority
   description             String?      @db.Text
   domain                  TicketDomain @default(TENANT_HELPDESK)
-  applicableCategories    String[]     @map("applicable_categories") @db.VarChar(80)[]
+  applicableCategories    String[]     @map("applicable_categories")
   applicablePriorities    TicketPriority[] @map("applicable_priorities")
-  applicablePropertyTypes String[]     @map("applicable_property_types") @db.VarChar(40)[]
+  applicablePropertyTypes String[]     @map("applicable_property_types")
   calendarId              String?      @map("calendar_id") @db.Uuid
   timezone                String       @default("Asia/Kolkata") @db.VarChar(40)
   firstResponseTargetMinutes Int?     @map("first_response_target_minutes")
@@ -3230,7 +3358,7 @@ model SlaPolicy {
   warningThresholdsJson   Json?        @map("warning_thresholds_json")
   isActive                Boolean      @default(true) @map("is_active")
   version                 Int          @default(1)
-  previousVersionId       String?      @map("previous_version_id") @db.Uuid
+  previousVersionId       String?      @map("previous_version_id") @db.Uuid @unique
   createdBy               String?      @map("created_by") @db.Uuid
   createdAt               DateTime     @default(now()) @map("created_at")
   updatedAt               DateTime     @updatedAt @map("updated_at")
@@ -3239,13 +3367,17 @@ model SlaPolicy {
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   calendar     SlaCalendar? @relation(fields: [calendarId], references: [id], onDelete: SetNull)
   previousVersion SlaPolicy? @relation("SlaPolicyVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersion   SlaPolicy?   @relation("SlaPolicyVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion   SlaPolicy?   @relation("SlaPolicyVersion")
   categories    TicketCategory[]
   subcategories TicketSubcategory[]
   catalogueItems ServiceCatalogueItem[]
   escalations   SlaEscalation[]
+  tickets       Ticket[]
+  supportTeams  SupportTeam[]
+  slaTrackings  SlaTracking[]
+  maintenancePlans MaintenancePlan[]
 
-  @@unique([tenantId, code])
+  @@unique([tenantId, targetType, priority])
   @@index([tenantId, domain, isActive])
   @@map("sla_policies")
 }
@@ -3415,7 +3547,7 @@ model KnowledgeArticle {
   slug                 String                 @db.VarChar(200)
   summary              String?                @db.Text
   body                 String                 @db.Text
-  tags                 String[]               @db.VarChar(60)[]
+  tags                 String[]
   language             String                 @default("en") @db.VarChar(10)
   status               KnowledgeArticleStatus @default(DRAFT)
   visibility           KnowledgeVisibility    @default(AUTHENTICATED)
@@ -4079,6 +4211,14 @@ model Asset {
   property     Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   pmSchedules  MaintenanceSchedule[]
   workOrders   WorkOrder[]
+  tickets      Ticket[]
+  maintenancePlans MaintenancePlan[]
+  maintenanceOccurrences MaintenanceOccurrence[]
+  maintenanceInspections MaintenanceInspection[]
+  maintenanceBreakdowns MaintenanceBreakdown[]
+  downtimeRecords DowntimeRecord[]
+  maintenanceMeters MaintenanceMeter[]
+  failureAnalyses FailureAnalysis[]
 
   @@index([tenantId, propertyId, category])
   @@map("assets")
@@ -4125,6 +4265,8 @@ model WorkOrder {
   assignedToId          String?                     @map("assigned_to_id") @db.Uuid
   verifiedById          String?                     @map("verified_by_id") @db.Uuid
   teamId                String?                     @map("team_id") @db.Uuid
+  verificationId        String?                     @map("verification_id") @db.Uuid
+  costRefId             String?                     @map("cost_ref_id") @db.Uuid
   woNumber              String                      @map("wo_number") @db.VarChar(40)
   title                 String                      @db.VarChar(160)
   description           String
@@ -4151,7 +4293,7 @@ model WorkOrder {
   actualEndAt           DateTime?                   @map("actual_end_at")
   downtimeMinutes       Int?                        @map("downtime_minutes")
   safetyPermitRequired  Boolean                     @default(false) @map("safety_permit_required")
-  safetyPermitId        String?                     @map("safety_permit_id") @db.Uuid
+  safetyPermitId        String?                     @map("safety_permit_id") @db.Uuid @unique
   verificationStatus    MaintenanceVerificationStatus? @map("verification_status")
   createdAt             DateTime                    @default(now()) @map("created_at")
   updatedAt             DateTime                    @updatedAt @map("updated_at")
@@ -4167,20 +4309,24 @@ model WorkOrder {
   pmSchedule   MaintenanceSchedule?            @relation(fields: [pmScheduleId], references: [id], onDelete: SetNull)
   plan         MaintenancePlan?                @relation(fields: [planId], references: [id], onDelete: SetNull)
   occurrence   MaintenanceOccurrence?          @relation("WorkOrderOccurrence", fields: [occurrenceId], references: [id], onDelete: SetNull)
-  inspection   MaintenanceInspection?          @relation("WorkOrderInspection", fields: [inspectionId], references: [id], onDelete: SetNull)
-  breakdown    MaintenanceBreakdown?           @relation("WorkOrderBreakdown", fields: [breakdownId], references: [id], onDelete: SetNull)
+  inspection   MaintenanceInspection?          @relation("WorkOrderOriginInspection", fields: [inspectionId], references: [id], onDelete: SetNull)
+  breakdown    MaintenanceBreakdown?           @relation("BreakdownWorkOrder", fields: [breakdownId], references: [id], onDelete: SetNull)
   assignedTo   User?                           @relation("WorkOrderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   verifiedBy   User?                           @relation("WorkOrderVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
   team         MaintenanceTeam?                @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  safetyPermit SafetyPermit?                   @relation(fields: [safetyPermitId], references: [id], onDelete: SetNull)
-  verification MaintenanceVerification?       @relation(fields: [id], references: [id], onDelete: SetNull)
-  materials    WorkOrderMaterial[]
-  labour       WorkOrderLabour[]
-  checklist    WorkOrderChecklist?             @relation(fields: [id], references: [id], onDelete: Cascade)
-  costRef      MaintenanceCostReference?       @relation(fields: [id], references: [id], onDelete: Cascade)
-  verificationRec MaintenanceVerification?     @relation(fields: [id], references: [id], onDelete: Cascade)
+  safetyPermit SafetyPermit?                   @relation("SafetyPermitWorkOrder", fields: [safetyPermitId], references: [id], onDelete: SetNull)
+  verification       MaintenanceVerification?  @relation("WorkOrderVerification")
+  materials          WorkOrderMaterial[]
+  labour             WorkOrderLabour[]
+  checklist          WorkOrderChecklist?       @relation("WorkOrderChecklistLink")
+  costRef            MaintenanceCostReference? @relation("WorkOrderCostRef")
+  generatedOccurrence MaintenanceOccurrence?   @relation("OccurrenceGeneratedWorkOrder")
+  resolvedBreakdowns MaintenanceBreakdown[]    @relation("BreakdownResolutionWO")
+  performedInspections MaintenanceInspection[] @relation("InspectionWorkOrder")
   dispatches   WorkOrderDispatch[]
-  costRefExplicit MaintenanceCostReference?   @relation("WorkOrderCostRefExplicit", fields: [id], references: [id], onDelete: Cascade)
+  tickets      Ticket[] @relation("TicketWorkOrder")
+  inspectionsCorrectiveWO MaintenanceInspection[] @relation("InspectionCorrectiveWO")
+  serviceVisits ServiceVisit[]
 
   @@unique([tenantId, woNumber])
   @@index([tenantId, propertyId, status])
@@ -4222,12 +4368,12 @@ model MaintenancePlan {
   startDate             DateTime          @map("start_date")
   endDate               DateTime?         @map("end_date")
   estimatedDurationMinutes Int?          @map("estimated_duration_minutes")
-  maintenanceWindowStart Time?           @map("maintenance_window_start")
-  maintenanceWindowEnd   Time?           @map("maintenance_window_end")
+  maintenanceWindowStart String?         @map("maintenance_window_start")
+  maintenanceWindowEnd   String?         @map("maintenance_window_end")
   applicableSlaPolicyId String?          @map("applicable_sla_policy_id") @db.Uuid
   isActive              Boolean           @default(true) @map("is_active")
   version               Int               @default(1)
-  previousVersionId     String?           @map("previous_version_id") @db.Uuid
+  previousVersionId     String?           @map("previous_version_id") @db.Uuid @unique
   createdBy             String?           @map("created_by") @db.Uuid
   createdAt             DateTime          @default(now()) @map("created_at")
   updatedAt             DateTime          @updatedAt @map("updated_at")
@@ -4244,13 +4390,14 @@ model MaintenancePlan {
   supervisor   User?             @relation("MaintenancePlanSupervisor", fields: [responsibleSupervisorId], references: [id], onDelete: SetNull)
   slaPolicy    SlaPolicy?        @relation(fields: [applicableSlaPolicyId], references: [id], onDelete: SetNull)
   previousVersion MaintenancePlan? @relation("MaintenancePlanVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersion  MaintenancePlan?  @relation("MaintenancePlanVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion  MaintenancePlan?  @relation("MaintenancePlanVersion")
   occurrences  MaintenanceOccurrence[]
+  workOrders   WorkOrder[]
+  meterConfigs MaintenancePlanMeterConfig[]
 
   @@unique([tenantId, code])
   @@index([tenantId, propertyId, isActive])
   @@index([tenantId, assetId, isActive])
-  @@index([tenantId, nextDueAt, isActive])
   @@map("maintenance_plans")
 }
 
@@ -4265,7 +4412,7 @@ model MaintenanceOccurrence {
   windowStartAt         DateTime?         @map("window_start_at")
   windowEndAt           DateTime?         @map("window_end_at")
   status                String            @default("PENDING") @db.VarChar(30)
-  generatedWorkOrderId  String?           @map("generated_work_order_id") @db.Uuid
+  generatedWorkOrderId  String?           @map("generated_work_order_id") @db.Uuid @unique
   generationAttemptedAt DateTime?         @map("generation_attempted_at")
   generationError       String?           @map("generation_error")
   planVersion           Int               @map("plan_version")
@@ -4277,7 +4424,8 @@ model MaintenanceOccurrence {
   plan         MaintenancePlan     @relation(fields: [planId], references: [id], onDelete: Cascade)
   property     Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   asset        Asset?              @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  workOrder    WorkOrder?          @relation("MaintenanceOccurrenceWorkOrder", fields: [generatedWorkOrderId], references: [id], onDelete: SetNull)
+  workOrders        WorkOrder[]          @relation("WorkOrderOccurrence")
+  generatedWorkOrder WorkOrder?          @relation("OccurrenceGeneratedWorkOrder", fields: [generatedWorkOrderId], references: [id], onDelete: SetNull)
 
   @@unique([planId, scheduledAt])
   @@index([tenantId, propertyId, status, dueAt])
@@ -4292,9 +4440,9 @@ model MaintenanceJobPlan {
   code                    String            @db.VarChar(40)
   description             String?           @db.Text
   category                MaintenanceCategory
-  applicableAssetTypes    String[]          @map("applicable_asset_types") @db.VarChar(40)[]
+  applicableAssetTypes    String[]          @map("applicable_asset_types")
   expectedDurationMinutes Int               @map("expected_duration_minutes")
-  requiredSkills          String[]          @map("required_skills") @db.VarChar(60)[]
+  requiredSkills          String[]          @map("required_skills")
   taskSequenceJson        Json              @map("task_sequence_json")
   checklistTemplateJson   Json?             @map("checklist_template_json")
   materialRequirementsJson Json?           @map("material_requirements_json")
@@ -4302,7 +4450,7 @@ model MaintenanceJobPlan {
   requiredToolsJson       Json?             @map("required_tools_json")
   requiredApproval        Boolean           @default(false) @map("required_approval")
   version                 Int               @default(1)
-  previousVersionId       String?           @map("previous_version_id") @db.Uuid
+  previousVersionId       String?           @map("previous_version_id") @db.Uuid @unique
   isActive                Boolean           @default(true) @map("is_active")
   createdBy               String?           @map("created_by") @db.Uuid
   createdAt               DateTime          @default(now()) @map("created_at")
@@ -4311,10 +4459,10 @@ model MaintenanceJobPlan {
 
   organisation Organisation            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   previousVersion MaintenanceJobPlan? @relation("JobPlanVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersion   MaintenanceJobPlan?   @relation("JobPlanVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion   MaintenanceJobPlan?   @relation("JobPlanVersion")
   plans         MaintenancePlan[]
 
-  @@unique([tenantId, code])
+  @@unique([tenantId, code, version])
   @@index([tenantId, category, isActive])
   @@map("maintenance_job_plans")
 }
@@ -4328,7 +4476,7 @@ model MaintenanceChecklistTemplate {
   category                MaintenanceCategory
   itemsJson               Json              @map("items_json")
   version                 Int               @default(1)
-  previousVersionId       String?           @map("previous_version_id") @db.Uuid
+  previousVersionId       String?           @map("previous_version_id") @db.Uuid @unique
   isActive                Boolean           @default(true) @map("is_active")
   createdBy               String?           @map("created_by") @db.Uuid
   createdAt               DateTime          @default(now()) @map("created_at")
@@ -4337,8 +4485,9 @@ model MaintenanceChecklistTemplate {
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   previousVersion MaintenanceChecklistTemplate? @relation("ChecklistTemplateVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersion   MaintenanceChecklistTemplate? @relation("ChecklistTemplateVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion   MaintenanceChecklistTemplate? @relation("ChecklistTemplateVersion")
   plans         MaintenancePlan[]
+  workOrderChecklists WorkOrderChecklist[]
 
   @@unique([tenantId, code])
   @@index([tenantId, category, isActive])
@@ -4361,7 +4510,7 @@ model WorkOrderChecklist {
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  workOrder    WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workOrder    WorkOrder    @relation("WorkOrderChecklistLink", fields: [workOrderId], references: [id], onDelete: Cascade)
   template     MaintenanceChecklistTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   submittedBy  User?       @relation("ChecklistSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
 
@@ -4398,6 +4547,7 @@ model MaintenanceInspection {
   template     InspectionTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   inspector    User            @relation("InspectionInspector", fields: [inspectorId], references: [id], onDelete: Cascade)
   correctiveWO WorkOrder?      @relation("InspectionCorrectiveWO", fields: [correctiveWorkOrderId], references: [id], onDelete: SetNull)
+  originatedWorkOrders WorkOrder[] @relation("WorkOrderOriginInspection")
 
   @@index([tenantId, propertyId, status])
   @@index([tenantId, assetId, status])
@@ -4414,7 +4564,7 @@ model InspectionTemplate {
   category                MaintenanceCategory
   itemsJson               Json              @map("items_json")
   version                 Int               @default(1)
-  previousVersionId       String?           @map("previous_version_id") @db.Uuid
+  previousVersionId       String?           @map("previous_version_id") @db.Uuid @unique
   isActive                Boolean           @default(true) @map("is_active")
   createdBy               String?           @map("created_by") @db.Uuid
   createdAt               DateTime          @default(now()) @map("created_at")
@@ -4423,10 +4573,10 @@ model InspectionTemplate {
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   previousVersion InspectionTemplate? @relation("InspectionTemplateVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
-  nextVersion   InspectionTemplate?   @relation("InspectionTemplateVersion", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersion   InspectionTemplate?   @relation("InspectionTemplateVersion")
   inspections   MaintenanceInspection[]
 
-  @@unique([tenantId, code])
+  @@unique([tenantId, code, version])
   @@index([tenantId, category, isActive])
   @@map("inspection_templates")
 }
@@ -4545,7 +4695,7 @@ model WorkOrderMaterial {
   organisation Organisation    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   workOrder    WorkOrder     @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   item         InventoryItem? @relation(fields: [itemId], references: [id], onDelete: SetNull)
-  store        Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  store        InventoryStore?  @relation(fields: [storeId], references: [id], onDelete: SetNull)
   requestedBy  User?         @relation("MaterialRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
   approvedBy   User?         @relation("MaterialApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   issuedBy     User?         @relation("MaterialIssuedBy", fields: [issuedById], references: [id], onDelete: SetNull)
@@ -4588,12 +4738,11 @@ model SafetyPermit {
   id                      String            @id @default(uuid()) @db.Uuid
   tenantId                String            @map("tenant_id") @db.Uuid
   propertyId              String            @map("property_id") @db.Uuid
-  workOrderId             String?           @map("work_order_id") @db.Uuid
   permitType              SafetyPermitType
   permitNumber            String            @map("permit_number") @db.VarChar(40)
   title                   String            @db.VarChar(160)
   description             String?           @db.Text
-  requiredQualifications  String[]          @map("required_qualifications") @db.VarChar(80)[]
+  requiredQualifications  String[]          @map("required_qualifications")
   safetyChecklistJson     Json?             @map("safety_checklist_json")
   ppeRequirementsJson     Json?             @map("ppe_requirements_json")
   isolationRequirements   String?           @map("isolation_requirements") @db.Text
@@ -4613,14 +4762,13 @@ model SafetyPermit {
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  workOrder    WorkOrder?   @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  workOrder    WorkOrder?   @relation("SafetyPermitWorkOrder")
   requestedBy  User         @relation("PermitRequestedBy", fields: [requestedById], references: [id], onDelete: Cascade)
   approvedBy   User?        @relation("PermitApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   closedBy     User?        @relation("PermitClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, permitNumber])
   @@index([tenantId, propertyId, status])
-  @@index([tenantId, workOrderId])
   @@map("safety_permits")
 }
 
@@ -4634,7 +4782,7 @@ model MaintenanceTeam {
   supervisorId            String?           @map("supervisor_id") @db.Uuid
   membersJson             Json?             @map("members_json")
   shiftScheduleJson       Json?             @map("shift_schedule_json")
-  skillTags               String[]          @map("skill_tags") @db.VarChar(60)[]
+  skillTags               String[]          @map("skill_tags")
   isActive                Boolean           @default(true) @map("is_active")
   createdBy               String?           @map("created_by") @db.Uuid
   createdAt               DateTime          @default(now()) @map("created_at")
@@ -4644,7 +4792,9 @@ model MaintenanceTeam {
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   supervisor   User?        @relation("TeamSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
   plans        MaintenancePlan[]
+  workOrders   WorkOrder[]
   dispatches   WorkOrderDispatch[]
+  technicianProfiles TechnicianProfile[] @relation("TechnicianTeam")
 
   @@unique([tenantId, code])
   @@index([tenantId, type, isActive])
@@ -4688,10 +4838,10 @@ model TechnicianProfile {
   id                      String            @id @default(uuid()) @db.Uuid
   tenantId                String            @map("tenant_id") @db.Uuid
   userId                  String            @unique @map("user_id") @db.Uuid
-  employeeId              String?           @map("employee_id") @db.Uuid
+  employeeId              String?         @unique @map("employee_id") @db.Uuid
   tradeDiscipline         String            @db.VarChar(60)
   skillLevel              TechnicianSkillLevel @default(TECHNICIAN)
-  skillTags               String[]          @map("skill_tags") @db.VarChar(60)[]
+  skillTags               String[]          @map("skill_tags")
   certificationsJson      Json?             @map("certifications_json")
   assignedTeamId          String?           @map("assigned_team_id") @db.Uuid
   assignedPropertiesJson  Json?             @map("assigned_properties_json")
@@ -4707,7 +4857,6 @@ model TechnicianProfile {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   assignedTeam MaintenanceTeam? @relation("TechnicianTeam", fields: [assignedTeamId], references: [id], onDelete: SetNull)
-  dispatches   WorkOrderDispatch[]
 
   @@index([tenantId, assignedTeamId, isActive])
   @@index([tenantId, isActive])
@@ -4728,7 +4877,6 @@ model MaintenanceBreakdown {
   downtimeStartAt         DateTime          @map("downtime_start_at")
   downtimeEndAt           DateTime?         @map("downtime_end_at")
   affectedService         String?           @map("affected_service") @db.Text
-  workOrderId             String?           @map("work_order_id") @db.Uuid
   resolutionWorkOrderId   String?           @map("resolution_work_order_id") @db.Uuid
   resolutionReference     String?           @map("resolution_reference") @db.VarChar(80)
   totalDowntimeMinutes    Int?              @map("total_downtime_minutes")
@@ -4744,8 +4892,10 @@ model MaintenanceBreakdown {
   asset        Asset       @relation(fields: [assetId], references: [id], onDelete: Cascade)
   detectedBy   User?       @relation("BreakdownDetectedBy", fields: [detectedById], references: [id], onDelete: SetNull)
   reportedBy   User?       @relation("BreakdownReportedBy", fields: [reportedById], references: [id], onDelete: SetNull)
-  workOrder    WorkOrder?   @relation("BreakdownWorkOrder", fields: [workOrderId], references: [id], onDelete: SetNull)
+  workOrders    WorkOrder[]  @relation("BreakdownWorkOrder")
   resolutionWO WorkOrder?   @relation("BreakdownResolutionWO", fields: [resolutionWorkOrderId], references: [id], onDelete: SetNull)
+  downtimeRecords DowntimeRecord[]
+  failureAnalyses FailureAnalysis[]
 
   @@index([tenantId, propertyId, detectedAt])
   @@index([tenantId, assetId, detectedAt])
@@ -4831,7 +4981,7 @@ model MaintenanceCostReference {
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  workOrder    WorkOrder     @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workOrder    WorkOrder     @relation("WorkOrderCostRef", fields: [workOrderId], references: [id], onDelete: Cascade)
   approvedBy   User?        @relation("CostApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@unique([workOrderId])
@@ -4857,13 +5007,15 @@ model MaintenanceVerification {
   updatedAt               DateTime                    @updatedAt @map("updated_at")
 
   organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  workOrder    WorkOrder   @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workOrder    WorkOrder   @relation("WorkOrderVerification", fields: [workOrderId], references: [id], onDelete: Cascade)
   verifier     User        @relation("VerificationVerifier", fields: [verifierId], references: [id], onDelete: Cascade)
 
   @@unique([workOrderId])
   @@index([tenantId, workOrderId, status])
   @@map("maintenance_verifications")
 }
+
+model HousekeepingZone {
   id                    String   @id @default(uuid()) @db.Uuid
   tenantId              String   @map("tenant_id") @db.Uuid
   propertyId            String   @map("property_id") @db.Uuid
@@ -4926,6 +5078,7 @@ model Employee {
   attendance    AttendanceRecord[]
 
   guardProfiles GuardProfile[]
+  technicianProfile TechnicianProfile?
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId, department])
@@ -4973,23 +5126,6 @@ model AttendanceRecord {
 
   @@index([tenantId, propertyId, checkInAt])
   @@map("attendance_records")
-}
-
-model SlaPolicy {
-  id                 String            @id @default(uuid()) @db.Uuid
-  tenantId           String            @map("tenant_id") @db.Uuid
-  name               String            @db.VarChar(120)
-  targetType         String            @map("target_type") @db.VarChar(30)
-  priority           ComplaintPriority
-  responseMinutes    Int               @map("response_minutes")
-  resolutionMinutes  Int               @map("resolution_minutes")
-  escalationRoleCode String            @map("escalation_role_code") @db.VarChar(60)
-  createdAt          DateTime          @default(now()) @map("created_at")
-
-  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-
-  @@unique([tenantId, targetType, priority])
-  @@map("sla_policies")
 }
 
 model PatrolCheckpoint {
@@ -5298,8 +5434,8 @@ model Vendor {
   organisation   Organisation    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   purchaseOrders PurchaseOrder[]
   expenses       Expense[]
-
   serviceVisits ServiceVisit[]
+  tickets        Ticket[]
 
   @@index([tenantId, category])
   @@map("vendors")
@@ -5318,6 +5454,7 @@ model InventoryStore {
   balances       StockBalance[]
   movements      StockMovement[]
   purchaseOrders PurchaseOrder[]
+  workOrderMaterials WorkOrderMaterial[]
 
   @@unique([tenantId, code])
   @@map("inventory_stores")
@@ -5339,6 +5476,7 @@ model InventoryItem {
   balances     StockBalance[]
   movements    StockMovement[]
   poItems      PurchaseOrderItem[]
+  workOrderMaterials WorkOrderMaterial[]
 
   @@unique([tenantId, sku])
   @@index([tenantId, category])

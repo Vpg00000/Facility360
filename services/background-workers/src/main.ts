@@ -2,7 +2,13 @@ import http from "http";
 import crypto from "crypto";
 import { Worker, Queue } from "bullmq";
 import {
-  ComplaintPriority,
+  MaintenanceCategory,
+  MaintenanceMeter,
+  MaintenanceOccurrence,
+  MaintenancePlan,
+  MaintenancePriority,
+  MeterReading,
+  MeterReadingSource,
   PmFrequency,
   Prisma,
   WorkOrderStatus,
@@ -44,7 +50,19 @@ async function runPmSweep() {
         where: { tenantId, isActive: true, nextDueAt: { lte: now } },
         include: { asset: true },
       });
+      let generated = 0;
       for (const sched of due) {
+        const existing = await tx.workOrder.findFirst({
+          where: {
+            tenantId,
+            pmScheduleId: sched.id,
+            type: WorkOrderType.PREVENTIVE,
+            status: { not: WorkOrderStatus.CLOSED },
+          },
+          select: { id: true },
+        });
+        if (existing) continue;
+
         const woNumber = `PM-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto
           .randomBytes(2)
           .toString("hex")
@@ -62,8 +80,8 @@ async function runPmSweep() {
             title: `[PM] ${sched.title} — ${sched.asset.name}`,
             description: `Scheduled ${sched.frequency} preventive maintenance`,
             type: WorkOrderType.PREVENTIVE,
-            priority: ComplaintPriority.MEDIUM,
-            status: WorkOrderStatus.OPEN,
+            priority: MaintenancePriority.NORMAL,
+            status: WorkOrderStatus.SUBMITTED,
             checklistJson: steps as unknown as Prisma.InputJsonValue,
           },
         });
@@ -74,8 +92,146 @@ async function runPmSweep() {
             nextDueAt: advanceDate(sched.nextDueAt, sched.frequency),
           },
         });
+        generated++;
       }
-      return due.length;
+      return generated;
+    });
+    totalCreated += count;
+  }
+  return totalCreated;
+}
+
+// ---------------------------------------------------------------------------
+// PM Occurrence Sweep — generates MaintenanceOccurrences from active
+// MaintenancePlans that are due, idempotently (unique [planId, scheduledAt]).
+// Runs every 15 minutes alongside the legacy maintenanceSchedule sweep.
+// ---------------------------------------------------------------------------
+
+async function runPmOccurrenceSweep() {
+  const now = new Date();
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const rows = await tx.maintenancePlan.findMany({
+      where: { isActive: true, startDate: { lte: now } },
+      select: { tenantId: true },
+      distinct: ["tenantId"],
+    });
+    return rows.map((r) => r.tenantId);
+  });
+
+  let totalOccurrences = 0;
+  for (const tenantId of tenantIds) {
+    const count = await withTenantContext(tenantId, async (tx) => {
+      const plans = await tx.maintenancePlan.findMany({
+        where: { tenantId, isActive: true, startDate: { lte: now } },
+      });
+      let generated = 0;
+      for (const plan of plans) {
+        const end = plan.endDate ? new Date(plan.endDate) : null;
+        let cursor = new Date(plan.startDate);
+        const windowStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000); // look back 7 days
+        if (cursor < windowStart) cursor = new Date(windowStart);
+
+        while (cursor <= now && (!end || cursor <= end)) {
+          const existing = await tx.maintenanceOccurrence.findFirst({
+            where: { planId: plan.id, scheduledAt: cursor },
+          });
+          if (!existing) {
+            await tx.maintenanceOccurrence.create({
+              data: {
+                tenantId,
+                planId: plan.id,
+                propertyId: plan.propertyId,
+                assetId: plan.assetId ?? null,
+                scheduledAt: cursor,
+                dueAt: advanceDate(cursor, plan.frequency),
+                planVersion: plan.version,
+                planSnapshotJson: {
+                  name: plan.name,
+                  code: plan.code,
+                  category: plan.category,
+                  frequency: plan.frequency,
+                  priority: plan.priority,
+                } as Prisma.InputJsonValue,
+              },
+            });
+            generated++;
+          }
+          cursor = advanceDate(cursor, plan.frequency);
+        }
+      }
+      return generated;
+    });
+    totalOccurrences += count;
+  }
+  return totalOccurrences;
+}
+
+// ---------------------------------------------------------------------------
+// Meter-Based Maintenance Sweep — checks MaintenanceMeters whose latest
+// reading crossed nextServiceThreshold and generates a predictive work order
+// when none exists for the meter within the lookback window.
+// ---------------------------------------------------------------------------
+
+async function runMeterBasedMaintenanceSweep() {
+  const now = new Date();
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const rows = await tx.maintenanceMeter.findMany({
+      where: { isActive: true, nextServiceThreshold: { not: null } },
+      select: { tenantId: true },
+      distinct: ["tenantId"],
+    });
+    return rows.map((r) => r.tenantId);
+  });
+
+  let totalCreated = 0;
+  for (const tenantId of tenantIds) {
+    const count = await withTenantContext(tenantId, async (tx) => {
+      const meters = await tx.maintenanceMeter.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          nextServiceThreshold: { not: null },
+        },
+        include: { readings: { orderBy: { readingAt: "desc" }, take: 1 }, asset: true },
+      });
+      let created = 0;
+      for (const meter of meters) {
+        const latest = meter.readings?.[0] as MeterReading | undefined;
+        if (!latest) continue;
+        if (!meter.nextServiceThreshold || latest.readingValue < meter.nextServiceThreshold) continue;
+
+        const recentWo = await tx.workOrder.findFirst({
+          where: {
+            tenantId,
+            assetId: meter.assetId ?? null,
+            type: WorkOrderType.PREDICTIVE,
+            createdAt: { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) },
+            status: { not: WorkOrderStatus.CLOSED },
+          },
+        });
+        if (recentWo) continue;
+
+        const woNumber = `PM-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${crypto
+          .randomBytes(2)
+          .toString("hex")
+          .toUpperCase()}`;
+        await tx.workOrder.create({
+          data: {
+            tenantId,
+            propertyId: meter.propertyId,
+            assetId: meter.assetId ?? null,
+            woNumber,
+            title: `[Meter Alert] ${meter.name} at ${latest.readingValue} ${meter.unitOfMeasurement}`,
+            description: `Meter reading ${latest.readingValue} ${meter.unitOfMeasurement} reached service threshold ${meter.nextServiceThreshold}`,
+            type: WorkOrderType.PREDICTIVE,
+            priority: MaintenancePriority.HIGH,
+            category: meter.assetId ? MaintenanceCategory.OTHER : MaintenanceCategory.UTILITY,
+            status: WorkOrderStatus.SUBMITTED,
+          },
+        });
+        created++;
+      }
+      return created;
     });
     totalCreated += count;
   }
@@ -266,6 +422,30 @@ async function bootstrap() {
     { connection: redisConnection }
   );
 
+  // PM occurrence queue — generates MaintenanceOccurrences from MaintenancePlans (every 15 min)
+  const pmOccurrenceQueue = new Queue("facility360-pm-occurrence", { connection: redisConnection });
+  await pmOccurrenceQueue.upsertJobScheduler("pm-occurrence-15m", { every: 15 * 60 * 1000 }, { name: "occurrence-sweep" });
+  const pmOccurrenceWorker = new Worker(
+    "facility360-pm-occurrence",
+    async () => {
+      const count = await runPmOccurrenceSweep();
+      console.log(`[workers] PM occurrence sweep generated ${count} occurrences`);
+    },
+    { connection: redisConnection }
+  );
+
+  // Meter-based maintenance queue — generates predictive WOs when thresholds crossed (every 15 min)
+  const meterQueue = new Queue("facility360-meter-maintenance", { connection: redisConnection });
+  await meterQueue.upsertJobScheduler("meter-maintenance-15m", { every: 15 * 60 * 1000 }, { name: "meter-sweep" });
+  const meterWorker = new Worker(
+    "facility360-meter-maintenance",
+    async () => {
+      const count = await runMeterBasedMaintenanceSweep();
+      console.log(`[workers] Meter-based maintenance sweep created ${count} predictive work orders`);
+    },
+    { connection: redisConnection }
+  );
+
   // Birthday queue — runs daily at 01:30 UTC (07:00 IST)
   const birthdayQueue = new Queue("facility360-birthday", { connection: redisConnection });
   await birthdayQueue.upsertJobScheduler(
@@ -331,6 +511,10 @@ async function bootstrap() {
   const shutdown = async () => {
     await pmWorker.close();
     await pmQueue.close();
+    await pmOccurrenceWorker.close();
+    await pmOccurrenceQueue.close();
+    await meterWorker.close();
+    await meterQueue.close();
     await birthdayWorker.close();
     await birthdayQueue.close();
     await lifecycleWorker.close();

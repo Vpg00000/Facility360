@@ -776,26 +776,29 @@ export class FeedService {
           : null
         : undefined;
     const birthdayConsentAt = dto.birthdayConsentAccepted ? new Date() : undefined;
+    const tenantId = requireTenantId(ctx);
 
-    const updated = await this.prisma.client.userProfile.upsert({
-      where: { userId: ctx.userId },
-      update: {
-        ...(dateOfBirth !== undefined ? { dateOfBirth } : {}),
-        ...(anniversaryDate !== undefined ? { anniversaryDate } : {}),
-        ...(dto.showBirthdayOnFeed !== undefined ? { showBirthdayOnFeed: dto.showBirthdayOnFeed } : {}),
-        ...(dto.showAnniversaryOnFeed !== undefined ? { showAnniversaryOnFeed: dto.showAnniversaryOnFeed } : {}),
-        ...(birthdayConsentAt ? { birthdayConsentAt } : {}),
-      },
-      create: {
-        userId: ctx.userId,
-        fullName: ctx.email,
-        dateOfBirth: dateOfBirth ?? null,
-        anniversaryDate: anniversaryDate ?? null,
-        showBirthdayOnFeed: dto.showBirthdayOnFeed ?? true,
-        showAnniversaryOnFeed: dto.showAnniversaryOnFeed ?? false,
-        birthdayConsentAt: birthdayConsentAt ?? null,
-      },
-    });
+    const updated = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.userProfile.upsert({
+        where: { userId: ctx.userId },
+        update: {
+          ...(dateOfBirth !== undefined ? { dateOfBirth } : {}),
+          ...(anniversaryDate !== undefined ? { anniversaryDate } : {}),
+          ...(dto.showBirthdayOnFeed !== undefined ? { showBirthdayOnFeed: dto.showBirthdayOnFeed } : {}),
+          ...(dto.showAnniversaryOnFeed !== undefined ? { showAnniversaryOnFeed: dto.showAnniversaryOnFeed } : {}),
+          ...(birthdayConsentAt ? { birthdayConsentAt } : {}),
+        },
+        create: {
+          userId: ctx.userId,
+          fullName: ctx.email,
+          dateOfBirth: dateOfBirth ?? null,
+          anniversaryDate: anniversaryDate ?? null,
+          showBirthdayOnFeed: dto.showBirthdayOnFeed ?? true,
+          showAnniversaryOnFeed: dto.showAnniversaryOnFeed ?? false,
+          birthdayConsentAt: birthdayConsentAt ?? null,
+        },
+      })
+    );
 
     await this.auditService.record({
       actorId: ctx.userId,
@@ -1075,16 +1078,19 @@ export class FeedService {
   }
 
   async getBirthdayProfile(ctx: ServerAuthContext) {
-    const profile = await this.prisma.client.userProfile.findUnique({
-      where: { userId: ctx.userId },
-      select: {
-        dateOfBirth: true,
-        anniversaryDate: true,
-        showBirthdayOnFeed: true,
-        showAnniversaryOnFeed: true,
-        birthdayConsentAt: true,
-      },
-    });
+    const tenantId = requireTenantId(ctx);
+    const profile = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.userProfile.findUnique({
+        where: { userId: ctx.userId },
+        select: {
+          dateOfBirth: true,
+          anniversaryDate: true,
+          showBirthdayOnFeed: true,
+          showAnniversaryOnFeed: true,
+          birthdayConsentAt: true,
+        },
+      })
+    );
     if (profile?.dateOfBirth) {
       return {
         ...profile,

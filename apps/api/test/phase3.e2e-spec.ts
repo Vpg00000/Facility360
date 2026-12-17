@@ -71,7 +71,24 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       })
       .expect(201);
     const woId = wo.body.data.id;
-    expect(wo.body.data.status).toBe("ASSIGNED");
+    expect(wo.body.data.status).toBe("DRAFT");
+
+    // Manager advances the WO through approval/planning/dispatch to ACCEPTED
+    for (const status of [
+      "SUBMITTED",
+      "PENDING_APPROVAL",
+      "APPROVED",
+      "PLANNED",
+      "READY_FOR_DISPATCH",
+      "ASSIGNED",
+      "ACCEPTED",
+    ]) {
+      await request(app.getHttpServer())
+        .patch(`/api/v1/work-orders/${woId}`)
+        .set("Authorization", `Bearer ${pm.accessToken}`)
+        .send({ status })
+        .expect(200);
+    }
 
     await request(app.getHttpServer())
       .patch(`/api/v1/work-orders/${woId}`)
@@ -79,12 +96,12 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       .send({ status: "IN_PROGRESS" })
       .expect(200);
 
-    // Technician cannot bypass supervisor verification
+    // Technician cannot skip supervisor verification (invalid transition)
     await request(app.getHttpServer())
       .patch(`/api/v1/work-orders/${woId}`)
       .set("Authorization", `Bearer ${tech.accessToken}`)
       .send({ status: "COMPLETED" })
-      .expect(403);
+      .expect(400);
 
     await request(app.getHttpServer())
       .patch(`/api/v1/work-orders/${woId}`)
@@ -92,12 +109,17 @@ describe("Phase 3 Facility Operations, PM, Housekeeping, Workforce & Security (e
       .send({ status: "PENDING_VERIFICATION", labourMinutes: 60, materialCostInr: 450, completionNotes: "Replaced actuator and calibrated." })
       .expect(200);
 
-    const completed = await request(app.getHttpServer())
-      .patch(`/api/v1/work-orders/${woId}`)
+    const verified = await request(app.getHttpServer())
+      .post(`/api/v1/work-orders/verify`)
       .set("Authorization", `Bearer ${supervisor.accessToken}`)
-      .send({ status: "COMPLETED", completionNotes: "Actuator calibrated" })
+      .send({ workOrderId: woId, status: "APPROVED", checklistCompleted: true, evidenceReviewed: true })
+      .expect(201);
+    expect(verified.body.data.status).toBe("APPROVED");
+    const woAfter = await request(app.getHttpServer())
+      .get(`/api/v1/work-orders/${woId}`)
+      .set("Authorization", `Bearer ${pm.accessToken}`)
       .expect(200);
-    expect(completed.body.data.status).toBe("COMPLETED");
+    expect(woAfter.body.data.status).toBe("COMPLETED");
 
     // Linked complaint auto-resolved
     const updatedCmp = await prisma.withPlatform((tx) =>

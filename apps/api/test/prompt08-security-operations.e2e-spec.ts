@@ -164,7 +164,7 @@ describe("Master Prompt 08 — Security Operations, Visitors, Gates, Patrols, In
           woNumber: `WO-P8-${runId}`,
           title: "Chiller Valve Repair",
           description: "Replace valve",
-          status: "OPEN",
+          status: "SUBMITTED",
         },
       });
       workOrderAId = woA.id;

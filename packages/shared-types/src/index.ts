@@ -228,6 +228,8 @@ export const ORGANISATION_TYPE_CATALOGUE: readonly OrganisationTypeCatalogueEntr
   },
 ];
 
+import { HierarchyLevel } from "./property-enums";
+
 export * from "./property-enums";
 
 export enum UnitType {

@@ -266,7 +266,7 @@ export function CustomerScreen({
                     Handover OTP: {d.handoverOtp}
                   </Text>
                 )}
-                {d.requireOtp && (!d.handoverOtp || d.handoverOtp === "OTP_PROTECTED") && (
+                {(d.handoverOtp === "OTP_PROTECTED" || d.handoverOtp === "REQUIRED") && (
                   <Text style={{ ...styles.rowText, color: "#fbbf24" }}>
                     Awaiting OTP for handover...
                   </Text>

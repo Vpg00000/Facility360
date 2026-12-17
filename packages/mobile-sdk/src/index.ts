@@ -8,6 +8,8 @@ export type MobileExperience =
 
 export type OfflineActionType =
   | "WORK_ORDER_UPDATE"
+  | "WORK_ORDER_CHECKLIST"
+  | "METER_READING_SUBMIT"
   | "ATTENDANCE_CHECKIN"
   | "HOUSEKEEPING_LOG"
   | "PATROL_SCAN";

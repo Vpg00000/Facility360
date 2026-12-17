@@ -116,6 +116,7 @@ interface AccessDeviceRow {
   deviceIdentifier: string;
   status: string;
   lastHeartbeatAt: string | null;
+  verifiedAt: string | null;
 }
 
 interface GuardShiftRow {
@@ -330,7 +331,6 @@ export function SecurityControlRoomPanel({
   const [vehicleForm, setVehicleForm] = useState({ registrationNumber: "", category: "VISITOR", movementType: "ENTRY", anprManualCorrection: "" });
   const [restrictedForm, setRestrictedForm] = useState({ name: "", code: "", restrictionLevel: "RESTRICTED", allowedRoleCodes: "SECURITY_SUPERVISOR,FACILITY_MANAGER", instructions: "" });
   const [guardProfileForm, setGuardProfileForm] = useState({ userId: "", securityRole: "SECURITY_GUARD", employmentType: "DIRECT_EMPLOYEE" });
-  const [vehicleForm, setVehicleForm] = useState({ registrationNumber: "", category: "VISITOR", movementType: "ENTRY", anprManualCorrection: "" });
 
   const q = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : "";
 
@@ -1949,9 +1949,6 @@ export function SecurityControlRoomPanel({
               ]}
             />
           </div>
-        </>
-      )}
-        <>
           <div className="grid-split">
             <div className="card">
               <h4 style={{ marginTop: 0 }}>Report Security Incident</h4>

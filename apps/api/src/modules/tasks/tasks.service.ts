@@ -27,10 +27,19 @@ const OPEN_COMPLAINT = [
   ComplaintStatus.REOPENED,
 ];
 const OPEN_WORK_ORDER = [
-  WorkOrderStatus.OPEN,
+  WorkOrderStatus.SUBMITTED,
+  WorkOrderStatus.READY_FOR_DISPATCH,
   WorkOrderStatus.ASSIGNED,
+  WorkOrderStatus.ACCEPTED,
   WorkOrderStatus.IN_PROGRESS,
+  WorkOrderStatus.ON_HOLD,
+  WorkOrderStatus.WAITING_FOR_PARTS,
+  WorkOrderStatus.WAITING_FOR_VENDOR,
+  WorkOrderStatus.WAITING_FOR_ACCESS,
+  WorkOrderStatus.WAITING_FOR_APPROVAL,
+  WorkOrderStatus.COMPLETION_SUBMITTED,
   WorkOrderStatus.PENDING_VERIFICATION,
+  WorkOrderStatus.VERIFICATION_REJECTED,
 ];
 
 /**

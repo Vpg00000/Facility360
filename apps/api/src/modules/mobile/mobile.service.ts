@@ -6,7 +6,9 @@ import {
   attendanceCheckInSchema,
   MobileSyncBatchInput,
   RegisterMobileDeviceInput,
+  submitChecklistSchema,
   submitHousekeepingLogSchema,
+  submitMeterReadingSchema,
   updateWorkOrderSchema,
 } from "@facility360/validation";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -141,6 +143,55 @@ export class MobileService {
           }
           const parsed = updateWorkOrderSchema.parse(mutation.payload);
           actionResult = await this.workOrdersService.updateWorkOrder(ctx, workOrderId, parsed);
+        } else if (mutation.actionType === "WORK_ORDER_CHECKLIST") {
+          this.assertPermission(ctx, PERMISSIONS.WORK_ORDER_EXECUTE);
+          const workOrderId = String(mutation.payload.workOrderId ?? "");
+          if (!workOrderId) {
+            throw new Error("workOrderId is required for WORK_ORDER_CHECKLIST");
+          }
+          const parsed = submitChecklistSchema.parse({
+            ...mutation.payload,
+            workOrderId,
+            submittedById: ctx.userId,
+          });
+          actionResult = await this.workOrdersService.submitChecklist(
+            ctx,
+            parsed.workOrderId,
+            parsed.items,
+            parsed.submittedById
+          );
+        } else if (mutation.actionType === "METER_READING_SUBMIT") {
+          this.assertPermission(ctx, PERMISSIONS.WORK_ORDER_EXECUTE);
+          const meterRef = String(mutation.payload.meterId ?? mutation.payload.meterCode ?? "");
+          const readingValue = Number(mutation.payload.readingValue);
+          if (!meterRef || !Number.isFinite(readingValue)) {
+            throw new Error("meterId and readingValue are required for METER_READING_SUBMIT");
+          }
+          const meter = await this.prisma.withTenant(tenantId, (tx) =>
+            tx.maintenanceMeter.findFirst({
+              where: {
+                tenantId,
+                OR: [{ id: meterRef }, { code: meterRef }],
+              },
+              select: { id: true },
+            })
+          );
+          if (!meter) {
+            throw new Error(`Meter not found: ${meterRef}`);
+          }
+          const parsed = submitMeterReadingSchema.parse({
+            ...mutation.payload,
+            meterId: meter.id,
+            readingValue,
+            readingAt: mutation.payload.readingAt ?? new Date().toISOString(),
+          });
+          actionResult = await this.workOrdersService.submitMeterReading(ctx, {
+            meterId: parsed.meterId,
+            readingValue: parsed.readingValue,
+            readingAt: new Date(parsed.readingAt),
+            source: parsed.source,
+            notes: parsed.notes,
+          });
         } else if (mutation.actionType === "HOUSEKEEPING_LOG") {
           this.assertPermission(ctx, PERMISSIONS.HOUSEKEEPING_EXECUTE);
           const parsed = submitHousekeepingLogSchema.parse(mutation.payload);

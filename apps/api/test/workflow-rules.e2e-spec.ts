@@ -79,6 +79,22 @@ describe("Workflow integrity rules", () => {
     return body ? r.send(body) : r;
   };
 
+  // Walk a work order from DRAFT to IN_PROGRESS through the full state machine.
+  const advanceToInProgress = async (woId: string) => {
+    for (const status of [
+      "SUBMITTED",
+      "PENDING_APPROVAL",
+      "APPROVED",
+      "PLANNED",
+      "READY_FOR_DISPATCH",
+      "ASSIGNED",
+      "ACCEPTED",
+      "IN_PROGRESS",
+    ]) {
+      await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, { status }).expect(200);
+    }
+  };
+
   // ---------- WORK ORDERS ----------
 
   it("rejects an invalid work-order status jump (OPEN → COMPLETED)", async () => {
@@ -109,7 +125,7 @@ describe("Workflow integrity rules", () => {
     }).expect(201);
     const woId = create.body.data?.id ?? create.body.id;
 
-    await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, { status: "IN_PROGRESS" }).expect(200);
+    await advanceToInProgress(woId);
     const res = await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, { status: "PENDING_VERIFICATION" });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toMatch(/COMPLETION_NOTES|completion notes/i);
@@ -126,16 +142,19 @@ describe("Workflow integrity rules", () => {
     }).expect(201);
     const woId = create.body.data?.id ?? create.body.id;
 
-    await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, { status: "IN_PROGRESS" }).expect(200);
+    await advanceToInProgress(woId);
     await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, {
       status: "PENDING_VERIFICATION",
       completionNotes: "Fault isolated and repaired; tested OK.",
     }).expect(200);
-    const done = await api("patch", `/work-orders/${woId}`, pmToken, pmTenant, {
-      status: "COMPLETED",
-      completionNotes: "Supervisor verified on site.",
-    }).expect(200);
-    const status = done.body.data?.status ?? done.body.status;
+    const verified = await api("post", "/work-orders/verify", pmToken, pmTenant, {
+      workOrderId: woId,
+      status: "APPROVED",
+      checklistCompleted: true,
+      evidenceReviewed: true,
+    }).expect(201);
+    const wo = await api("get", `/work-orders/${woId}`, pmToken, pmTenant).expect(200);
+    const status = wo.body.data?.status ?? wo.body.status;
     expect(status).toBe("COMPLETED");
   });
 

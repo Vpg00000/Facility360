@@ -36,6 +36,15 @@ export function WorkforceScreen({
   const [workOrders, setWorkOrders] = useState<Array<{ id: string; woNumber: string; title: string; status: string }>>([]);
   const [zones, setZones] = useState<Array<{ id: string; name: string; floorLabel: string }>>([]);
 
+  // Maintenance (technician) state
+  const [checklistItems, setChecklistItems] = useState<Array<{ step: string; done: boolean }>>([]);
+  const [checklistStep, setChecklistStep] = useState("");
+  const [activeWorkOrderId, setActiveWorkOrderId] = useState("");
+  const [meterReadingValue, setMeterReadingValue] = useState("");
+  const [meterId, setMeterId] = useState("");
+  const [dispatchId, setDispatchId] = useState("");
+  const [maintenanceMsg, setMaintenanceMsg] = useState<string | null>(null);
+
   // Guard Operations data
   const [gates, setGates] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
   const [shifts, setShifts] = useState<Array<{ id: string; shiftType: string; status: string }>>([]);
@@ -75,6 +84,7 @@ export function WorkforceScreen({
     setZones(hkRes);
     setGates(gRes);
     setShifts(sRes);
+    if (!activeWorkOrderId && woRes.length > 0) setActiveWorkOrderId(woRes[0].id);
   };
 
   useEffect(() => {
@@ -151,6 +161,104 @@ export function WorkforceScreen({
       setStatusMsg(err instanceof Error ? err.message : "Work order update failed");
     }
   };
+
+  // =========================================================================
+  // MAINTENANCE — TECHNICIAN MOBILE WORKFLOW
+  // =========================================================================
+
+  const submitMaintenanceChecklist = async (workOrderId: string) => {
+    try {
+      if (checklistItems.length === 0) {
+        setMaintenanceMsg("Add at least one checklist step before submitting.");
+        return;
+      }
+      const res = await enqueueOrSyncAction({
+        token,
+        tenantId,
+        actionType: "WORK_ORDER_CHECKLIST",
+        forceOffline: offlineSim,
+        payload: {
+          workOrderId,
+          items: checklistItems,
+        },
+      });
+      await onQueueChanged();
+      setMaintenanceMsg(
+        res.queuedOffline
+          ? "Checklist submission queued offline."
+          : "Checklist submitted. Awaiting supervisor verification."
+      );
+      setChecklistItems([]);
+    } catch (err) {
+      setMaintenanceMsg(err instanceof Error ? err.message : "Checklist submit failed");
+    }
+  };
+
+  const submitMeterReadingMobile = async () => {
+    if (!meterId.trim() || !meterReadingValue.trim()) {
+      setMaintenanceMsg("Enter meter ID and reading value.");
+      return;
+    }
+    const value = Number(meterReadingValue);
+    if (!Number.isFinite(value) || value < 0) {
+      setMaintenanceMsg("Enter a valid non-negative reading value.");
+      return;
+    }
+    try {
+      const res = await enqueueOrSyncAction({
+        token,
+        tenantId,
+        actionType: "METER_READING_SUBMIT",
+        forceOffline: offlineSim,
+        payload: {
+          meterId,
+          readingValue: value,
+          readingAt: new Date().toISOString(),
+          source: "MANUAL",
+        },
+      });
+      await onQueueChanged();
+      setMeterReadingValue("");
+      setMeterId("");
+      setMaintenanceMsg(res.queuedOffline ? "Meter reading queued offline." : "Meter reading submitted.");
+    } catch (err) {
+      setMaintenanceMsg(err instanceof Error ? err.message : "Meter reading submit failed");
+    }
+  };
+
+  const respondToDispatchMobile = async (action: "ACCEPT" | "DECLINE") => {
+    if (!dispatchId.trim()) {
+      setMaintenanceMsg("Enter dispatch ID to respond.");
+      return;
+    }
+    try {
+      await mobileRequest(`/work-orders/dispatch/${dispatchId}/respond`, {
+        method: "PATCH",
+        token,
+        tenantId,
+        body: { action, declineReason: action === "DECLINE" ? "Declined via mobile" : undefined },
+      });
+      setDispatchId("");
+      setMaintenanceMsg(`Dispatch ${action.toLowerCase()}ed.`);
+      await loadTasks();
+    } catch (err) {
+      setMaintenanceMsg(err instanceof Error ? err.message : "Dispatch response failed");
+    }
+  };
+
+  const addChecklistStep = () => {
+    if (!checklistStep.trim()) return;
+    setChecklistItems([...checklistItems, { step: checklistStep.trim(), done: false }]);
+    setChecklistStep("");
+  };
+
+  const toggleChecklistStep = (i: number) => {
+    setChecklistItems(checklistItems.map((item, idx) => (idx === i ? { ...item, done: !item.done } : item)));
+  };
+
+  // =========================================================================
+  // SECURITY VISITOR / PATROL / INCIDENT
+  // =========================================================================
 
   const verifyVisitorPassToken = async (qrToken: string, action: "CHECK_IN" | "CHECK_OUT" = "CHECK_IN") => {
     const cleaned = qrToken.trim();
@@ -532,18 +640,82 @@ export function WorkforceScreen({
             value={signatureName}
             onChangeText={setSignatureName}
           />
-          {workOrders.slice(0, 5).map((wo) => (
-            <View key={wo.id} style={styles.woRow}>
-              <Text style={styles.rowText}>{wo.woNumber}: {wo.title} [{wo.status}]</Text>
-              {wo.status !== "COMPLETED" && (
-                <TouchableOpacity style={styles.smallBtn} onPress={() => completeWorkOrder(wo.id)}>
-                  <Text style={styles.btnText}>Submit for Verification</Text>
+              {workOrders.slice(0, 5).map((wo) => (
+                <View key={wo.id} style={styles.woRow}>
+                  <Text style={styles.rowText}>{wo.woNumber}: {wo.title} [{wo.status}]</Text>
+                  {wo.status !== "COMPLETED" && (
+                    <TouchableOpacity style={styles.smallBtn} onPress={() => completeWorkOrder(wo.id)}>
+                      <Text style={styles.btnText}>Submit for Verification</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+              <View style={styles.card}>
+                <Text style={styles.title}>Technician Maintenance Actions</Text>
+                <Text style={styles.subtitle}>Submit checklist steps, meter readings, and dispatch responses.</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Checklist step description"
+                  placeholderTextColor="#64748b"
+                  value={checklistStep}
+                  onChangeText={setChecklistStep}
+                />
+                <View style={{ flexDirection: "row", gap: 6, marginBottom: 8 }}>
+                  <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={addChecklistStep}>
+                    <Text style={styles.btnText}>Add Step</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => submitMaintenanceChecklist(activeWorkOrderId)}>
+                    <Text style={styles.btnText}>Submit Checklist</Text>
+                  </TouchableOpacity>
+                </View>
+                {checklistItems.map((item, i) => (
+                  <View key={i} style={styles.woRow}>
+                    <TouchableOpacity onPress={() => toggleChecklistStep(i)}>
+                      <Text style={item.done ? styles.rowDoneText : styles.rowText}>{item.step}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Meter ID (e.g. MTR-001)"
+                  placeholderTextColor="#64748b"
+                  value={meterId}
+                  onChangeText={setMeterId}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Reading value"
+                  placeholderTextColor="#64748b"
+                  keyboardType="numeric"
+                  value={meterReadingValue}
+                  onChangeText={setMeterReadingValue}
+                />
+                <TouchableOpacity style={[styles.primaryBtn, { marginBottom: 10 }]} onPress={submitMeterReadingMobile}>
+                  <Text style={styles.btnText}>Submit Meter Reading</Text>
                 </TouchableOpacity>
-              )}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Dispatch ID to accept/decline"
+                  placeholderTextColor="#64748b"
+                  value={dispatchId}
+                  onChangeText={setDispatchId}
+                />
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => respondToDispatchMobile("ACCEPT")}>
+                    <Text style={styles.btnText}>Accept Dispatch</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={() => respondToDispatchMobile("DECLINE")}>
+                    <Text style={styles.btnText}>Decline Dispatch</Text>
+                  </TouchableOpacity>
+                </View>
+                {maintenanceMsg && (
+                  <View style={styles.notice}>
+                    <Text style={styles.noticeText}>{maintenanceMsg}</Text>
+                  </View>
+                )}
+              </View>
             </View>
-          ))}
-        </View>
-      )}
+          )}
     </ScrollView>
   );
 }
@@ -565,4 +737,5 @@ const styles = StyleSheet.create({
   noticeText: { color: "#a7f3d0", fontSize: 13 },
   woRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#1f2937" },
   rowText: { color: "#cbd5e1", fontSize: 13, flex: 1, marginRight: 8 },
+  rowDoneText: { color: "#a7f3d0", fontSize: 13, flex: 1, marginRight: 8, textDecorationLine: "line-through" },
 });

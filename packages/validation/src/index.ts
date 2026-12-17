@@ -413,20 +413,18 @@ export const createWorkOrderSchema = z.object({
   complaintId: z.string().uuid().optional(),
   assetId: z.string().uuid().optional(),
   assignedToId: z.string().uuid().optional(),
+  teamId: z.string().uuid().optional(),
   title: z.string().min(3).max(160),
   description: z.string().min(3).max(2000),
-  type: z.enum(["CORRECTIVE", "PREVENTIVE", "INSPECTION"]).default("CORRECTIVE"),
-  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).default("MEDIUM"),
+  type: z.enum(["CORRECTIVE", "PREVENTIVE", "INSPECTION", "REACTIVE", "PREDICTIVE", "SHUTDOWN"]).default("CORRECTIVE"),
+  priority: z.enum(["LOW", "MEDIUM", "NORMAL", "HIGH", "URGENT", "CRITICAL"]).default("NORMAL"),
+  category: z.enum([
+    "ELECTRICAL", "PLUMBING", "HVAC", "LIFT", "FIRE_SAFETY", "CIVIL",
+    "SECURITY", "IT_NETWORK", "ELEVATOR", "GENERATOR", "SOLAR", "WATER_TREATMENT",
+    "CLEANING", "PEST_CONTROL", "LANDSCAPING", "OTHER",
+  ]).optional(),
+  safetyPermitRequired: z.boolean().optional(),
   checklist: z.array(z.object({ step: z.string(), done: z.boolean().default(false) })).optional(),
-});
-
-export const updateWorkOrderSchema = z.object({
-  status: z.enum(["ASSIGNED", "IN_PROGRESS", "PENDING_VERIFICATION", "COMPLETED", "CANCELLED"]),
-  assignedToId: z.string().uuid().optional(),
-  checklist: z.array(z.object({ step: z.string(), done: z.boolean() })).optional(),
-  labourMinutes: z.number().int().min(0).max(100000).optional(),
-  materialCostInr: z.number().min(0).max(10000000).optional(),
-  completionNotes: z.string().max(1000).optional(),
 });
 
 export const createHousekeepingZoneSchema = z.object({
@@ -478,11 +476,18 @@ export const attendanceCheckInSchema = z.object({
 
 export const createSlaPolicySchema = z.object({
   name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40),
   targetType: z.enum(["COMPLAINT", "WORK_ORDER"]),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]),
-  responseMinutes: z.number().int().min(5).max(10000),
-  resolutionMinutes: z.number().int().min(10).max(100000),
-  escalationRoleCode: z.string().min(2).max(60),
+  description: z.string().max(500).optional(),
+  timezone: z.string().max(40).optional(),
+  firstResponseTargetMinutes: z.number().int().positive().optional(),
+  resolutionTargetMinutes: z.number().int().positive().optional(),
+  acknowledgementTargetMinutes: z.number().int().positive().optional(),
+  assignmentTargetMinutes: z.number().int().positive().optional(),
+  pauseRulesJson: z.record(z.unknown()).optional(),
+  escalationRulesJson: z.record(z.unknown()).optional(),
+  warningThresholdsJson: z.record(z.unknown()).optional(),
 });
 
 export const createPatrolCheckpointSchema = z.object({
@@ -823,6 +828,8 @@ export const mobileSyncActionSchema = z.object({
   idempotencyKey: z.string().min(8).max(120),
   actionType: z.enum([
     "WORK_ORDER_UPDATE",
+    "WORK_ORDER_CHECKLIST",
+    "METER_READING_SUBMIT",
     "ATTENDANCE_CHECKIN",
     "HOUSEKEEPING_LOG",
     "PATROL_SCAN",
@@ -1341,6 +1348,8 @@ export type PlatformUserLifecycleInput = z.infer<typeof platformUserLifecycleSch
 
 export * from "./helpdesk";
 export type SwitchOrganisationInput = z.infer<typeof switchOrganisationSchema>;
+export type RegistrationDraftSaveInput = z.infer<typeof registrationDraftSaveSchema>;
+export type RegistrationDraftVerifyEmailInput = z.infer<typeof registrationDraftVerifyEmailSchema>;
 export type UpdateMemberStatusInput = z.infer<typeof updateMemberStatusSchema>;
 export type AssignMemberRoleInput = z.infer<typeof assignMemberRoleSchema>;
 export type UpdateOrganisationProfileInput = z.infer<typeof updateOrganisationProfileSchema>;
@@ -1439,6 +1448,386 @@ export type RevokeRoleAssignmentInput = z.infer<typeof revokeRoleAssignmentSchem
 export type CreateDelegationInput = z.infer<typeof createDelegationSchema>;
 export type UpsertApprovalRuleInput = z.infer<typeof upsertApprovalRuleSchema>;
 export type EvaluateAccessInput = z.infer<typeof evaluateAccessSchema>;
+
+// ==========================================
+// MASTER PROMPT 10: MAINTENANCE MANAGEMENT (CMMS)
+// ==========================================
+
+export const updateWorkOrderSchema = z.object({
+  title: z.string().min(3).max(160).optional(),
+  description: z.string().min(10).max(5000).optional(),
+  status: z.enum([
+    "DRAFT", "SUBMITTED", "PENDING_APPROVAL", "APPROVED", "REJECTED",
+    "PLANNED", "READY_FOR_DISPATCH", "ASSIGNED", "ACCEPTED", "IN_PROGRESS",
+    "ON_HOLD", "WAITING_FOR_PARTS", "WAITING_FOR_VENDOR", "WAITING_FOR_ACCESS",
+    "WAITING_FOR_APPROVAL", "COMPLETION_SUBMITTED", "PENDING_VERIFICATION",
+    "VERIFICATION_REJECTED", "VERIFIED", "COMPLETED", "CLOSED", "CANCELLED",
+  ]).optional(),
+  assignedToId: z.string().uuid().optional(),
+  teamId: z.string().uuid().optional(),
+  category: z.enum([
+    "PLUMBING", "ELECTRICAL", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY",
+    "LIFT_ELEVATOR", "GENERATOR", "PUMP", "UTILITY", "BUILDING_AUTOMATION",
+    "FIRE_SYSTEM", "ACCESS_CONTROL", "KITCHEN_EQUIPMENT", "MEDICAL_EQUIPMENT",
+    "PRODUCTION_EQUIPMENT", "MATERIAL_HANDLING", "CONVEYOR", "DOOR_GATE",
+    "ROOFING", "PAINTING", "WATERPROOFING", "PEST_CONTROL", "LANDSCAPING",
+    "CLEANING", "WASTE_MANAGEMENT", "OTHER",
+  ]).optional(),
+  severity: z.enum(["MINOR", "MODERATE", "MAJOR", "CRITICAL"]).optional(),
+  impact: z.enum(["UNIT", "FLOOR", "BUILDING", "PROPERTY", "PORTFOLIO"]).optional(),
+  urgency: z.enum(["LOW", "NORMAL", "HIGH", "IMMEDIATE"]).optional(),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"]).optional(),
+  checklist: z.array(z.object({ step: z.string(), done: z.boolean() })).optional(),
+  labourMinutes: z.number().int().min(0).max(100000).optional(),
+  materialCostInr: z.number().min(0).max(10000000).optional(),
+  completionNotes: z.string().max(1000).optional(),
+  plannedStartAt: z.string().datetime().optional(),
+  plannedEndAt: z.string().datetime().optional(),
+  safetyPermitRequired: z.boolean().optional(),
+  safetyPermitId: z.string().uuid().optional(),
+  completionEvidence: z.object({
+    photos: z.array(z.string()).optional(),
+    notes: z.string().max(1000).optional(),
+  }).optional(),
+});
+
+export const createMaintenancePlanSchema = z.object({
+  propertyId: z.string().uuid(),
+  assetId: z.string().uuid().optional(),
+  name: z.string().min(2).max(160),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  category: z.enum([
+    "PLUMBING", "ELECTRICAL", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY",
+    "LIFT_ELEVATOR", "GENERATOR", "PUMP", "UTILITY", "BUILDING_AUTOMATION",
+    "FIRE_SYSTEM", "ACCESS_CONTROL", "KITCHEN_EQUIPMENT", "MEDICAL_EQUIPMENT",
+    "PRODUCTION_EQUIPMENT", "MATERIAL_HANDLING", "CONVEYOR", "DOOR_GATE",
+    "ROOFING", "PAINTING", "WATERPROOFING", "PEST_CONTROL", "LANDSCAPING",
+    "CLEANING", "WASTE_MANAGEMENT", "OTHER",
+  ]),
+  frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL"]),
+  jobPlanId: z.string().uuid().optional(),
+  checklistTemplateId: z.string().uuid().optional(),
+  assignedTeamId: z.string().uuid().optional(),
+  responsibleSupervisorId: z.string().uuid().optional(),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"]).default("NORMAL"),
+  customIntervalDays: z.number().int().min(1).max(3650).optional(),
+  specificWeekdays: z.array(z.number().int().min(0).max(6)).default([]),
+  specificDaysOfMonth: z.array(z.number().int().min(1).max(31)).default([]),
+  specificDates: z.array(z.string().datetime()).default([]),
+  meterBasedConfigJson: z.record(z.unknown()).optional(),
+  conditionBasedConfigJson: z.record(z.unknown()).optional(),
+  startDate: z.string().datetime(),
+  endDate: z.string().datetime().optional(),
+  estimatedDurationMinutes: z.number().int().min(1).max(100000).optional(),
+  maintenanceWindowStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  maintenanceWindowEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  applicableSlaPolicyId: z.string().uuid().optional(),
+});
+
+export const generatePmOccurrencesSchema = z.object({
+  planId: z.string().uuid(),
+  fromDate: z.string().datetime(),
+  toDate: z.string().datetime(),
+});
+
+export const generateWorkOrderFromOccurrenceSchema = z.object({
+  occurrenceId: z.string().uuid().optional(),
+  overrideTitle: z.string().min(2).max(160).optional(),
+});
+
+export const createMaintenanceMeterSchema = z.object({
+  propertyId: z.string().uuid(),
+  assetId: z.string().uuid().optional(),
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  meterType: z.enum(["RUNNING_HOURS", "OPERATING_CYCLES", "KILOMETRES", "PRODUCTION_UNITS", "CONSUMPTION_READING", "OTHER"]),
+  unitOfMeasurement: z.string().min(1).max(20),
+  currentReading: z.number().nonnegative().optional(),
+  thresholdWarning: z.number().nonnegative().optional(),
+  thresholdCritical: z.number().nonnegative().optional(),
+  nextServiceThreshold: z.number().nonnegative().optional(),
+});
+
+export const submitMeterReadingSchema = z.object({
+  meterId: z.string().uuid(),
+  readingValue: z.number().nonnegative(),
+  readingAt: z.string().datetime(),
+  source: z.enum(["MANUAL", "SMART_METER_IOT", "SCADA", "BMS", "AUTOMATED_SENSOR"]).default("MANUAL"),
+  notes: z.string().max(1000).optional(),
+});
+
+export const createChecklistTemplateSchema = z.object({
+  name: z.string().min(2).max(160),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  category: z.enum([
+    "PLUMBING", "ELECTRICAL", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY",
+    "LIFT_ELEVATOR", "GENERATOR", "PUMP", "UTILITY", "BUILDING_AUTOMATION",
+    "FIRE_SYSTEM", "ACCESS_CONTROL", "KITCHEN_EQUIPMENT", "MEDICAL_EQUIPMENT",
+    "PRODUCTION_EQUIPMENT", "MATERIAL_HANDLING", "CONVEYOR", "DOOR_GATE",
+    "ROOFING", "PAINTING", "WATERPROOFING", "PEST_CONTROL", "LANDSCAPING",
+    "CLEANING", "WASTE_MANAGEMENT", "OTHER",
+  ]),
+  itemsJson: z.record(z.unknown()),
+  description: z.string().max(1000).optional(),
+});
+
+export const createInspectionSchema = z.object({
+  propertyId: z.string().uuid(),
+  assetId: z.string().uuid().optional(),
+  templateId: z.string().uuid().optional(),
+  inspectorId: z.string().uuid(),
+  inspectionType: z.string().min(2).max(60),
+  scheduledAt: z.string().datetime(),
+  workOrderId: z.string().uuid().optional(),
+});
+
+export const completeInspectionSchema = z.object({
+  overallResult: z.enum(["PASS", "PASS_WITH_OBSERVATION", "FAIL", "NOT_APPLICABLE", "PENDING"]),
+  findingsJson: z.record(z.unknown()).optional(),
+  correctiveWorkOrderId: z.string().uuid().optional(),
+});
+
+export const createMaintenanceTeamSchema = z.object({
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  type: z.enum(["ELECTRICAL", "PLUMBING", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY", "LIFT", "UTILITY", "MULTI_SKILLED", "VENDOR", "BUILDING_AUTOMATION", "GENERAL"]),
+  description: z.string().max(1000).optional(),
+  supervisorId: z.string().uuid().optional(),
+  membersJson: z.record(z.unknown()).optional(),
+  skillTags: z.array(z.string().min(1).max(60)).default([]),
+  shiftScheduleJson: z.record(z.unknown()).optional(),
+});
+
+export const createTechnicianProfileSchema = z.object({
+  userId: z.string().uuid(),
+  tradeDiscipline: z.string().min(2).max(60),
+  skillLevel: z.enum(["APPRENTICE", "TECHNICIAN", "SENIOR_TECHNICIAN", "SPECIALIST", "ENGINEER"]).default("TECHNICIAN"),
+  skillTags: z.array(z.string().min(1).max(60)).default([]),
+  certificationsJson: z.record(z.unknown()).optional(),
+  assignedTeamId: z.string().uuid().optional(),
+  assignedPropertiesJson: z.record(z.unknown()).optional(),
+  shiftAvailabilityJson: z.record(z.unknown()).optional(),
+  maxConcurrentWorkOrders: z.number().int().min(1).max(50).default(5),
+});
+
+export const dispatchWorkOrderSchema = z.object({
+  workOrderId: z.string().uuid(),
+  technicianId: z.string().uuid(),
+  teamId: z.string().uuid().optional(),
+  assignedById: z.string().uuid().optional(),
+  scheduledAt: z.string().datetime().optional(),
+});
+
+export const respondToDispatchSchema = z.object({
+  action: z.enum(["ACCEPT", "DECLINE"]),
+  declineReason: z.string().max(1000).optional(),
+});
+
+export const addMaterialSchema = z.object({
+  itemId: z.string().uuid().optional(),
+  itemName: z.string().min(2).max(160),
+  itemCode: z.string().max(60).optional(),
+  category: z.string().min(2).max(40),
+  quantityRequired: z.number().positive().max(1000000),
+  unitOfMeasurement: z.string().min(1).max(20),
+  unitCostInr: z.number().nonnegative().max(1000000).optional(),
+  storeId: z.string().uuid().optional(),
+  requestedById: z.string().uuid(),
+});
+
+export const addLabourSchema = z.object({
+  technicianId: z.string().uuid(),
+  role: z.string().min(2).max(40),
+  startTime: z.string().datetime(),
+  endTime: z.string().datetime().optional(),
+  labourCategory: z.string().max(40).optional(),
+  costRateInrPerHour: z.number().nonnegative().max(100000).optional(),
+  notes: z.string().max(1000).optional(),
+});
+
+export const approveMaterialSchema = z.object({
+  quantityApproved: z.number().positive().max(1000000),
+});
+
+export const createSafetyPermitSchema = z.object({
+  propertyId: z.string().uuid(),
+  workOrderId: z.string().uuid().optional(),
+  permitType: z.enum(["ELECTRICAL", "WORK_AT_HEIGHT", "CONFINED_SPACE", "HOT_WORK", "HEAVY_EQUIPMENT", "RESTRICTED_AREA", "HAZARDOUS_MATERIAL", "LOCKOUT_TAGOUT", "EXCAVATION", "OTHER"]),
+  permitNumber: z.string().min(2).max(40),
+  title: z.string().min(2).max(160),
+  description: z.string().max(1000).optional(),
+  requiredQualifications: z.array(z.string().min(1).max(80)).default([]),
+  ppeRequirementsJson: z.record(z.unknown()).optional(),
+  isolationRequirements: z.string().max(1000).optional(),
+  lockoutTagoutRef: z.string().max(80).optional(),
+  validFrom: z.string().datetime().optional(),
+  validTo: z.string().datetime().optional(),
+  requestedById: z.string().uuid(),
+});
+
+export const approveSafetyPermitSchema = z.object({
+  permitId: z.string().uuid().optional(),
+});
+
+export const submitChecklistSchema = z.object({
+  workOrderId: z.string().uuid(),
+  items: z.array(z.object({
+    step: z.string().min(1).max(200),
+    done: z.boolean(),
+    evidence: z.string().optional(),
+    notes: z.string().max(500).optional(),
+  })).min(1),
+  submittedById: z.string().uuid(),
+});
+
+export const verifyWorkOrderSchema = z.object({
+  workOrderId: z.string().uuid(),
+  status: z.enum(["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "REWORK_REQUIRED"]),
+  checklistCompleted: z.boolean().optional(),
+  measurementsVerified: z.boolean().optional(),
+  evidenceReviewed: z.boolean().optional(),
+  safetyCompliance: z.boolean().optional(),
+  rejectedReason: z.string().max(1000).optional(),
+  reworkRequired: z.boolean().optional(),
+  reworkDetails: z.string().max(1000).optional(),
+});
+
+export const recordBreakdownSchema = z.object({
+  propertyId: z.string().uuid(),
+  assetId: z.string().uuid(),
+  category: z.enum(["MECHANICAL", "ELECTRICAL", "INSTRUMENTATION", "CIVIL_STRUCTURAL", "PROCESS", "HUMAN_ERROR", "ENVIRONMENTAL", "DESIGN_DEFECT", "MAINTENANCE_ERROR", "OPERATIONAL_ERROR", "UNKNOWN"]),
+  symptoms: z.string().min(5).max(2000),
+  detectedById: z.string().uuid().optional(),
+  reportedById: z.string().uuid().optional(),
+  operationalImpact: z.string().max(1000).optional(),
+  affectedService: z.string().max(200).optional(),
+  downtimeStartAt: z.string().datetime(),
+});
+
+export const recordFailureAnalysisSchema = z.object({
+  breakdownId: z.string().uuid(),
+  assetId: z.string().uuid(),
+  category: z.enum(["MECHANICAL", "ELECTRICAL", "INSTRUMENTATION", "CIVIL_STRUCTURAL", "PROCESS", "HUMAN_ERROR", "ENVIRONMENTAL", "DESIGN_DEFECT", "MAINTENANCE_ERROR", "OPERATIONAL_ERROR", "UNKNOWN"]),
+  failureCode: z.string().max(40).optional(),
+  symptom: z.string().min(5).max(2000),
+  identifiedCause: z.string().max(1000).optional(),
+  contributingFactorsJson: z.record(z.unknown()).optional(),
+  correctiveAction: z.string().max(1000).optional(),
+  preventiveAction: z.string().max(1000).optional(),
+  followUpRequired: z.boolean().default(false),
+  followUpDate: z.string().datetime().optional(),
+  reviewedById: z.string().uuid().optional(),
+  analysisDate: z.string().datetime(),
+});
+
+export const createMaintenanceJobPlanSchema = z.object({
+  name: z.string().min(2).max(160),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  description: z.string().max(2000).optional(),
+  category: z.enum([
+    "PLUMBING", "ELECTRICAL", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY",
+    "LIFT_ELEVATOR", "GENERATOR", "PUMP", "UTILITY", "BUILDING_AUTOMATION",
+    "FIRE_SYSTEM", "ACCESS_CONTROL", "KITCHEN_EQUIPMENT", "MEDICAL_EQUIPMENT",
+    "PRODUCTION_EQUIPMENT", "MATERIAL_HANDLING", "CONVEYOR", "DOOR_GATE",
+    "ROOFING", "PAINTING", "WATERPROOFING", "PEST_CONTROL", "LANDSCAPING",
+    "CLEANING", "WASTE_MANAGEMENT", "OTHER",
+  ]),
+  applicableAssetTypes: z.array(z.string().max(60)).default([]),
+  expectedDurationMinutes: z.number().int().min(1).max(100000),
+  requiredSkills: z.array(z.string().max(60)).default([]),
+  taskSequenceJson: z.record(z.unknown()),
+  checklistTemplateJson: z.record(z.unknown()).optional(),
+  materialRequirementsJson: z.record(z.unknown()).optional(),
+  safetyRequirementsJson: z.record(z.unknown()).optional(),
+  requiredToolsJson: z.record(z.unknown()).optional(),
+  requiredApproval: z.boolean().default(false),
+});
+
+export const createInspectionTemplateSchema = z.object({
+  name: z.string().min(2).max(160),
+  code: z.string().min(2).max(40).regex(/^[A-Z0-9_-]+$/),
+  description: z.string().max(1000).optional(),
+  category: z.enum([
+    "PLUMBING", "ELECTRICAL", "HVAC", "CIVIL", "MECHANICAL", "FIRE_SAFETY",
+    "LIFT_ELEVATOR", "GENERATOR", "PUMP", "UTILITY", "BUILDING_AUTOMATION",
+    "FIRE_SYSTEM", "ACCESS_CONTROL", "KITCHEN_EQUIPMENT", "MEDICAL_EQUIPMENT",
+    "PRODUCTION_EQUIPMENT", "MATERIAL_HANDLING", "CONVEYOR", "DOOR_GATE",
+    "ROOFING", "PAINTING", "WATERPROOFING", "PEST_CONTROL", "LANDSCAPING",
+    "CLEANING", "WASTE_MANAGEMENT", "OTHER",
+  ]),
+  itemsJson: z.record(z.unknown()),
+});
+
+export const recordDowntimeSchema = z.object({
+  propertyId: z.string().uuid(),
+  assetId: z.string().uuid(),
+  breakdownId: z.string().uuid().optional(),
+  category: z.enum(["PLANNED", "UNPLANNED", "PARTIAL", "TOTAL"]),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime().optional(),
+  affectedUnits: z.number().int().min(0).optional(),
+  affectedSpaces: z.number().int().min(0).optional(),
+  serviceDisruption: z.string().max(1000).optional(),
+  notes: z.string().max(1000).optional(),
+});
+
+export const upsertCostReferenceSchema = z.object({
+  workOrderId: z.string().uuid(),
+  labourCostInr: z.number().nonnegative().default(0),
+  materialCostInr: z.number().nonnegative().default(0),
+  vendorCostInr: z.number().nonnegative().default(0),
+  budgetReference: z.string().max(80).optional(),
+});
+
+const csvOrArray = <T extends z.ZodTypeAny>(item: T) =>
+  z.preprocess(
+    (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : v),
+    z.array(item).optional()
+  );
+
+export const listWorkOrdersFilterSchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  status: csvOrArray(z.enum([
+    "DRAFT", "SUBMITTED", "PENDING_APPROVAL", "APPROVED", "REJECTED",
+    "PLANNED", "READY_FOR_DISPATCH", "ASSIGNED", "ACCEPTED", "IN_PROGRESS",
+    "ON_HOLD", "WAITING_FOR_PARTS", "WAITING_FOR_VENDOR", "WAITING_FOR_ACCESS",
+    "WAITING_FOR_APPROVAL", "COMPLETION_SUBMITTED", "PENDING_VERIFICATION",
+    "VERIFICATION_REJECTED", "VERIFIED", "COMPLETED", "CLOSED", "CANCELLED",
+  ])),
+  type: csvOrArray(z.enum(["CORRECTIVE", "PREVENTIVE", "INSPECTION", "REACTIVE", "PREDICTIVE", "SHUTDOWN"])),
+  assignedToId: z.string().uuid().optional(),
+  teamId: z.string().uuid().optional(),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"]).optional(),
+  fromDate: z.string().datetime().optional(),
+  toDate: z.string().datetime().optional(),
+});
+
+export type CreateMaintenancePlanInput = z.infer<typeof createMaintenancePlanSchema>;
+export type GeneratePmOccurrencesInput = z.infer<typeof generatePmOccurrencesSchema>;
+export type GenerateWorkOrderFromOccurrenceInput = z.infer<typeof generateWorkOrderFromOccurrenceSchema>;
+export type CreateMaintenanceMeterInput = z.infer<typeof createMaintenanceMeterSchema>;
+export type SubmitMeterReadingInput = z.infer<typeof submitMeterReadingSchema>;
+export type CreateChecklistTemplateInput = z.infer<typeof createChecklistTemplateSchema>;
+export type CreateInspectionInput = z.infer<typeof createInspectionSchema>;
+export type CompleteInspectionInput = z.infer<typeof completeInspectionSchema>;
+export type CreateMaintenanceTeamInput = z.infer<typeof createMaintenanceTeamSchema>;
+export type CreateTechnicianProfileInput = z.infer<typeof createTechnicianProfileSchema>;
+export type DispatchWorkOrderInput = z.infer<typeof dispatchWorkOrderSchema>;
+export type RespondToDispatchInput = z.infer<typeof respondToDispatchSchema>;
+export type AddMaterialInput = z.infer<typeof addMaterialSchema>;
+export type AddLabourInput = z.infer<typeof addLabourSchema>;
+export type ApproveMaterialInput = z.infer<typeof approveMaterialSchema>;
+export type CreateSafetyPermitInput = z.infer<typeof createSafetyPermitSchema>;
+export type ApproveSafetyPermitInput = z.infer<typeof approveSafetyPermitSchema>;
+export type SubmitChecklistInput = z.infer<typeof submitChecklistSchema>;
+export type VerifyWorkOrderInput = z.infer<typeof verifyWorkOrderSchema>;
+export type RecordBreakdownInput = z.infer<typeof recordBreakdownSchema>;
+export type RecordFailureAnalysisInput = z.infer<typeof recordFailureAnalysisSchema>;
+export type ListWorkOrdersFilterInput = z.infer<typeof listWorkOrdersFilterSchema>;
+export type CreateMaintenanceJobPlanInput = z.infer<typeof createMaintenanceJobPlanSchema>;
+export type CreateInspectionTemplateInput = z.infer<typeof createInspectionTemplateSchema>;
+export type RecordDowntimeInput = z.infer<typeof recordDowntimeSchema>;
+export type UpsertCostReferenceInput = z.infer<typeof upsertCostReferenceSchema>;
 
 export * from "./property-universal";
 export * from "./occupancy-lifecycle";

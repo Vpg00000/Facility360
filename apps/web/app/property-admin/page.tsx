@@ -26,6 +26,7 @@ import { useSession } from "../../lib/session";
 import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/ui";
 import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
 import { TaskCentre } from "../../components/TaskCentre";
+import { MaintenanceWorkspace } from "../../components/MaintenanceWorkspace";
 import { MediaPicker } from "../../components/MediaPicker";
 import { MediaGallery } from "../../components/MediaGallery";
 
@@ -36,6 +37,7 @@ const NAV: NavItem[] = [
   { id: "visitors", label: "Gate & Visitors", icon: <ShieldCheck size={16} /> },
   { id: "complaints", label: "Complaints Desk", icon: <MessageSquareWarning size={16} /> },
   { id: "work-orders", label: "Work Orders & PM", icon: <Wrench size={16} /> },
+  { id: "cmms", label: "Maintenance CMMS", icon: <Wrench size={16} /> },
   { id: "assets", label: "Assets & QR", icon: <Cpu size={16} /> },
   { id: "housekeeping", label: "Housekeeping QA", icon: <CheckSquare size={16} /> },
   { id: "workforce", label: "Workforce & Shifts", icon: <UserCheck size={16} /> },
@@ -90,7 +92,7 @@ export default function PropertyAdminPage() {
   const [noticeForm, setNoticeForm] = useState({ title: "", body: "", category: "GENERAL" });
   const [amenityForm, setAmenityForm] = useState({ name: "", category: "CLUBHOUSE", capacity: 50, feePerSlotInr: 1000 });
   const [qrLookup, setQrLookup] = useState("");
-  const [woForm, setWoForm] = useState({ title: "", description: "", priority: "MEDIUM", assignedToId: "" });
+  const [woForm, setWoForm] = useState({ title: "", description: "", priority: "NORMAL", assignedToId: "" });
   const [assetForm, setAssetForm] = useState({ name: "", category: "ELECTRICAL", locationLabel: "" });
 
   const loadData = async (propId?: string) => {
@@ -610,7 +612,7 @@ export default function PropertyAdminPage() {
                       ...(woForm.assignedToId ? { assignedToId: woForm.assignedToId } : {}),
                     },
                   });
-                  setWoForm({ title: "", description: "", priority: "MEDIUM", assignedToId: "" });
+                  setWoForm({ title: "", description: "", priority: "NORMAL", assignedToId: "" });
                 }, "Work order created.");
               }}
               style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginTop: 12 }}
@@ -619,9 +621,10 @@ export default function PropertyAdminPage() {
               <input className="input" placeholder="Instructions" required value={woForm.description} onChange={(e) => setWoForm({ ...woForm, description: e.target.value })} />
               <select className="select" value={woForm.priority} onChange={(e) => setWoForm({ ...woForm, priority: e.target.value })}>
                 <option value="LOW">Low</option>
-                <option value="MEDIUM">Medium</option>
+                <option value="NORMAL">Normal</option>
                 <option value="HIGH">High</option>
                 <option value="URGENT">Urgent</option>
+                <option value="CRITICAL">Critical</option>
               </select>
               <select className="select" value={woForm.assignedToId} onChange={(e) => setWoForm({ ...woForm, assignedToId: e.target.value })}>
                 <option value="">Unassigned</option>
@@ -676,6 +679,10 @@ export default function PropertyAdminPage() {
             />
           </div>
         </>
+      )}
+
+      {tab === "cmms" && token && tenantId && selectedPropId && (
+        <MaintenanceWorkspace token={token} tenantId={tenantId} propertyId={selectedPropId} />
       )}
 
       {tab === "assets" && (

@@ -490,15 +490,18 @@ export class NotificationsService {
   }
 
   async updatePreferredLocale(ctx: ServerAuthContext, dto: UpdateLocaleInput) {
-    return this.prisma.client.userProfile.upsert({
-      where: { userId: ctx.userId },
-      update: { preferredLocale: dto.preferredLocale },
-      create: {
-        userId: ctx.userId,
-        fullName: ctx.email,
-        preferredLocale: dto.preferredLocale,
-        timezone: "Asia/Kolkata",
-      },
-    });
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.userProfile.upsert({
+        where: { userId: ctx.userId },
+        update: { preferredLocale: dto.preferredLocale },
+        create: {
+          userId: ctx.userId,
+          fullName: ctx.email,
+          preferredLocale: dto.preferredLocale,
+          timezone: "Asia/Kolkata",
+        },
+      })
+    );
   }
 }

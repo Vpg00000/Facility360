@@ -1,5 +1,5 @@
 -- DropIndex
-DROP INDEX "dpdp_privacy_requests_tenant_id_status_idx";
+DROP INDEX IF EXISTS "dpdp_privacy_requests_tenant_id_status_idx";
 
 -- AlterTable
 ALTER TABLE "mfa_recovery_codes" ALTER COLUMN "id" DROP DEFAULT;

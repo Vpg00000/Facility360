@@ -623,7 +623,7 @@ describe("Master Prompt 05 — Database Security, PostgreSQL RLS, Least Privileg
     // Performance check: tenant-scoped query runs fast (< 10ms) under FORCE RLS
     const plan = await prisma.withTenant(tenantAId, (tx) =>
       tx.$queryRawUnsafe<Array<{ "QUERY PLAN": Array<{ "Execution Time": number }> }>>(
-        `EXPLAIN (ANALYZE, FORMAT JSON) SELECT "id" FROM "work_orders" WHERE "tenant_id" = $1::uuid AND "status" = 'OPEN'`,
+        `EXPLAIN (ANALYZE, FORMAT JSON) SELECT "id" FROM "work_orders" WHERE "tenant_id" = $1::uuid AND "status" = 'SUBMITTED'`,
         tenantAId
       )
     );

@@ -214,7 +214,7 @@ export class EnterpriseService {
           where: {
             tenantId,
             ...propFilter,
-            status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS"] },
+            status: { in: ["SUBMITTED", "READY_FOR_DISPATCH", "ASSIGNED", "ACCEPTED", "IN_PROGRESS"] },
             slaDueAt: { lt: new Date() },
           },
           select: { id: true, woNumber: true, title: true, priority: true },

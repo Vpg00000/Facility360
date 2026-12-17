@@ -24,7 +24,6 @@ import {
   CSATRatingScale,
   AutomationTrigger,
   AutomationAction,
-  SupportTeamType,
   FeedbackType,
 } from "@prisma/client";
 import {
@@ -937,11 +936,13 @@ async function main() {
     create: {
       tenantId: uvg.id,
       name: "Urgent Technical Response SLA",
+      code: "SLA-WO-URGENT",
       targetType: "WORK_ORDER",
       priority: "URGENT",
-      responseMinutes: 30,
-      resolutionMinutes: 240,
-      escalationRoleCode: "PROPERTY_MANAGER",
+      firstResponseTargetMinutes: 30,
+      resolutionTargetMinutes: 240,
+      acknowledgementTargetMinutes: 15,
+      assignmentTargetMinutes: 30,
     },
   });
 
@@ -1416,6 +1417,12 @@ async function main() {
 async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   console.log("Seeding Helpdesk defaults...");
 
+  const kbAuthor = await prisma.organisationMember.findFirst({
+    where: { tenantId, status: "ACTIVE" },
+    select: { userId: true },
+  });
+  const kbAuthorId = kbAuthor?.userId ?? null;
+
   // Create default SLA Calendar
   const defaultCalendar = await prisma.slaCalendar.upsert({
     where: { tenantId_name_isDefault: { tenantId, name: "Standard Business Hours", isDefault: true } },
@@ -1440,18 +1447,19 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
         { date: "2026-10-02", name: "Gandhi Jayanti" },
         { date: "2026-12-25", name: "Christmas" },
       ],
-      createdBy: "system",
     },
   });
 
   // Create default SLA Policies
   const slaPolicyUrgent = await prisma.slaPolicy.upsert({
-    where: { tenantId_code: { tenantId, code: "SLA-URGENT" } },
+    where: { tenantId_targetType_priority: { tenantId, targetType: "COMPLAINT", priority: "URGENT" } },
     update: {},
     create: {
       tenantId,
       name: "Urgent Response SLA",
       code: "SLA-URGENT",
+      targetType: "COMPLAINT",
+      priority: "URGENT",
       description: "4-hour first response, 12-hour resolution for urgent tickets",
       domain: "TENANT_HELPDESK",
       applicablePriorities: ["URGENT", "CRITICAL"],
@@ -1470,12 +1478,14 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   const slaPolicyHigh = await prisma.slaPolicy.upsert({
-    where: { tenantId_code: { tenantId, code: "SLA-HIGH" } },
+    where: { tenantId_targetType_priority: { tenantId, targetType: "COMPLAINT", priority: "HIGH" } },
     update: {},
     create: {
       tenantId,
       name: "High Priority SLA",
       code: "SLA-HIGH",
+      targetType: "COMPLAINT",
+      priority: "HIGH",
       description: "8-hour first response, 24-hour resolution for high priority tickets",
       domain: "TENANT_HELPDESK",
       applicablePriorities: ["HIGH"],
@@ -1494,12 +1504,14 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   const slaPolicyNormal = await prisma.slaPolicy.upsert({
-    where: { tenantId_code: { tenantId, code: "SLA-NORMAL" } },
+    where: { tenantId_targetType_priority: { tenantId, targetType: "COMPLAINT", priority: "MEDIUM" } },
     update: {},
     create: {
       tenantId,
       name: "Normal Priority SLA",
       code: "SLA-NORMAL",
+      targetType: "COMPLAINT",
+      priority: "MEDIUM",
       description: "24-hour first response, 72-hour resolution for normal tickets",
       domain: "TENANT_HELPDESK",
       applicablePriorities: ["NORMAL"],
@@ -1518,12 +1530,14 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   const slaPolicyLow = await prisma.slaPolicy.upsert({
-    where: { tenantId_code: { tenantId, code: "SLA-LOW" } },
+    where: { tenantId_targetType_priority: { tenantId, targetType: "COMPLAINT", priority: "LOW" } },
     update: {},
     create: {
       tenantId,
       name: "Low Priority SLA",
       code: "SLA-LOW",
+      targetType: "COMPLAINT",
+      priority: "LOW",
       description: "72-hour first response, 168-hour resolution for low priority tickets",
       domain: "TENANT_HELPDESK",
       applicablePriorities: ["LOW"],
@@ -1537,7 +1551,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       escalationRulesJson: { levels: 1, escalationIntervalMinutes: 1440 },
       warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -1669,7 +1682,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "NORMAL",
       applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL"],
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -1730,7 +1742,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       description: "Breakdowns, maintenance, entrapment",
       defaultPriority: "URGENT",
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -1795,7 +1806,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       queueName: "IT Support Queue",
       assignmentMode: "SKILL_BASED",
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -1856,7 +1866,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       approvalRequired: false,
       estimatedWindowMinutes: 60,
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -1870,7 +1879,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       name: "General Information",
       description: "General facility information and policies",
       visibility: "AUTHENTICATED",
-      applicableDomains: ["TENANT_HELPDESK"],
+      applicableDomains: [TicketDomain.TENANT_HELPDESK],
       sortOrder: 1,
       isActive: true,
       createdBy: "system",
@@ -1886,7 +1895,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       name: "Technical Guides",
       description: "Step-by-step troubleshooting guides for common issues",
       visibility: "AUTHENTICATED",
-      applicableDomains: ["TENANT_HELPDESK"],
+      applicableDomains: [TicketDomain.TENANT_HELPDESK],
       sortOrder: 2,
       isActive: true,
       createdBy: "system",
@@ -1902,20 +1911,21 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       name: "Policies & Procedures",
       description: "Facility policies, SOPs, and compliance documents",
       visibility: "AUTHENTICATED",
-      applicableDomains: ["TENANT_HELPDESK"],
+      applicableDomains: [TicketDomain.TENANT_HELPDESK],
       sortOrder: 3,
       isActive: true,
-      createdBy: "system",
     },
   });
 
   // Create CSAT Survey
   await prisma.csatSurvey.upsert({
-    where: { tenantId_name: { tenantId, name: "Standard CSAT Survey" } },
+    where: { id: "aaaaaaaa-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "aaaaaaaa-0000-4000-8000-000000000001",
       tenantId,
       name: "Standard CSAT Survey",
+
       ratingScale: "SCALE_1_TO_5",
       questionsJson: {
         overall: "How satisfied are you with the overall service?",
@@ -1934,17 +1944,18 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
         reminderIntervalHours: 24,
       },
       isActive: true,
-      createdBy: "system",
     },
   });
 
   // Create default Automation Rules
   await prisma.automationRule.upsert({
-    where: { tenantId_name: { tenantId, name: "Auto-assign Technical Tickets" } },
+    where: { id: "bbbbbbbb-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "bbbbbbbb-0000-4000-8000-000000000001",
       tenantId,
       name: "Auto-assign Technical Tickets",
+
       description: "Automatically assign technical tickets to the Technical Maintenance Team",
       trigger: "TICKET_CREATED",
       conditionsJson: {
@@ -1962,11 +1973,13 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   await prisma.automationRule.upsert({
-    where: { tenantId_name: { tenantId, name: "Auto-assign Security Tickets" } },
+    where: { id: "bbbbbbbb-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "bbbbbbbb-0000-4000-8000-000000000001",
       tenantId,
       name: "Auto-assign Security Tickets",
+
       description: "Automatically assign security tickets to the Security Operations Team",
       trigger: "TICKET_CREATED",
       conditionsJson: {
@@ -1984,11 +1997,13 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   await prisma.automationRule.upsert({
-    where: { tenantId_name: { tenantId, name: "SLA Warning at 75%" } },
+    where: { id: "bbbbbbbb-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "bbbbbbbb-0000-4000-8000-000000000001",
       tenantId,
       name: "SLA Warning at 75%",
+
       description: "Send warning notification when SLA reaches 75% of allowance",
       trigger: "SLA_APPROACHING",
       conditionsJson: {
@@ -2006,11 +2021,13 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   await prisma.automationRule.upsert({
-    where: { tenantId_name: { tenantId, name: "SLA Breach Escalation" } },
+    where: { id: "bbbbbbbb-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "bbbbbbbb-0000-4000-8000-000000000001",
       tenantId,
       name: "SLA Breach Escalation",
+
       description: "Escalate to supervisor when SLA is breached",
       trigger: "SLA_BREACHED",
       conditionsJson: {},
@@ -2025,11 +2042,13 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
   });
 
   await prisma.automationRule.upsert({
-    where: { tenantId_name: { tenantId, name: "Auto-create Work Order from Technical Ticket" } },
+    where: { id: "bbbbbbbb-0000-4000-8000-000000000001" },
     update: {},
     create: {
+      id: "bbbbbbbb-0000-4000-8000-000000000001",
       tenantId,
       name: "Auto-create Work Order from Technical Ticket",
+
       description: "Create a work order when a technical ticket is assigned",
       trigger: "ASSIGNMENT_CHANGED",
       conditionsJson: {
@@ -2043,7 +2062,6 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       },
       priority: 8,
       isActive: true,
-      createdBy: "system",
     },
   });
 
@@ -2053,7 +2071,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
     update: {},
     create: {
       tenantId,
-      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))?.id,
+      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))!.id,
       title: "How to Report a Water Leak",
       slug: "how-to-report-water-leak",
       summary: "Step-by-step guide for reporting water leaks in your unit",
@@ -2094,10 +2112,9 @@ For major flooding or risk to electrical systems:
       language: "en",
       status: "PUBLISHED",
       visibility: "AUTHENTICATED",
-      applicableDomains: ["TENANT_HELPDESK"],
-      authorId: "system",
+      applicableDomains: [TicketDomain.TENANT_HELPDESK],
+      authorId: kbAuthorId!,
       publishedAt: new Date(),
-      createdBy: "system",
     },
   });
 
@@ -2106,7 +2123,7 @@ For major flooding or risk to electrical systems:
     update: {},
     create: {
       tenantId,
-      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))?.id,
+      categoryId: (await prisma.knowledgeCategory.findFirst({ where: { tenantId, code: "TECHNICAL_GUIDES" } }))!.id,
       title: "AC Not Cooling - Troubleshooting Guide",
       slug: "ac-not-cooling-troubleshooting",
       summary: "Common causes and solutions for AC not cooling properly",
@@ -2146,10 +2163,9 @@ If the above checks don't resolve the issue, raise a ticket with:
       language: "en",
       status: "PUBLISHED",
       visibility: "AUTHENTICATED",
-      applicableDomains: ["TENANT_HELPDESK"],
-      authorId: "system",
+      applicableDomains: [TicketDomain.TENANT_HELPDESK],
+      authorId: kbAuthorId!,
       publishedAt: new Date(),
-      createdBy: "system",
     },
   });
 

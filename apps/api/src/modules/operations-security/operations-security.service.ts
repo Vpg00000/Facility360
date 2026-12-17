@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { ComplaintPriority, SosStatus } from "@facility360/database";
+import { ComplaintPriority, Prisma, SosStatus } from "@facility360/database";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
   CreatePatrolCheckpointInput,
@@ -44,18 +44,32 @@ export class OperationsSecurityService {
         },
         update: {
           name: input.name,
-          responseMinutes: input.responseMinutes,
-          resolutionMinutes: input.resolutionMinutes,
-          escalationRoleCode: input.escalationRoleCode,
+          code: input.code,
+          description: input.description,
+          timezone: input.timezone,
+          firstResponseTargetMinutes: input.firstResponseTargetMinutes,
+          resolutionTargetMinutes: input.resolutionTargetMinutes,
+          acknowledgementTargetMinutes: input.acknowledgementTargetMinutes,
+          assignmentTargetMinutes: input.assignmentTargetMinutes,
+          pauseRulesJson: input.pauseRulesJson === undefined ? undefined : (input.pauseRulesJson as Prisma.InputJsonValue),
+          escalationRulesJson: input.escalationRulesJson === undefined ? undefined : (input.escalationRulesJson as Prisma.InputJsonValue),
+          warningThresholdsJson: input.warningThresholdsJson === undefined ? undefined : (input.warningThresholdsJson as Prisma.InputJsonValue),
         },
         create: {
           tenantId,
           name: input.name,
+          code: input.code,
           targetType: input.targetType,
           priority: input.priority as ComplaintPriority,
-          responseMinutes: input.responseMinutes,
-          resolutionMinutes: input.resolutionMinutes,
-          escalationRoleCode: input.escalationRoleCode,
+          description: input.description,
+          timezone: input.timezone,
+          firstResponseTargetMinutes: input.firstResponseTargetMinutes,
+          resolutionTargetMinutes: input.resolutionTargetMinutes,
+          acknowledgementTargetMinutes: input.acknowledgementTargetMinutes,
+          assignmentTargetMinutes: input.assignmentTargetMinutes,
+          pauseRulesJson: input.pauseRulesJson === undefined ? undefined : (input.pauseRulesJson as Prisma.InputJsonValue),
+          escalationRulesJson: input.escalationRulesJson === undefined ? undefined : (input.escalationRulesJson as Prisma.InputJsonValue),
+          warningThresholdsJson: input.warningThresholdsJson === undefined ? undefined : (input.warningThresholdsJson as Prisma.InputJsonValue),
         },
       })
     );
