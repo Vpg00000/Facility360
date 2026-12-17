@@ -334,15 +334,12 @@ describe("Paid event registration", () => {
     // Payment endpoint rejects empty/short references via schema (400)
     await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "x" }).expect(400);
 
-    const paid = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "UPI-TEST-REF-12345" }).expect(201);
-    const paidData = paid.body.data ?? paid.body;
-    expect(paidData.paymentStatus).toBe("PAID");
-    expect(paidData.paymentReference).toBe("UPI-TEST-REF-12345");
-    expect(paidData.paidAt).toBeTruthy();
-
-    // Second payment attempt rejected — already PAID
-    const again = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "UPI-AGAIN" });
+    const synthetic = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "UPI-TEST-REF-12345" });
+    expect(synthetic.status).toBe(400);
+    expect(synthetic.body.error?.code ?? synthetic.body.code).toBe("PAYMENT_GATEWAY_REQUIRED");
+    const again = await api("post", `/community/events/${eventId}/register/payment`, residentToken, residentTenant, { reference: "BANK-AGAIN" });
     expect(again.status).toBe(400);
+    expect(again.body.error?.code ?? again.body.code).toBe("PAYMENT_GATEWAY_REQUIRED");
   });
 
   it("unpaid seats do not count toward capacity", async () => {
@@ -443,7 +440,8 @@ describe("Paid amenity booking", () => {
     expect(data.paymentStatus).toBe("PENDING");
     expect(Number(data.feeInr)).toBeGreaterThan(0);
 
-    const pay = await api("post", `/amenities/bookings/${bookingId}/payment`, residentToken, residentTenant, { reference: "UPI-AMN-999" }).expect(201);
-    expect((pay.body.data ?? pay.body).paymentStatus).toBe("PAID");
+    const pay = await api("post", `/amenities/bookings/${bookingId}/payment`, residentToken, residentTenant, { reference: "UPI-AMN-999" });
+    expect(pay.status).toBe(400);
+    expect(pay.body.error?.code ?? pay.body.code).toBe("PAYMENT_GATEWAY_REQUIRED");
   });
 });

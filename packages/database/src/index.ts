@@ -35,12 +35,15 @@ export async function withTenantContext<T>(
     throw new Error("Invalid userId UUID for RLS context");
   }
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId ?? ""}, true)`;
-    await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'false', true)`;
-    return fn(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId ?? ""}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'false', true)`;
+      return fn(tx);
+    },
+    { maxWait: 15000, timeout: 30000 }
+  );
 }
 
 /**
@@ -55,12 +58,15 @@ export async function withUserContext<T>(
     throw new Error("Invalid userId UUID for RLS context");
   }
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_tenant_id', '', true)`;
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
-    await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'false', true)`;
-    return fn(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', '', true)`;
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'false', true)`;
+      return fn(tx);
+    },
+    { maxWait: 15000, timeout: 30000 }
+  );
 }
 
 /**
@@ -71,10 +77,13 @@ export async function withUserContext<T>(
 export async function withPlatformContext<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_tenant_id', '', true)`;
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', '', true)`;
-    await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'true', true)`;
-    return fn(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_tenant_id', '', true)`;
+      await tx.$executeRaw`SELECT set_config('app.current_user_id', '', true)`;
+      await tx.$executeRaw`SELECT set_config('app.rls_bypass', 'true', true)`;
+      return fn(tx);
+    },
+    { maxWait: 15000, timeout: 30000 }
+  );
 }

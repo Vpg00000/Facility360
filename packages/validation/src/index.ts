@@ -608,6 +608,26 @@ export const createShiftSchema = z.object({
   geofenceRadiusMeters: z.number().int().min(20).max(10000).default(250),
 });
 
+export const createLeaveRequestSchema = z.object({
+  employeeId: z.string().uuid(),
+  leaveType: z.enum(["CASUAL", "SICK", "ANNUAL", "MATERNITY", "PATERNITY", "UNPAID", "OTHER"]),
+  startDate: z.string().datetime(),
+  endDate: z.string().datetime(),
+  reason: z.string().max(2000).optional(),
+});
+
+export const createOvertimeRequestSchema = z.object({
+  employeeId: z.string().uuid(),
+  workDate: z.string().datetime(),
+  minutes: z.number().int().positive().max(1440),
+  reason: z.string().max(2000).optional(),
+});
+
+export const updateLeaveOvertimeStatusSchema = z.object({
+  status: z.enum(["APPROVED", "REJECTED", "CANCELLED", "PAID"]),
+  reason: z.string().max(2000).optional(),
+});
+
 export const attendanceCheckInSchema = z.object({
   propertyId: z.string().uuid(),
   shiftId: z.string().uuid().optional(),
@@ -664,6 +684,9 @@ export type SubmitHousekeepingLogInput = z.infer<typeof submitHousekeepingLogSch
 export type VerifyHousekeepingLogInput = z.infer<typeof verifyHousekeepingLogSchema>;
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 export type CreateShiftInput = z.infer<typeof createShiftSchema>;
+export type CreateLeaveRequestInput = z.infer<typeof createLeaveRequestSchema>;
+export type CreateOvertimeRequestInput = z.infer<typeof createOvertimeRequestSchema>;
+export type UpdateLeaveOvertimeStatusInput = z.infer<typeof updateLeaveOvertimeStatusSchema>;
 export type AttendanceCheckInInput = z.infer<typeof attendanceCheckInSchema>;
 export type CreateSlaPolicyInput = z.infer<typeof createSlaPolicySchema>;
 export type CreatePatrolCheckpointInput = z.infer<typeof createPatrolCheckpointSchema>;
@@ -1985,6 +2008,7 @@ export type UpsertCostReferenceInput = z.infer<typeof upsertCostReferenceSchema>
 export * from "./property-universal";
 export * from "./occupancy-lifecycle";
 export * from "./security-operations";
+export * from "./tickets";
 
 
 

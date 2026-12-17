@@ -297,12 +297,142 @@ export class AssetsService {
     return movement;
   }
 
+  async updateMovementStatus(
+    ctx: ServerAuthContext,
+    movementId: string,
+    input: { action: "APPROVE" | "REJECT" | "START" | "RECEIVE" | "CANCEL"; reason?: string; actualAt?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    const updated = await this.prisma.withTenant(tenantId, async (tx) => {
+      const movement = await tx.assetMovement.findFirst({
+        where: { id: movementId, tenantId },
+        include: { asset: true },
+      });
+      if (!movement) throw new NotFoundException({ code: "ASSET_MOVEMENT_NOT_FOUND", message: "Asset movement not found" });
+      assertPropertyAccess(ctx, movement.asset.propertyId);
+
+      let nextStatus: "APPROVED" | "REJECTED" | "IN_TRANSIT" | "RECEIVED" | "CANCELLED";
+      if (input.action === "APPROVE") {
+        if (movement.status !== "REQUESTED" && movement.status !== "PENDING_APPROVAL") {
+          throw new BadRequestException({ code: "INVALID_MOVEMENT_TRANSITION", message: "Movement cannot be approved in its current status" });
+        }
+        nextStatus = "APPROVED";
+      } else if (input.action === "REJECT") {
+        if (movement.status === "RECEIVED" || movement.status === "CANCELLED" || movement.status === "REJECTED") {
+          throw new BadRequestException({ code: "INVALID_MOVEMENT_TRANSITION", message: "Movement cannot be rejected in its current status" });
+        }
+        nextStatus = "REJECTED";
+      } else if (input.action === "START") {
+        if (movement.status !== "APPROVED") {
+          throw new BadRequestException({ code: "INVALID_MOVEMENT_TRANSITION", message: "Movement must be approved before start" });
+        }
+        nextStatus = "IN_TRANSIT";
+      } else if (input.action === "RECEIVE") {
+        if (movement.status !== "IN_TRANSIT") {
+          throw new BadRequestException({ code: "INVALID_MOVEMENT_TRANSITION", message: "Movement must be in transit before receipt" });
+        }
+        nextStatus = "RECEIVED";
+      } else {
+        if (movement.status === "RECEIVED" || movement.status === "REJECTED" || movement.status === "CANCELLED") {
+          throw new BadRequestException({ code: "INVALID_MOVEMENT_TRANSITION", message: "Movement cannot be cancelled in its current status" });
+        }
+        nextStatus = "CANCELLED";
+      }
+
+      const actualAt = input.actualAt ? new Date(input.actualAt) : new Date();
+      const movementUpdated = await tx.assetMovement.update({
+        where: { id: movementId },
+        data: {
+          status: nextStatus,
+          approvedById: input.action === "APPROVE" ? ctx.userId : movement.approvedById,
+          receivedById: input.action === "RECEIVE" ? ctx.userId : movement.receivedById,
+          actualAt,
+          receivedAt: input.action === "RECEIVE" ? actualAt : movement.receivedAt,
+          rejectionReason: input.action === "REJECT" ? input.reason ?? "Rejected" : movement.rejectionReason,
+        },
+      });
+
+      if (input.action === "RECEIVE") {
+        const destination = movement.toLocationJson as Record<string, unknown>;
+        await tx.asset.update({
+          where: { id: movement.assetId },
+          data: {
+            lifecycleStatus: "IN_SERVICE",
+            locationLabel:
+              typeof destination.locationLabel === "string"
+                ? destination.locationLabel
+                : movement.asset.locationLabel,
+          },
+        });
+        await tx.assetLifecycleEvent.create({
+          data: {
+            tenantId,
+            assetId: movement.assetId,
+            fromStatus: movement.asset.lifecycleStatus,
+            toStatus: "IN_SERVICE",
+            actorId: ctx.userId,
+            reason: "Asset movement received",
+            reference: movementId,
+          },
+        });
+      }
+      if (input.action === "START") {
+        await tx.asset.update({
+          where: { id: movement.assetId },
+          data: { lifecycleStatus: "TRANSFER_PENDING" },
+        });
+      }
+      return movementUpdated;
+    });
+
+    await this.auditService.record({
+      tenantId,
+      actorId: ctx.userId,
+      action: "ASSET_MOVEMENT_STATUS_CHANGED",
+      entityType: "AssetMovement",
+      entityId: movementId,
+      metadata: { action: input.action, reason: input.reason ?? null },
+    });
+    return updated;
+  }
+
   async createWarranty(ctx: ServerAuthContext, assetId: string, input: AssetWarrantyInput) {
     const tenantId = requireTenantId(ctx);
     await this.getScopedAsset(ctx, assetId);
     const warranty = await this.prisma.withTenant(tenantId, (tx) => tx.assetWarranty.create({ data: { tenantId, assetId, provider: input.provider ?? null, warrantyType: input.warrantyType ?? null, startAt: input.startAt ? new Date(input.startAt) : null, endAt: input.endAt ? new Date(input.endAt) : null, coverage: input.coverage ?? null, documentRef: input.documentRef ?? null, status: input.endAt && new Date(input.endAt) < new Date() ? "EXPIRED" : "ACTIVE", createdById: ctx.userId } }));
     await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_WARRANTY_CREATED", entityType: "AssetWarranty", entityId: warranty.id });
     return warranty;
+  }
+
+  async createWarrantyClaim(
+    ctx: ServerAuthContext,
+    assetId: string,
+    input: { warrantyId?: string; claimRef?: string; issue: string; workOrderId?: string; evidenceKeys?: string[] }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    await this.getScopedAsset(ctx, assetId);
+    const claim = await this.prisma.withTenant(tenantId, async (tx) => {
+      if (input.warrantyId) {
+        const warranty = await tx.assetWarranty.findFirst({
+          where: { id: input.warrantyId, tenantId, assetId },
+        });
+        if (!warranty) throw new NotFoundException({ code: "WARRANTY_NOT_FOUND", message: "Warranty not found for this asset" });
+      }
+      return tx.assetWarrantyClaim.create({
+        data: {
+          tenantId,
+          assetId,
+          warrantyId: input.warrantyId ?? null,
+          claimRef: input.claimRef ?? null,
+          issue: input.issue,
+          workOrderId: input.workOrderId ?? null,
+          ...(input.evidenceKeys ? { evidenceKeys: input.evidenceKeys } : {}),
+          status: "SUBMITTED",
+        },
+      });
+    });
+    await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_WARRANTY_CLAIM_SUBMITTED", entityType: "AssetWarrantyClaim", entityId: claim.id });
+    return claim;
   }
 
   async createAmc(ctx: ServerAuthContext, input: AssetAmcInput) {
@@ -316,6 +446,38 @@ export class AssetsService {
     });
     await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_AMC_CREATED", entityType: "AssetAMC", entityId: amc.id });
     return amc;
+  }
+
+  async createAmcServiceVisit(
+    ctx: ServerAuthContext,
+    amcId: string,
+    input: { assetId?: string; workOrderId?: string; scheduledAt?: string; notes?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    const visit = await this.prisma.withTenant(tenantId, async (tx) => {
+      const amc = await tx.assetAMC.findFirst({ where: { id: amcId, tenantId } });
+      if (!amc) throw new NotFoundException({ code: "AMC_NOT_FOUND", message: "AMC not found" });
+      if (input.assetId) {
+        const asset = await tx.asset.findFirst({
+          where: { id: input.assetId, tenantId, ...propertyScopeWhere(ctx) },
+        });
+        if (!asset) throw new NotFoundException({ code: "ASSET_NOT_FOUND", message: "Asset not found" });
+      }
+      return tx.assetServiceVisit.create({
+        data: {
+          tenantId,
+          amcId,
+          assetId: input.assetId ?? null,
+          workOrderId: input.workOrderId ?? null,
+          scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
+          status: "SCHEDULED",
+          notes: input.notes ?? null,
+          createdById: ctx.userId,
+        },
+      });
+    });
+    await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_AMC_VISIT_SCHEDULED", entityType: "AssetServiceVisit", entityId: visit.id });
+    return visit;
   }
 
   async createCalibration(ctx: ServerAuthContext, assetId: string, input: CalibrationInput) {
@@ -349,12 +511,211 @@ export class AssetsService {
     return audit;
   }
 
+  async recordAuditItem(
+    ctx: ServerAuthContext,
+    auditId: string,
+    assetId: string,
+    input: { result: string; findings?: string; evidenceKeys?: string[]; resolution?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    const item = await this.prisma.withTenant(tenantId, async (tx) => {
+      const audit = await tx.assetAudit.findFirst({ where: { id: auditId, tenantId } });
+      if (!audit) throw new NotFoundException({ code: "ASSET_AUDIT_NOT_FOUND", message: "Asset audit not found" });
+      const asset = await tx.asset.findFirst({
+        where: { id: assetId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!asset) throw new NotFoundException({ code: "ASSET_NOT_FOUND", message: "Asset not found" });
+      return tx.assetAuditItem.upsert({
+        where: { auditId_assetId: { auditId, assetId } },
+        update: {
+          result: input.result as never,
+          findings: input.findings ?? null,
+          ...(input.evidenceKeys ? { evidenceKeys: input.evidenceKeys } : {}),
+          verifiedById: ctx.userId,
+          verifiedAt: new Date(),
+          resolution: input.resolution ?? null,
+          resolvedAt: input.resolution ? new Date() : null,
+        },
+        create: {
+          tenantId,
+          auditId,
+          assetId,
+          result: input.result as never,
+          findings: input.findings ?? null,
+          ...(input.evidenceKeys ? { evidenceKeys: input.evidenceKeys } : {}),
+          verifiedById: ctx.userId,
+          verifiedAt: new Date(),
+          resolution: input.resolution ?? null,
+          resolvedAt: input.resolution ? new Date() : null,
+        },
+      });
+    });
+    await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_AUDIT_ITEM_RECORDED", entityType: "AssetAuditItem", entityId: item.id });
+    return item;
+  }
+
+  async createDepreciationSchedule(
+    ctx: ServerAuthContext,
+    assetId: string,
+    input: { method: "STRAIGHT_LINE" | "WRITTEN_DOWN_VALUE" | "UNITS_OF_PRODUCTION" | "OTHER"; capitalizedCostInr: number; residualValueInr: number; usefulLifeMonths: number; startAt: string; ratePercent?: number; policyVersion?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    await this.getScopedAsset(ctx, assetId);
+    const schedule = await this.prisma.withTenant(tenantId, async (tx) => {
+      const capitalized = input.capitalizedCostInr;
+      const residual = input.residualValueInr;
+      const depreciable = Math.max(0, capitalized - residual);
+      const monthly =
+        input.method === "STRAIGHT_LINE"
+          ? depreciable / input.usefulLifeMonths
+          : depreciable / input.usefulLifeMonths;
+      let accumulated = 0;
+      let bookValue = capitalized;
+
+      const depreciation = await tx.assetDepreciation.create({
+        data: {
+          tenantId,
+          assetId,
+          method: input.method,
+          capitalizedCostInr: capitalized,
+          residualValueInr: residual,
+          usefulLifeMonths: input.usefulLifeMonths,
+          startAt: new Date(input.startAt),
+          accumulatedInr: 0,
+          bookValueInr: capitalized,
+          ratePercent: input.ratePercent ?? null,
+          policyVersion: input.policyVersion ?? null,
+          createdById: ctx.userId,
+        },
+      });
+
+      for (let index = 0; index < input.usefulLifeMonths; index += 1) {
+        const opening = bookValue;
+        const remainingLife = input.usefulLifeMonths - index;
+        const depreciationInr =
+          input.method === "WRITTEN_DOWN_VALUE" && input.ratePercent
+            ? opening * (input.ratePercent / 100)
+            : monthly;
+        const capped = Math.max(0, opening - residual) < depreciationInr
+          ? Math.max(0, opening - residual)
+          : depreciationInr;
+        const closing = Math.max(residual, opening - capped);
+        accumulated = Math.min(capitalized - residual, accumulated + capped);
+        const periodDate = new Date(input.startAt);
+        periodDate.setUTCMonth(periodDate.getUTCMonth() + index);
+        const period = `${periodDate.getUTCFullYear()}-${String(periodDate.getUTCMonth() + 1).padStart(2, "0")}`;
+        await tx.assetDepreciationEntry.create({
+          data: {
+            tenantId,
+            depreciationId: depreciation.id,
+            assetId,
+            period,
+            openingInr: Number(opening.toFixed(2)),
+            depreciationInr: Number(capped.toFixed(2)),
+            accumulatedInr: Number(accumulated.toFixed(2)),
+            closingInr: Number(closing.toFixed(2)),
+            method: input.method,
+            calculationNote: remainingLife > 0 ? "Calculated schedule entry" : null,
+            createdById: ctx.userId,
+          },
+        });
+        bookValue = closing;
+      }
+
+      return tx.assetDepreciation.findUnique({
+        where: { id: depreciation.id },
+        include: { entries: { orderBy: { period: "asc" } } },
+      });
+    });
+    await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_DEPRECIATION_SCHEDULE_CREATED", entityType: "AssetDepreciation", entityId: schedule?.id });
+    return schedule;
+  }
+
   async requestDisposal(ctx: ServerAuthContext, assetId: string, input: AssetDisposalInput) {
     const tenantId = requireTenantId(ctx);
     const asset = await this.getScopedAsset(ctx, assetId);
     const disposal = await this.prisma.withTenant(tenantId, (tx) => tx.assetDisposal.create({ data: { tenantId, assetId, reason: input.reason, method: input.method ?? null, status: "PENDING_APPROVAL", conditionAtRequest: asset.condition, recommendation: input.recommendation ?? null, bookValueInr: null, estimatedValueInr: input.estimatedValueInr ?? null, requestedById: ctx.userId } }));
     await this.auditService.record({ tenantId, actorId: ctx.userId, action: "ASSET_DISPOSAL_REQUESTED", entityType: "AssetDisposal", entityId: disposal.id });
     return disposal;
+  }
+
+  async updateDisposalStatus(
+    ctx: ServerAuthContext,
+    disposalId: string,
+    input: { action: "APPROVE" | "REJECT" | "START" | "CONFIRM" | "CANCEL"; reason?: string; actualValueInr?: number; financeRef?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    const updated = await this.prisma.withTenant(tenantId, async (tx) => {
+      const disposal = await tx.assetDisposal.findFirst({
+        where: { id: disposalId, tenantId },
+        include: { asset: true },
+      });
+      if (!disposal) throw new NotFoundException({ code: "ASSET_DISPOSAL_NOT_FOUND", message: "Asset disposal not found" });
+      assertPropertyAccess(ctx, disposal.asset.propertyId);
+
+      let nextStatus: "APPROVED" | "REJECTED" | "IN_PROGRESS" | "DISPOSED" | "CANCELLED";
+      if (input.action === "APPROVE") {
+        if (disposal.status !== "PENDING_APPROVAL") throw new BadRequestException({ code: "INVALID_DISPOSAL_TRANSITION", message: "Disposal cannot be approved in its current status" });
+        nextStatus = "APPROVED";
+      } else if (input.action === "REJECT") {
+        if (disposal.status !== "PENDING_APPROVAL") throw new BadRequestException({ code: "INVALID_DISPOSAL_TRANSITION", message: "Disposal cannot be rejected in its current status" });
+        nextStatus = "REJECTED";
+      } else if (input.action === "START") {
+        if (disposal.status !== "APPROVED") throw new BadRequestException({ code: "INVALID_DISPOSAL_TRANSITION", message: "Disposal must be approved before start" });
+        nextStatus = "IN_PROGRESS";
+      } else if (input.action === "CONFIRM") {
+        if (disposal.status !== "IN_PROGRESS" && disposal.status !== "APPROVED") throw new BadRequestException({ code: "INVALID_DISPOSAL_TRANSITION", message: "Disposal must be in progress before confirmation" });
+        nextStatus = "DISPOSED";
+      } else {
+        if (disposal.status === "DISPOSED" || disposal.status === "CANCELLED" || disposal.status === "REJECTED") {
+          throw new BadRequestException({ code: "INVALID_DISPOSAL_TRANSITION", message: "Disposal cannot be cancelled in its current status" });
+        }
+        nextStatus = "CANCELLED";
+      }
+
+      const now = new Date();
+      const disposalUpdated = await tx.assetDisposal.update({
+        where: { id: disposalId },
+        data: {
+          status: nextStatus,
+          approvedById: input.action === "APPROVE" ? ctx.userId : disposal.approvedById,
+          approvedAt: input.action === "APPROVE" ? now : disposal.approvedAt,
+          disposedAt: input.action === "CONFIRM" ? now : disposal.disposedAt,
+          actualValueInr: input.actualValueInr ?? disposal.actualValueInr,
+          financeRef: input.financeRef ?? disposal.financeRef,
+          recommendation: input.reason ?? disposal.recommendation,
+        },
+      });
+
+      if (input.action === "CONFIRM") {
+        await tx.asset.update({
+          where: { id: disposal.assetId },
+          data: { lifecycleStatus: "DISPOSED", condition: "RETIRED", isActive: false, conditionUpdatedAt: now },
+        });
+        await tx.assetLifecycleEvent.create({
+          data: {
+            tenantId,
+            assetId: disposal.assetId,
+            fromStatus: disposal.asset.lifecycleStatus,
+            toStatus: "DISPOSED",
+            actorId: ctx.userId,
+            reason: input.reason ?? "Asset disposal confirmed",
+            reference: disposalId,
+          },
+        });
+      }
+      return disposalUpdated;
+    });
+
+    await this.auditService.record({
+      tenantId,
+      actorId: ctx.userId,
+      action: "ASSET_DISPOSAL_STATUS_CHANGED",
+      entityType: "AssetDisposal",
+      entityId: disposalId,
+      metadata: { action: input.action, actualValueInr: input.actualValueInr ?? null, financeRef: input.financeRef ?? null },
+    });
+    return updated;
   }
 
   async dashboard(ctx: ServerAuthContext, propertyId?: string) {

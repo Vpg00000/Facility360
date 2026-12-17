@@ -195,6 +195,10 @@ export class AmenitiesService {
    */
   async recordBookingPayment(ctx: ServerAuthContext, bookingId: string, reference: string) {
     const tenantId = requireTenantId(ctx);
+    throw new BadRequestException({
+      code: "PAYMENT_GATEWAY_REQUIRED",
+      message: "Amenity payment settlement requires a verified gateway checkout.",
+    });
     return this.prisma.withTenant(tenantId, async (tx) => {
       const booking = await tx.amenityBooking.findFirst({
         where: { id: bookingId, tenantId, userId: ctx.userId, ...propertyScopeWhere(ctx) },

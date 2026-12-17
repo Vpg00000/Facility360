@@ -518,7 +518,7 @@ export default function PropertyAdminPage() {
                   key: "action", label: "Action",
                   render: (b) =>
                     b.status !== "PAID" ? (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "NEFT", referenceNo: `REF-${Date.now()}` } }), "Payment receipt recorded.")}>Record Full Payment</button>
+                      <button type="button" className="btn btn-sm" disabled title="Provider-verified payment/refund workflow is pending">Payment Gateway Required</button>
                     ) : null,
                 },
               ]}

@@ -361,6 +361,27 @@ export class AuthController {
   @ApiBearerAuth()
   @AllowRestrictedTenant()
   @HttpCode(HttpStatus.OK)
+  @Post("account/deactivate")
+  async deactivateAccount(
+    @CurrentUser() user: ServerAuthContext,
+    @Body(new ZodValidationPipe(z.object({
+      currentPassword: z.string().min(1).max(128),
+      reason: z.string().max(500).optional(),
+    }))) body: { currentPassword: string; reason?: string },
+    @Res({ passthrough: true }) res: Response
+  ) {
+    const data = await this.authService.deactivateAccount(
+      user.userId,
+      body.currentPassword,
+      body.reason
+    );
+    this.sessionSecurity.clearAuthCookies(res);
+    return { success: true, data };
+  }
+
+  @ApiBearerAuth()
+  @AllowRestrictedTenant()
+  @HttpCode(HttpStatus.OK)
   @Post("change-password")
   async changePassword(
     @CurrentUser() user: ServerAuthContext,

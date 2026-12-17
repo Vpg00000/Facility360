@@ -466,6 +466,10 @@ export class CommunityService {
    */
   async recordEventPayment(ctx: ServerAuthContext, eventId: string, reference: string) {
     const tenantId = requireTenantId(ctx);
+    throw new BadRequestException({
+      code: "PAYMENT_GATEWAY_REQUIRED",
+      message: "Event payment settlement requires a verified gateway checkout.",
+    });
     return this.prisma.withTenant(tenantId, async (tx) => {
       const reg = await tx.eventRegistration.findUnique({
         where: { eventId_userId: { eventId, userId: ctx.userId } },

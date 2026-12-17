@@ -2,16 +2,26 @@ import crypto from "crypto";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
 } from "@nestjs/common";
-import { AttendanceStatus, ScopeType, UserStatus } from "@facility360/database";
+import {
+  AttendanceStatus,
+  LeaveRequestStatus,
+  OvertimeRequestStatus,
+  ScopeType,
+  UserStatus,
+} from "@facility360/database";
 import { PERMISSIONS, hasAnyPermission } from "@facility360/permissions";
 import {
   AttendanceCheckInInput,
   CreateEmployeeInput,
   CreateShiftInput,
+  CreateLeaveRequestInput,
+  CreateOvertimeRequestInput,
+  UpdateLeaveOvertimeStatusInput,
 } from "@facility360/validation";
 import { PrismaService } from "../../common/prisma.service";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -196,6 +206,153 @@ export class WorkforceService {
     }
 
     return result.employee;
+  }
+
+  async listLeaveRequests(ctx: ServerAuthContext, employeeId?: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.leaveRequest.findMany({
+        where: {
+          tenantId,
+          ...(employeeId ? { employeeId } : {}),
+        },
+        include: { employee: { include: { user: { include: { profile: true } } } } },
+        orderBy: { startDate: "asc" },
+      })
+    );
+  }
+
+  async createLeaveRequest(ctx: ServerAuthContext, input: CreateLeaveRequestInput) {
+    const tenantId = requireTenantId(ctx);
+    const start = new Date(input.startDate);
+    const end = new Date(input.endDate);
+    if (end < start) {
+      throw new BadRequestException({
+        code: "INVALID_LEAVE_RANGE",
+        message: "Leave end date cannot be before start date",
+      });
+    }
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const employee = await tx.employee.findFirst({
+        where: { id: input.employeeId, tenantId },
+      });
+      if (!employee) throw new NotFoundException({ code: "EMPLOYEE_NOT_FOUND", message: "Employee not found" });
+
+      if (!ctx.permissions.includes(PERMISSIONS.WORKFORCE_MANAGE) && employee.userId !== ctx.userId) {
+        throw new ForbiddenException({ code: "FORBIDDEN_LEAVE_REQUEST", message: "Cannot request leave for another employee" });
+      }
+
+      const overlap = await tx.leaveRequest.findFirst({
+        where: {
+          tenantId,
+          employeeId: input.employeeId,
+          status: { in: [LeaveRequestStatus.SUBMITTED, LeaveRequestStatus.APPROVED] },
+          startDate: { lte: end },
+          endDate: { gte: start },
+        },
+        select: { id: true },
+      });
+      if (overlap) {
+        throw new ConflictException({ code: "LEAVE_OVERLAP", message: "Leave overlaps an existing request" });
+      }
+
+      return tx.leaveRequest.create({
+        data: {
+          tenantId,
+          employeeId: input.employeeId,
+          leaveType: input.leaveType,
+          startDate: start,
+          endDate: end,
+          reason: input.reason ?? null,
+          status: LeaveRequestStatus.SUBMITTED,
+        },
+      });
+    });
+  }
+
+  async updateLeaveStatus(ctx: ServerAuthContext, leaveId: string, input: UpdateLeaveOvertimeStatusInput) {
+    const tenantId = requireTenantId(ctx);
+    if (!ctx.permissions.includes(PERMISSIONS.WORKFORCE_MANAGE)) {
+      throw new ForbiddenException({ code: "LEAVE_APPROVAL_FORBIDDEN", message: "Workforce manager permission is required" });
+    }
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const leave = await tx.leaveRequest.findFirst({ where: { id: leaveId, tenantId } });
+      if (!leave) throw new NotFoundException({ code: "LEAVE_REQUEST_NOT_FOUND", message: "Leave request not found" });
+      if (input.status === "CANCELLED") {
+        if (leave.status === LeaveRequestStatus.APPROVED && leave.approvedById !== ctx.userId) {
+          throw new ForbiddenException({ code: "LEAVE_CANCEL_FORBIDDEN", message: "Only the approving manager or an authorised manager may cancel this leave" });
+        }
+      }
+      const status = input.status as LeaveRequestStatus;
+      if (!["APPROVED", "REJECTED", "CANCELLED"].includes(input.status)) {
+        throw new BadRequestException({ code: "INVALID_LEAVE_STATUS", message: "Invalid leave status" });
+      }
+      return tx.leaveRequest.update({
+        where: { id: leaveId },
+        data: {
+          status,
+          approvedById: input.status === "APPROVED" ? ctx.userId : leave.approvedById,
+          approvedAt: input.status === "APPROVED" ? new Date() : leave.approvedAt,
+          rejectedReason: input.status === "REJECTED" ? input.reason ?? null : null,
+        },
+      });
+    });
+  }
+
+  async listOvertimeRequests(ctx: ServerAuthContext, employeeId?: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.overtimeRequest.findMany({
+        where: { tenantId, ...(employeeId ? { employeeId } : {}) },
+        include: { employee: { include: { user: { include: { profile: true } } } } },
+        orderBy: { workDate: "desc" },
+      })
+    );
+  }
+
+  async createOvertimeRequest(ctx: ServerAuthContext, input: CreateOvertimeRequestInput) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const employee = await tx.employee.findFirst({ where: { id: input.employeeId, tenantId } });
+      if (!employee) throw new NotFoundException({ code: "EMPLOYEE_NOT_FOUND", message: "Employee not found" });
+      if (!ctx.permissions.includes(PERMISSIONS.WORKFORCE_MANAGE) && employee.userId !== ctx.userId) {
+        throw new ForbiddenException({ code: "FORBIDDEN_OVERTIME_REQUEST", message: "Cannot request overtime for another employee" });
+      }
+      return tx.overtimeRequest.create({
+        data: {
+          tenantId,
+          employeeId: input.employeeId,
+          workDate: new Date(input.workDate),
+          minutes: input.minutes,
+          reason: input.reason ?? null,
+          status: OvertimeRequestStatus.SUBMITTED,
+        },
+      });
+    });
+  }
+
+  async updateOvertimeStatus(ctx: ServerAuthContext, overtimeId: string, input: UpdateLeaveOvertimeStatusInput) {
+    const tenantId = requireTenantId(ctx);
+    if (!ctx.permissions.includes(PERMISSIONS.WORKFORCE_MANAGE)) {
+      throw new ForbiddenException({ code: "OVERTIME_APPROVAL_FORBIDDEN", message: "Workforce manager permission is required" });
+    }
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const overtime = await tx.overtimeRequest.findFirst({ where: { id: overtimeId, tenantId } });
+      if (!overtime) throw new NotFoundException({ code: "OVERTIME_REQUEST_NOT_FOUND", message: "Overtime request not found" });
+      if (!["APPROVED", "REJECTED", "PAID"].includes(input.status)) {
+        throw new BadRequestException({ code: "INVALID_OVERTIME_STATUS", message: "Invalid overtime status" });
+      }
+      return tx.overtimeRequest.update({
+        where: { id: overtimeId },
+        data: {
+          status: input.status as OvertimeRequestStatus,
+          approvedById: input.status === "APPROVED" || input.status === "PAID" ? ctx.userId : overtime.approvedById,
+          approvedAt: input.status === "APPROVED" || input.status === "PAID" ? new Date() : overtime.approvedAt,
+          rejectedReason: input.status === "REJECTED" ? input.reason ?? null : null,
+        },
+      });
+    });
   }
 
   async listShifts(ctx: ServerAuthContext, propertyId?: string) {

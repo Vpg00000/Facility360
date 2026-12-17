@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { z } from "zod";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
   AssetAuditInput,
@@ -139,6 +140,21 @@ export class AssetsController {
   }
 
   @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Patch("movements/:movementId/status")
+  async updateMovementStatus(
+    @Param("movementId") movementId: string,
+    @Body(new ZodValidationPipe(z.object({
+      action: z.enum(["APPROVE", "REJECT", "START", "RECEIVE", "CANCEL"]),
+      reason: z.string().max(2000).optional(),
+      actualAt: z.string().datetime().optional(),
+    }))) body: { action: "APPROVE" | "REJECT" | "START" | "RECEIVE" | "CANCEL"; reason?: string; actualAt?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.updateMovementStatus(user, movementId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
   @Post(":id/warranties")
   async warranty(
     @Param("id") id: string,
@@ -150,9 +166,42 @@ export class AssetsController {
   }
 
   @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/warranty-claims")
+  async warrantyClaim(
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(z.object({
+      warrantyId: z.string().uuid().optional(),
+      claimRef: z.string().max(80).optional(),
+      issue: z.string().min(3).max(5000),
+      workOrderId: z.string().uuid().optional(),
+      evidenceKeys: z.array(z.string()).optional(),
+    }))) body: { warrantyId?: string; claimRef?: string; issue: string; workOrderId?: string; evidenceKeys?: string[] },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.createWarrantyClaim(user, id, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
   @Post("amcs")
   async amc(@Body(new ZodValidationPipe(assetAmcSchema)) body: AssetAmcInput, @CurrentUser() user: ServerAuthContext) {
     const data = await this.assetsService.createAmc(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post("amcs/:amcId/visits")
+  async amcVisit(
+    @Param("amcId") amcId: string,
+    @Body(new ZodValidationPipe(z.object({
+      assetId: z.string().uuid().optional(),
+      workOrderId: z.string().uuid().optional(),
+      scheduledAt: z.string().datetime().optional(),
+      notes: z.string().max(5000).optional(),
+    }))) body: { assetId?: string; workOrderId?: string; scheduledAt?: string; notes?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.createAmcServiceVisit(user, amcId, body);
     return { success: true, data };
   }
 
@@ -187,6 +236,42 @@ export class AssetsController {
   }
 
   @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Patch("audits/:auditId/items/:assetId")
+  async auditItem(
+    @Param("auditId") auditId: string,
+    @Param("assetId") assetId: string,
+    @Body(new ZodValidationPipe(z.object({
+      result: z.enum(["PENDING", "VERIFIED", "NOT_FOUND", "LOCATION_MISMATCH", "CUSTODIAN_MISMATCH", "CONDITION_MISMATCH", "IDENTIFIER_MISMATCH", "DUPLICATE_RECORD", "DAMAGED", "RETIRED_BUT_REGISTERED", "OTHER_EXCEPTION"]),
+      findings: z.string().max(5000).optional(),
+      evidenceKeys: z.array(z.string()).optional(),
+      resolution: z.string().max(5000).optional(),
+    }))) body: { result: string; findings?: string; evidenceKeys?: string[]; resolution?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.recordAuditItem(user, auditId, assetId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/depreciation")
+  async depreciation(
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(z.object({
+      method: z.enum(["STRAIGHT_LINE", "WRITTEN_DOWN_VALUE", "UNITS_OF_PRODUCTION", "OTHER"]),
+      capitalizedCostInr: z.number().nonnegative(),
+      residualValueInr: z.number().nonnegative().default(0),
+      usefulLifeMonths: z.number().int().positive(),
+      startAt: z.string().datetime(),
+      ratePercent: z.number().positive().optional(),
+      policyVersion: z.string().max(40).optional(),
+    }))) body: { method: "STRAIGHT_LINE" | "WRITTEN_DOWN_VALUE" | "UNITS_OF_PRODUCTION" | "OTHER"; capitalizedCostInr: number; residualValueInr: number; usefulLifeMonths: number; startAt: string; ratePercent?: number; policyVersion?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.createDepreciationSchedule(user, id, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
   @Post(":id/disposals")
   async disposal(
     @Param("id") id: string,
@@ -194,6 +279,22 @@ export class AssetsController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.assetsService.requestDisposal(user, id, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Patch("disposals/:disposalId/status")
+  async updateDisposalStatus(
+    @Param("disposalId") disposalId: string,
+    @Body(new ZodValidationPipe(z.object({
+      action: z.enum(["APPROVE", "REJECT", "START", "CONFIRM", "CANCEL"]),
+      reason: z.string().max(2000).optional(),
+      actualValueInr: z.number().nonnegative().optional(),
+      financeRef: z.string().max(160).optional(),
+    }))) body: { action: "APPROVE" | "REJECT" | "START" | "CONFIRM" | "CANCEL"; reason?: string; actualValueInr?: number; financeRef?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.assetsService.updateDisposalStatus(user, disposalId, body);
     return { success: true, data };
   }
 

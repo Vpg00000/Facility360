@@ -25,6 +25,8 @@ import { CommunityController } from "./modules/community/community.controller";
 import { CommunityService } from "./modules/community/community.service";
 import { ComplaintsController } from "./modules/complaints/complaints.controller";
 import { ComplaintsService } from "./modules/complaints/complaints.service";
+import { TicketsController } from "./modules/tickets/tickets.controller";
+import { TicketsService } from "./modules/tickets/tickets.service";
 import { HousekeepingController } from "./modules/housekeeping/housekeeping.controller";
 import { HousekeepingService } from "./modules/housekeeping/housekeeping.service";
 import { OccupancyLifecycleController } from "./modules/occupancy/occupancy-lifecycle.controller";
@@ -107,6 +109,7 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     OccupantsController,
     VisitorsController,
     ComplaintsController,
+    TicketsController,
     CommunityController,
     AmenitiesController,
     SocietyBillingController,
@@ -150,6 +153,7 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     OccupantsService,
     VisitorsService,
     ComplaintsService,
+    TicketsService,
     CommunityService,
     AmenitiesService,
     SocietyBillingService,

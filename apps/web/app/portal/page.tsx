@@ -734,7 +734,7 @@ export default function OccupantPortalPage() {
                   key: "action", label: "Action",
                   render: (b) =>
                     b.status !== "PAID" ? (
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/society-billing/bills/${b.id}/pay`, { method: "POST", token, tenantId, body: { amountInr: Number(b.totalInr) - Number(b.paidInr), paymentMethod: "UPI", referenceNo: `UPI-${Date.now()}` } }), "Payment successful! Receipt issued.")}>Pay via UPI</button>
+                      <button type="button" className="btn btn-sm" disabled title="Verified Razorpay or authorised manual settlement is required">Payment Gateway Required</button>
                     ) : (
                       <span style={{ fontSize: 12, color: "var(--success)" }}>{b.receipts[0]?.receiptNumber}</span>
                     ),

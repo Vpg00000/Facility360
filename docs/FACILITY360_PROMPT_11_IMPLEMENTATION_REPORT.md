@@ -104,6 +104,7 @@
   - `GET /assets/qr/:qrToken` resolved the asset through the tenant and property scope.
   - `POST /assets/:id/lifecycle` changed status to `IN_SERVICE` and recorded the lifecycle event.
 - Full migration deploy could not be used because of the pre-existing Prompt 09 migration syntax failure.
+- RLS policies for all 20 Phase 11 asset tables are declared in the migration, but the live database could not be updated through the configured runtime database role because that role is not the table owner.
 
 ## J. Outstanding work
 

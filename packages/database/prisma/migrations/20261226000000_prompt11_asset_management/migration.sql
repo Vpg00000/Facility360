@@ -323,3 +323,50 @@ CREATE INDEX IF NOT EXISTS "asset_warranties_tenant_id_asset_id_status_idx" ON "
 CREATE INDEX IF NOT EXISTS "asset_calibrations_tenant_id_asset_id_status_idx" ON "asset_calibrations"("tenant_id","asset_id","status");
 CREATE INDEX IF NOT EXISTS "asset_audits_tenant_id_status_idx" ON "asset_audits"("tenant_id","status");
 CREATE INDEX IF NOT EXISTS "asset_disposals_tenant_id_asset_id_status_idx" ON "asset_disposals"("tenant_id","asset_id","status");
+
+-- Tenant isolation for every Phase 11 asset table
+DO $$
+DECLARE
+  tbl text;
+  asset_tables text[] := ARRAY[
+    'asset_categories',
+    'asset_identifiers',
+    'asset_ownerships',
+    'asset_custodies',
+    'asset_movements',
+    'asset_lifecycle_events',
+    'asset_condition_assessments',
+    'asset_warranties',
+    'asset_warranty_claims',
+    'asset_amcs',
+    'asset_service_visits',
+    'asset_calibrations',
+    'calibration_records',
+    'asset_insurances',
+    'asset_depreciations',
+    'asset_depreciation_entries',
+    'asset_audits',
+    'asset_audit_items',
+    'asset_disposals',
+    'asset_replacement_proposals'
+  ];
+BEGIN
+  FOREACH tbl IN ARRAY asset_tables LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
+    EXECUTE format(
+      'DROP POLICY IF EXISTS tenant_isolation_policy ON %I',
+      tbl
+    );
+    EXECUTE format(
+      'CREATE POLICY tenant_isolation_policy ON %I USING (
+        current_setting(''app.rls_bypass'', true) = ''true''
+        OR tenant_id::text = NULLIF(current_setting(''app.current_tenant_id'', true), '''')
+      ) WITH CHECK (
+        current_setting(''app.rls_bypass'', true) = ''true''
+        OR tenant_id::text = NULLIF(current_setting(''app.current_tenant_id'', true), '''')
+      )',
+      tbl
+    );
+  END LOOP;
+END $$;

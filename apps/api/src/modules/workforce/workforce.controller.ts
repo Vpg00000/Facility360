@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
@@ -6,8 +6,14 @@ import {
   attendanceCheckInSchema,
   CreateEmployeeInput,
   createEmployeeSchema,
+  CreateLeaveRequestInput,
+  createLeaveRequestSchema,
+  CreateOvertimeRequestInput,
+  createOvertimeRequestSchema,
   CreateShiftInput,
   createShiftSchema,
+  UpdateLeaveOvertimeStatusInput,
+  updateLeaveOvertimeStatusSchema,
 } from "@facility360/validation";
 import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -34,6 +40,68 @@ export class WorkforceController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.workforceService.createEmployee(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_READ)
+  @Get("leave")
+  async listLeaveRequests(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("employeeId") employeeId?: string
+  ) {
+    const data = await this.workforceService.listLeaveRequests(user, employeeId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_READ)
+  @Post("leave")
+  async createLeaveRequest(
+    @Body(new ZodValidationPipe(createLeaveRequestSchema)) body: CreateLeaveRequestInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.workforceService.createLeaveRequest(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_MANAGE)
+  @Patch("leave/:id/status")
+  async updateLeaveStatus(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateLeaveOvertimeStatusSchema)) body: UpdateLeaveOvertimeStatusInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.workforceService.updateLeaveStatus(user, id, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_READ)
+  @Get("overtime")
+  async listOvertimeRequests(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("employeeId") employeeId?: string
+  ) {
+    const data = await this.workforceService.listOvertimeRequests(user, employeeId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_READ)
+  @Post("overtime")
+  async createOvertimeRequest(
+    @Body(new ZodValidationPipe(createOvertimeRequestSchema)) body: CreateOvertimeRequestInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.workforceService.createOvertimeRequest(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORKFORCE_MANAGE)
+  @Patch("overtime/:id/status")
+  async updateOvertimeStatus(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(updateLeaveOvertimeStatusSchema)) body: UpdateLeaveOvertimeStatusInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.workforceService.updateOvertimeStatus(user, id, body);
     return { success: true, data };
   }
 

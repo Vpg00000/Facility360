@@ -832,7 +832,7 @@ async function main() {
 
   for (const emp of phase3Employees) {
     await prisma.employee.upsert({
-      where: { userId: emp.userId },
+      where: { tenantId_userId: { tenantId: uvg.id, userId: emp.userId } },
       update: {},
       create: {
         tenantId: uvg.id,

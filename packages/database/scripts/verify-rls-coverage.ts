@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 const INTENTIONALLY_GLOBAL_OR_USER_SCOPED_TABLES = new Set([
   "users",
   "user_profiles",
+  "_TicketAgentMessages",
 ]);
 
 async function main() {

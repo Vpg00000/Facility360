@@ -169,21 +169,10 @@ export class SocietyBillingService {
       }
 
       if (!isFinanceStaff) {
-        const occ = await tx.propertyOccupancy.findFirst({
-          where: { tenantId, unitId: bill.unitId, userId: ctx.userId, isActive: true },
+        throw new BadRequestException({
+          code: "PAYMENT_GATEWAY_REQUIRED",
+          message: "Resident payment settlement requires a verified gateway checkout.",
         });
-        const flags = (occ?.delegatedPermissions ?? {}) as DelegatedFlags;
-        const allowed =
-          occ &&
-          (occ.occupancyRole === "OWNER" ||
-            occ.occupancyRole === "TENANT" ||
-            flags.canPayMaintenance === true);
-        if (!allowed) {
-          throw new ForbiddenException({
-            code: "PAYMENT_ACCESS_DENIED",
-            message: "You are not authorised to pay maintenance dues for this unit",
-          });
-        }
       }
 
       const remaining = Number(bill.totalInr) - Number(bill.paidInr);

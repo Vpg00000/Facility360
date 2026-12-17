@@ -944,6 +944,46 @@ export class AuthService {
     };
   }
 
+  async deactivateAccount(
+    userId: string,
+    currentPassword: string,
+    reason?: string,
+  ) {
+    const user = await this.prisma.withUser(userId, (tx) =>
+      tx.user.findUnique({ where: { id: userId } })
+    );
+    if (!user || user.deletedAt) {
+      throw new NotFoundException("Account not found.");
+    }
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+      throw new UnauthorizedException({
+        code: "INVALID_PASSWORD",
+        message: "Current password is incorrect.",
+      });
+    }
+
+    await this.prisma.withPlatform((tx) =>
+      tx.user.update({
+        where: { id: userId },
+        data: {
+          status: UserStatus.DEACTIVATED,
+          deactivatedAt: new Date(),
+          suspensionReason: reason ?? "Self-deactivation requested",
+        },
+      })
+    );
+    await this.sessionSecurity.revokeAllUserSessions(userId, "ACCOUNT_DEACTIVATED");
+    await this.auditService.record({
+      tenantId: null,
+      actorId: userId,
+      action: "ACCOUNT_DEACTIVATED",
+      entityType: "User",
+      entityId: userId,
+      metadata: { reason: reason ?? null },
+    });
+    return { deactivated: true };
+  }
+
   async changePassword(
     userId: string,
     currentSessionId: string | undefined,

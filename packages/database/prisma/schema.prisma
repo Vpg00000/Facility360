@@ -289,7 +289,7 @@ model User {
   verifiedWorkOrders   WorkOrder[]            @relation("WorkOrderVerifier")
   housekeepingLogs     HousekeepingLog[]      @relation("HousekeepingStaff")
   verifiedHousekeeping HousekeepingLog[]      @relation("HousekeepingSupervisor")
-  employeeProfile      Employee?
+  employeeProfiles     Employee[]
   patrolLogs           PatrolLog[]
   triggeredSosEvents   SosEvent[]
   workspaceBookings    WorkspaceBooking[]
@@ -613,6 +613,8 @@ model Organisation {
   employees                Employee[]
   shifts                   Shift[]
   attendanceRecords        AttendanceRecord[]
+  leaveRequests            LeaveRequest[]
+  overtimeRequests         OvertimeRequest[]
   slaPolicies              SlaPolicy[]
   patrolCheckpoints        PatrolCheckpoint[]
   sosEvents                SosEvent[]
@@ -4408,6 +4410,21 @@ enum AttendanceStatus {
   FLAGGED
 }
 
+enum LeaveRequestStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum OvertimeRequestStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PAID
+}
+
 enum SosStatus {
   ACTIVE
   ACKNOWLEDGED
@@ -5348,7 +5365,7 @@ model HousekeepingLog {
 model Employee {
   id                String   @id @default(uuid()) @db.Uuid
   tenantId          String   @map("tenant_id") @db.Uuid
-  userId            String   @unique @map("user_id") @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
   employeeCode      String   @map("employee_code") @db.VarChar(40)
   department        String   @db.VarChar(80)
   designation       String   @db.VarChar(80)
@@ -5369,8 +5386,11 @@ model Employee {
 
   guardProfiles GuardProfile[]
   technicianProfile TechnicianProfile?
+  leaveRequests LeaveRequest[]
+  overtimeRequests OvertimeRequest[]
 
   @@unique([tenantId, employeeCode])
+  @@unique([tenantId, userId])
   @@index([tenantId, department])
   @@map("employees")
 }
@@ -5416,6 +5436,51 @@ model AttendanceRecord {
 
   @@index([tenantId, propertyId, checkInAt])
   @@map("attendance_records")
+}
+
+model LeaveRequest {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  employeeId   String             @map("employee_id") @db.Uuid
+  leaveType    String             @map("leave_type") @db.VarChar(40)
+  startDate    DateTime           @map("start_date")
+  endDate      DateTime           @map("end_date")
+  reason       String?            @db.Text
+  status       LeaveRequestStatus @default(SUBMITTED)
+  approvedById String?            @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?          @map("approved_at")
+  rejectedReason String?          @map("rejected_reason") @db.Text
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, startDate, endDate])
+  @@map("leave_requests")
+}
+
+model OvertimeRequest {
+  id           String                @id @default(uuid()) @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  employeeId   String                @map("employee_id") @db.Uuid
+  workDate     DateTime              @map("work_date")
+  minutes      Int
+  reason       String?               @db.Text
+  status       OvertimeRequestStatus @default(SUBMITTED)
+  approvedById String?               @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?             @map("approved_at")
+  rejectedReason String?             @map("rejected_reason") @db.Text
+  createdAt    DateTime              @default(now()) @map("created_at")
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, workDate])
+  @@map("overtime_requests")
 }
 
 model PatrolCheckpoint {
