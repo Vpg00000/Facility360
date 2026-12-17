@@ -203,6 +203,56 @@ async function runBirthdaySweep() {
   return created;
 }
 
+async function runSecurityExpirySweep() {
+  const now = new Date();
+  const walkInCutoff = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const [passTenants, walkInTenants] = await Promise.all([
+      tx.visitorPass.findMany({
+        where: { status: { in: ["APPROVED", "INVITED", "PENDING_APPROVAL"] }, validTo: { lt: now }, deletedAt: null },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+      tx.walkInVisitor.findMany({
+        where: { approvalStatus: "PENDING", approvalRequestedAt: { lt: walkInCutoff }, deletedAt: null },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+    ]);
+    return Array.from(new Set([...passTenants, ...walkInTenants].map((r) => r.tenantId)));
+  });
+
+  let expiredTotal = 0;
+  for (const tenantId of tenantIds) {
+    const count = await withTenantContext(tenantId, async (tx) => {
+      const [passes, walkIns] = await Promise.all([
+        tx.visitorPass.updateMany({
+          where: {
+            tenantId,
+            status: { in: ["APPROVED", "INVITED", "PENDING_APPROVAL"] },
+            validTo: { lt: now },
+            deletedAt: null,
+          },
+          data: { status: "EXPIRED" },
+        }),
+        tx.walkInVisitor.updateMany({
+          where: {
+            tenantId,
+            approvalStatus: "PENDING",
+            approvalRequestedAt: { lt: walkInCutoff },
+            deletedAt: null,
+          },
+          data: { approvalStatus: "EXPIRED" },
+        }),
+      ]);
+      return passes.count + walkIns.count;
+    });
+    expiredTotal += count;
+  }
+  return expiredTotal;
+}
+
 async function bootstrap() {
   const pmQueue = new Queue("facility360-pm-sweep", { connection: redisConnection });
   await pmQueue.upsertJobScheduler("pm-sweep-15m", { every: 15 * 60 * 1000 }, { name: "sweep" });
@@ -255,6 +305,22 @@ async function bootstrap() {
     { connection: redisConnection }
   );
 
+  // Security pass & walk-in expiry scheduler (every 15 minutes)
+  const securityQueue = new Queue("facility360-security-expiry", { connection: redisConnection });
+  await securityQueue.upsertJobScheduler(
+    "security-expiry-15m",
+    { every: 15 * 60 * 1000 },
+    { name: "security-expiry-sweep" }
+  );
+  const securityWorker = new Worker(
+    "facility360-security-expiry",
+    async () => {
+      const count = await runSecurityExpirySweep();
+      console.log(`[workers] Security expiry sweep expired ${count} passes/walk-ins`);
+    },
+    { connection: redisConnection }
+  );
+
   // Kubernetes readiness/liveness HTTP probe on port 4200
   const healthServer = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -269,6 +335,8 @@ async function bootstrap() {
     await birthdayQueue.close();
     await lifecycleWorker.close();
     await lifecycleQueue.close();
+    await securityWorker.close();
+    await securityQueue.close();
     healthServer.close();
     process.exit(0);
   };

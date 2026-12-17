@@ -13,6 +13,8 @@ import {
   UnitType,
 } from "@facility360/database";
 import {
+  PropertyCategoryCode,
+  PropertyLifecycleStatus,
   UNIVERSAL_SPACE_TYPE_CATALOGUE,
 } from "@facility360/shared-types";
 import {
@@ -846,7 +848,7 @@ export class PropertyUniversalService {
     const createdProperty = await this.propertiesService.createProperty(ctx, {
       name: String(p.name),
       code: String(p.code),
-      categoryCode: p.categoryCode as PropertyCategory,
+      categoryCode: p.categoryCode as PropertyCategoryCode,
       primaryTypeCode: (p.primaryTypeCode as string) ?? input.primaryTypeCode,
       secondaryTypeCodes: Array.isArray(p.secondaryTypeCodes)
         ? (p.secondaryTypeCodes as string[])
@@ -866,7 +868,7 @@ export class PropertyUniversalService {
       longitude: typeof p.longitude === "number" ? p.longitude : undefined,
       ownerPartyName: typeof p.ownerPartyName === "string" ? p.ownerPartyName : undefined,
       contractReference: typeof p.contractReference === "string" ? p.contractReference : undefined,
-      lifecycleStatus: (p.lifecycleStatus as "ACTIVE" | "OPERATIONAL" | "ONBOARDING") ?? "ACTIVE",
+      lifecycleStatus: (p.lifecycleStatus as PropertyLifecycleStatus) ?? PropertyLifecycleStatus.ACTIVE,
     });
 
     if (input.draftId) {

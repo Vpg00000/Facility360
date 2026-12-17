@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import { MobileExperience } from "@facility360/mobile-sdk";
 import { enqueueOrSyncAction, mobileOfflineQueue, mobileRequest } from "../lib/mobile-api";
@@ -24,14 +25,31 @@ export function WorkforceScreen({
   onQueueChanged: () => Promise<void>;
 }) {
   const [offlineSim, setOfflineSim] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [scannerMode, setScannerMode] = useState<"VISITOR" | "PATROL" | null>(null);
+  const [scanCooldown, setScanCooldown] = useState(false);
+
+  const [visitorQr, setVisitorQr] = useState("");
   const [patrolQr, setPatrolQr] = useState("");
   const [signatureName, setSignatureName] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [workOrders, setWorkOrders] = useState<Array<{ id: string; woNumber: string; title: string; status: string }>>([]);
   const [zones, setZones] = useState<Array<{ id: string; name: string; floorLabel: string }>>([]);
 
+  // Guard Operations data
+  const [gates, setGates] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
+  const [shifts, setShifts] = useState<Array<{ id: string; shiftType: string; status: string }>>([]);
+  const [walkInName, setWalkInName] = useState("");
+  const [walkInPhone, setWalkInPhone] = useState("");
+  const [deliveryCompany, setDeliveryCompany] = useState("");
+  const [handoverNotes, setHandoverNotes] = useState("");
+  const [incidentDesc, setIncidentDesc] = useState("");
+
+  const isSecurityExperience =
+    experience === "GUARD_RECEPTION" || experience === "SUPERVISOR";
+
   const loadTasks = async () => {
-    const [woRes, hkRes] = await Promise.all([
+    const [woRes, hkRes, gRes, sRes] = await Promise.all([
       mobileRequest<Array<{ id: string; woNumber: string; title: string; status: string }>>(
         `/work-orders?propertyId=${property.id}`,
         { token, tenantId }
@@ -40,20 +58,31 @@ export function WorkforceScreen({
         `/housekeeping/zones?propertyId=${property.id}`,
         { token, tenantId }
       ).catch(() => []),
+      isSecurityExperience
+        ? mobileRequest<Array<{ id: string; name: string; code: string; status: string }>>(
+            `/security/gates?propertyId=${property.id}`,
+            { token, tenantId }
+          ).catch(() => [])
+        : Promise.resolve([]),
+      isSecurityExperience
+        ? mobileRequest<Array<{ id: string; shiftType: string; status: string }>>(
+            `/security/shifts?propertyId=${property.id}`,
+            { token, tenantId }
+          ).catch(() => [])
+        : Promise.resolve([]),
     ]);
     setWorkOrders(woRes);
     setZones(hkRes);
+    setGates(gRes);
+    setShifts(sRes);
   };
 
   useEffect(() => {
     void loadTasks();
-  }, [property.id]);
+  }, [property.id, isSecurityExperience]);
 
   const checkInGeoAttendance = async () => {
     try {
-      // Never fabricate coordinates: geo fields are only sent when the device
-      // actually produced a position fix. Otherwise the check-in is recorded
-      // as MANUAL so supervisors know it was not location-verified.
       let geoLat: number | undefined;
       let geoLng: number | undefined;
       let verificationMethod: "GEO" | "MANUAL" = "MANUAL";
@@ -123,24 +152,211 @@ export function WorkforceScreen({
     }
   };
 
-  const scanPatrol = async () => {
-    if (!patrolQr.trim()) return;
+  const verifyVisitorPassToken = async (qrToken: string, action: "CHECK_IN" | "CHECK_OUT" = "CHECK_IN") => {
+    const cleaned = qrToken.trim();
+    if (!cleaned) return;
     try {
-      const res = await enqueueOrSyncAction({
-        token,
-        tenantId,
-        actionType: "PATROL_SCAN",
-        forceOffline: offlineSim,
-        payload: {
-          qrToken: patrolQr.trim(),
-          notes: "QR Patrol scan verified on guard mobile",
-        },
-      });
+      const res = await mobileRequest<{ pass?: { visitorName: string; status: string } }>(
+        "/security/passes/scan",
+        {
+          method: "POST",
+          token,
+          tenantId,
+          body: {
+            qrToken: cleaned,
+            propertyId: property.id,
+            gateId: gates[0]?.id,
+            action,
+          },
+        }
+      );
+      setVisitorQr("");
+      setScannerMode(null);
+      setStatusMsg(
+        `${res.pass?.visitorName ?? "Visitor"}: ${action === "CHECK_IN" ? "Checked In" : "Checked Out"}`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Visitor QR verification failed");
+    }
+  };
+
+  const scanPatrolCheckpointToken = async (qrToken: string) => {
+    const cleaned = qrToken.trim();
+    if (!cleaned) return;
+    try {
+      if (offlineSim || cleaned.startsWith("F360-PTL-")) {
+        const res = await enqueueOrSyncAction({
+          token,
+          tenantId,
+          actionType: "PATROL_SCAN",
+          forceOffline: offlineSim,
+          payload: {
+            qrToken: cleaned,
+            notes: "QR Patrol scan verified on guard mobile",
+          },
+        });
+        await onQueueChanged();
+        setStatusMsg(res.queuedOffline ? "Patrol scan queued offline." : "Patrol scan synced.");
+      } else {
+        const idempotencyKey = `pat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        await mobileRequest("/security/patrols/checkpoints/scan", {
+          method: "POST",
+          token,
+          tenantId,
+          body: {
+            qrToken: cleaned,
+            status: "COMPLETED",
+            offlineCaptured: false,
+            localTimestamp: new Date().toISOString(),
+            idempotencyKey,
+          },
+        });
+        setStatusMsg(`Patrol checkpoint verified: ${cleaned}`);
+      }
       setPatrolQr("");
-      await onQueueChanged();
-      setStatusMsg(res.queuedOffline ? "Patrol scan queued offline." : "Patrol scan verified.");
+      setScannerMode(null);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Patrol scan failed");
+    }
+  };
+
+  const openCameraScanner = async (mode: "VISITOR" | "PATROL") => {
+    if (!cameraPermission?.granted) {
+      const res = await requestCameraPermission();
+      if (!res.granted) {
+        setStatusMsg("Camera permission denied — use Policy-Permitted Manual Token Fallback below.");
+        return;
+      }
+    }
+    setScannerMode(mode);
+  };
+
+  const handleBarcodeScanned = async (data: string) => {
+    if (scanCooldown || !scannerMode) return;
+    setScanCooldown(true);
+    try {
+      if (scannerMode === "VISITOR") {
+        await verifyVisitorPassToken(data, "CHECK_IN");
+      } else {
+        await scanPatrolCheckpointToken(data);
+      }
+    } finally {
+      setTimeout(() => setScanCooldown(false), 1500);
+    }
+  };
+
+  const logWalkIn = async () => {
+    if (!walkInName.trim() || walkInPhone.trim().length < 7) {
+      setStatusMsg("Enter walk-in visitor name and valid phone.");
+      return;
+    }
+    if (!gates[0]?.id) {
+      setStatusMsg("No configured gate found for this property.");
+      return;
+    }
+    try {
+      await mobileRequest("/security/walk-ins", {
+        method: "POST",
+        token,
+        tenantId,
+        body: {
+          propertyId: property.id,
+          gateId: gates[0].id,
+          visitorName: walkInName.trim(),
+          visitorPhone: walkInPhone.trim(),
+          purpose: "Gate Walk-In",
+        },
+      });
+      setWalkInName("");
+      setWalkInPhone("");
+      setStatusMsg("Walk-in visitor logged (pending host approval).");
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Walk-in registration failed");
+    }
+  };
+
+  const logDelivery = async () => {
+    if (!deliveryCompany.trim()) return;
+    try {
+      await mobileRequest("/security/deliveries", {
+        method: "POST",
+        token,
+        tenantId,
+        body: {
+          propertyId: property.id,
+          gateId: gates[0]?.id,
+          deliveryCategory: "COURIER",
+          deliveryCompany: deliveryCompany.trim(),
+        },
+      });
+      setDeliveryCompany("");
+      setStatusMsg("Delivery logged at security gate.");
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Delivery log failed");
+    }
+  };
+
+  const submitHandover = async () => {
+    if (!shifts[0]?.id) {
+      setStatusMsg("No assigned shift found to close with handover.");
+      return;
+    }
+    try {
+      await mobileRequest("/security/handovers", {
+        method: "POST",
+        token,
+        tenantId,
+        body: {
+          propertyId: property.id,
+          gateId: gates[0]?.id,
+          shiftId: shifts[0].id,
+          notes: handoverNotes.trim() || "Standard shift handover logged via mobile.",
+        },
+      });
+      setHandoverNotes("");
+      setStatusMsg("Shift handover log submitted with live open-item snapshot.");
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Handover failed");
+    }
+  };
+
+  const reportIncidentAndSos = async (isSos: boolean) => {
+    try {
+      if (isSos) {
+        await mobileRequest("/security/emergencies/sos", {
+          method: "POST",
+          token,
+          tenantId,
+          body: {
+            propertyId: property.id,
+            emergencyType: "SECURITY_THREAT",
+            locationLabel: gates[0]?.name ?? property.name,
+            message: "Guard Mobile SOS Panic Alert triggered",
+            priority: "CRITICAL",
+          },
+        });
+        setStatusMsg("SOS Emergency Alert dispatched to Control Room!");
+      } else {
+        if (incidentDesc.trim().length < 5) {
+          setStatusMsg("Enter at least 5 characters describing the incident.");
+          return;
+        }
+        await mobileRequest("/security/incidents", {
+          method: "POST",
+          token,
+          tenantId,
+          body: {
+            propertyId: property.id,
+            incidentCategory: "SUSPICIOUS_ACTIVITY",
+            priority: "HIGH",
+            description: incidentDesc.trim(),
+          },
+        });
+        setIncidentDesc("");
+        setStatusMsg("Security incident reported.");
+      }
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Action failed");
     }
   };
 
@@ -170,6 +386,23 @@ export function WorkforceScreen({
         </View>
       )}
 
+      {scannerMode && (
+        <View style={styles.card}>
+          <Text style={styles.title}>
+            Live Camera QR Scanner ({scannerMode === "VISITOR" ? "Visitor Pass" : "Patrol Checkpoint"})
+          </Text>
+          <CameraView
+            style={styles.camera}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+            onBarcodeScanned={(event) => void handleBarcodeScanned(event.data)}
+          />
+          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 10 }]} onPress={() => setScannerMode(null)}>
+            <Text style={styles.btnText}>Close Camera Scanner</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <Text style={styles.title}>Offline Field Capture Mode</Text>
@@ -188,20 +421,107 @@ export function WorkforceScreen({
         </TouchableOpacity>
       </View>
 
-      {experience === "GUARD_RECEPTION" ? (
-        <View style={styles.card}>
-          <Text style={styles.title}>Guard QR Checkpoint Patrol</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Scan or enter Checkpoint QR Token"
-            placeholderTextColor="#64748b"
-            value={patrolQr}
-            onChangeText={setPatrolQr}
-          />
-          <TouchableOpacity style={styles.primaryBtn} onPress={scanPatrol}>
-            <Text style={styles.btnText}>Verify Patrol Checkpoint</Text>
-          </TouchableOpacity>
-        </View>
+      {isSecurityExperience ? (
+        <>
+          <View style={styles.card}>
+            <Text style={styles.title}>Gate QR Verification &amp; Patrol Scanner</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+              <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => void openCameraScanner("VISITOR")}>
+                <Text style={styles.btnText}>Camera Scan Visitor QR</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={() => void openCameraScanner("PATROL")}>
+                <Text style={styles.btnText}>Camera Scan Patrol QR</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.subtitle}>Manual Token Fallback (Policy Permitted Only)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Visitor QR Token (F360P-...)"
+              placeholderTextColor="#64748b"
+              value={visitorQr}
+              onChangeText={setVisitorQr}
+            />
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+              <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => void verifyVisitorPassToken(visitorQr, "CHECK_IN")}>
+                <Text style={styles.btnText}>Check-In Pass</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={() => void verifyVisitorPassToken(visitorQr, "CHECK_OUT")}>
+                <Text style={styles.btnText}>Check-Out Pass</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Patrol Checkpoint QR (F360CP-...)"
+              placeholderTextColor="#64748b"
+              value={patrolQr}
+              onChangeText={setPatrolQr}
+            />
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => void scanPatrolCheckpointToken(patrolQr)}>
+              <Text style={styles.btnText}>Submit Patrol Checkpoint</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.title}>Walk-In &amp; Delivery Gate Log</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Walk-In Visitor Name"
+              placeholderTextColor="#64748b"
+              value={walkInName}
+              onChangeText={setWalkInName}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Walk-In Mobile"
+              placeholderTextColor="#64748b"
+              keyboardType="phone-pad"
+              value={walkInPhone}
+              onChangeText={setWalkInPhone}
+            />
+            <TouchableOpacity style={[styles.primaryBtn, { marginBottom: 10 }]} onPress={logWalkIn}>
+              <Text style={styles.btnText}>Register Walk-In (Needs Host Approval)</Text>
+            </TouchableOpacity>
+            <TextInput
+              style={styles.input}
+              placeholder="Courier / Delivery Brand"
+              placeholderTextColor="#64748b"
+              value={deliveryCompany}
+              onChangeText={setDeliveryCompany}
+            />
+            <TouchableOpacity style={styles.secondaryBtn} onPress={logDelivery}>
+              <Text style={styles.btnText}>Log Incoming Delivery</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.title}>Shift Handover, Incident &amp; Guard SOS</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Shift Handover Notes"
+              placeholderTextColor="#64748b"
+              value={handoverNotes}
+              onChangeText={setHandoverNotes}
+            />
+            <TouchableOpacity style={[styles.secondaryBtn, { marginBottom: 10 }]} onPress={submitHandover}>
+              <Text style={styles.btnText}>Submit Shift Handover ({shifts.length} shifts)</Text>
+            </TouchableOpacity>
+            <TextInput
+              style={styles.input}
+              placeholder="Incident description..."
+              placeholderTextColor="#64748b"
+              value={incidentDesc}
+              onChangeText={setIncidentDesc}
+            />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => void reportIncidentAndSos(false)}>
+                <Text style={styles.btnText}>Report Incident</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.sosBtn, { flex: 1 }]} onPress={() => void reportIncidentAndSos(true)}>
+                <Text style={styles.btnText}>TRIGGER SOS</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </>
       ) : (
         <View style={styles.card}>
           <Text style={styles.title}>Assigned Work Orders ({workOrders.length}) &amp; HK Zones ({zones.length})</Text>
@@ -235,8 +555,10 @@ const styles = StyleSheet.create({
   title: { color: "#f8fafc", fontSize: 16, fontWeight: "700", marginBottom: 6 },
   subtitle: { color: "#94a3b8", fontSize: 13, marginBottom: 10 },
   input: { backgroundColor: "#0b1120", color: "#f8fafc", borderWidth: 1, borderColor: "#334155", borderRadius: 8, padding: 10, marginBottom: 10 },
+  camera: { height: 220, borderRadius: 10, overflow: "hidden" },
   primaryBtn: { backgroundColor: "#0f766e", borderRadius: 8, padding: 11, alignItems: "center" },
   secondaryBtn: { backgroundColor: "#1d4ed8", borderRadius: 8, padding: 10, alignItems: "center" },
+  sosBtn: { backgroundColor: "#b91c1c", borderRadius: 8, padding: 11, alignItems: "center" },
   smallBtn: { backgroundColor: "#0f766e", borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
   btnText: { color: "#ffffff", fontWeight: "700", fontSize: 13 },
   notice: { backgroundColor: "#064e3b", borderRadius: 8, padding: 10 },

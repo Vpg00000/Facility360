@@ -77,6 +77,11 @@ import { SearchService } from "./modules/search/search.service";
 import { TasksController } from "./modules/tasks/tasks.controller";
 import { TasksService } from "./modules/tasks/tasks.service";
 import { RealtimeController } from "./modules/realtime/realtime.controller";
+import { SecurityAuditHelper } from "./modules/security-operations/security-audit.helper";
+import { VisitorPassService } from "./modules/security-operations/visitor-pass.service";
+import { GuardPatrolService } from "./modules/security-operations/guard-patrol.service";
+import { IncidentEmergencyService } from "./modules/security-operations/incident-emergency.service";
+import { SecurityOperationsController } from "./modules/security-operations/security-operations.controller";
 
 @Module({
   imports: [
@@ -110,6 +115,7 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     HousekeepingController,
     WorkforceController,
     OperationsSecurityController,
+    SecurityOperationsController,
     WorkplaceController,
     ProcurementController,
     FinanceController,
@@ -152,6 +158,10 @@ import { RealtimeController } from "./modules/realtime/realtime.controller";
     HousekeepingService,
     WorkforceService,
     OperationsSecurityService,
+    SecurityAuditHelper,
+    VisitorPassService,
+    GuardPatrolService,
+    IncidentEmergencyService,
     WorkplaceService,
     ProcurementService,
     FinanceService,

@@ -53,6 +53,9 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO facility360_worker;
 REVOKE UPDATE, DELETE ON TABLE "audit_logs" FROM facility360_app, facility360_worker;
 REVOKE UPDATE, DELETE ON TABLE "login_audit_logs" FROM facility360_app, facility360_worker;
 REVOKE UPDATE, DELETE ON TABLE "organisation_lifecycle_events" FROM facility360_app, facility360_worker;
+REVOKE UPDATE, DELETE ON TABLE "occupancy_audit_events" FROM facility360_app, facility360_worker;
+REVOKE UPDATE, DELETE ON TABLE "security_audit_events" FROM facility360_app, facility360_worker;
+REVOKE UPDATE, DELETE ON TABLE "incident_timeline" FROM facility360_app, facility360_worker;
 
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO facility360_app;

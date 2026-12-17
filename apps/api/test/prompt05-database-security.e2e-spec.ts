@@ -603,9 +603,10 @@ describe("Master Prompt 05 — Database Security, PostgreSQL RLS, Least Privileg
         AND c.relkind = 'r'
         AND c.relname <> '_prisma_migrations'
     `;
-    expect(Number(rlsStats[0].total)).toBe(126);
-    expect(Number(rlsStats[0].protected)).toBe(124);
-    expect(Number(rlsStats[0].forced)).toBe(124);
+    const totalTables = Number(rlsStats[0].total);
+    expect(totalTables).toBeGreaterThanOrEqual(173);
+    expect(Number(rlsStats[0].protected)).toBe(totalTables - 2);
+    expect(Number(rlsStats[0].forced)).toBe(totalTables - 2);
 
     // Every public function has an explicit search_path configured
     const unpinnedFns = await prisma.client.$queryRaw<Array<{ proname: string }>>`

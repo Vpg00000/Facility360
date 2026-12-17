@@ -25,14 +25,29 @@ export function CustomerScreen({
   const [complaintTitle, setComplaintTitle] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [visitors, setVisitors] = useState<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>([]);
+  const [secPasses, setSecPasses] = useState<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>([]);
+  const [walkIns, setWalkIns] = useState<Array<{ id: string; visitorName: string; visitorPhone: string; approvalStatus: string }>>([]);
+  const [deliveries, setDeliveries] = useState<Array<{ id: string; deliveryCompany: string | null; deliveryCategory: string; status: string; handoverOtp: string | null }>>([]);
   const [complaints, setComplaints] = useState<Array<{ id: string; ticketNumber: string; title: string; status: string }>>([]);
   const [desks, setDesks] = useState<Array<{ id: string; deskCode: string }>>([]);
   const [rooms, setRooms] = useState<Array<{ id: string; name: string; capacity: number }>>([]);
 
   const loadData = async () => {
-    const [vRes, cRes] = await Promise.all([
+    const [vRes, spRes, wRes, dRes, cRes] = await Promise.all([
       mobileRequest<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>(
         `/visitors?propertyId=${property.id}`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>(
+        `/security/passes?propertyId=${property.id}`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<Array<{ id: string; visitorName: string; visitorPhone: string; approvalStatus: string }>>(
+        `/security/walk-ins?propertyId=${property.id}`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<Array<{ id: string; deliveryCompany: string | null; deliveryCategory: string; status: string; handoverOtp: string | null }>>(
+        `/security/deliveries?propertyId=${property.id}`,
         { token, tenantId }
       ).catch(() => []),
       mobileRequest<Array<{ id: string; ticketNumber: string; title: string; status: string }>>(
@@ -41,6 +56,9 @@ export function CustomerScreen({
       ).catch(() => []),
     ]);
     setVisitors(vRes);
+    setSecPasses(spRes);
+    setWalkIns(wRes);
+    setDeliveries(dRes);
     setComplaints(cRes);
 
     if (isOfficeUser) {
@@ -69,7 +87,7 @@ export function CustomerScreen({
       return;
     }
     try {
-      const res = await mobileRequest<{ qrToken: string }>("/visitors", {
+      const res = await mobileRequest<{ qrToken: string }>("/security/passes", {
         method: "POST",
         token,
         tenantId,
@@ -84,10 +102,40 @@ export function CustomerScreen({
       });
       setVisitorName("");
       setVisitorPhone("");
-      setStatusMsg(`QR Pass generated: ${res.qrToken}`);
+      setStatusMsg(`Signed QR Pass generated: ${res.qrToken}`);
       await loadData();
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Failed to invite visitor");
+    }
+  };
+
+  const decideWalkIn = async (walkInId: string, decision: "APPROVED" | "REJECTED") => {
+    try {
+      await mobileRequest(`/security/walk-ins/${walkInId}/decision`, {
+        method: "POST",
+        token,
+        tenantId,
+        body: { decision },
+      });
+      setStatusMsg(`Walk-in visitor ${decision.toLowerCase()}.`);
+      await loadData();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Walk-in decision failed");
+    }
+  };
+
+  const actDelivery = async (deliveryId: string, action: "APPROVE_HANDOVER" | "REFUSE") => {
+    try {
+      await mobileRequest(`/security/deliveries/${deliveryId}/action`, {
+        method: "POST",
+        token,
+        tenantId,
+        body: { action, ...(action === "REFUSE" ? { reason: "Refused via mobile app" } : {}) },
+      });
+      setStatusMsg(action === "APPROVE_HANDOVER" ? "Delivery handover approved." : "Delivery refused.");
+      await loadData();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Delivery action failed");
     }
   };
 
@@ -115,17 +163,19 @@ export function CustomerScreen({
 
   const triggerSos = async () => {
     try {
-      await mobileRequest("/operations-security/sos", {
+      await mobileRequest("/security/emergencies/sos", {
         method: "POST",
         token,
         tenantId,
         body: {
           propertyId: property.id,
+          emergencyType: "SECURITY_THREAT",
           locationLabel: property.name,
           message: "Emergency SOS triggered from FACILITY360 Customer Mobile App",
+          priority: "CRITICAL",
         },
       });
-      setStatusMsg("SOS Alert escalated to site security & property supervisor.");
+      setStatusMsg("SOS Emergency Alert dispatched to Control Room & responders.");
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Failed to send SOS");
     }
@@ -179,9 +229,62 @@ export function CustomerScreen({
         <TouchableOpacity style={styles.primaryBtn} onPress={inviteVisitor}>
           <Text style={styles.btnText}>Generate Visitor QR Pass</Text>
         </TouchableOpacity>
-        {visitors.slice(0, 4).map((v) => (
-          <Text key={v.id} style={styles.rowText}>• {v.visitorName} — {v.status} ({v.qrToken})</Text>
+        {secPasses.slice(0, 4).map((p) => (
+          <Text key={p.id} style={styles.rowText}>• {p.visitorName} — {p.status} ({p.qrToken})</Text>
         ))}
+        {visitors.slice(0, 2).map((v) => (
+          <Text key={v.id} style={styles.rowText}>• [Legacy] {v.visitorName} — {v.status}</Text>
+        ))}
+        {walkIns.filter((w) => w.approvalStatus === "PENDING").slice(0, 3).map((w) => (
+          <View key={w.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
+            <Text style={styles.rowText}>Walk-In: {w.visitorName} ({w.visitorPhone})</Text>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              <TouchableOpacity style={[styles.primaryBtn, { paddingHorizontal: 10, paddingVertical: 5, marginBottom: 0 }]} onPress={() => void decideWalkIn(w.id, "APPROVED")}>
+                <Text style={styles.btnText}>Approve</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.sosBtn, { paddingHorizontal: 10, paddingVertical: 5 }]} onPress={() => void decideWalkIn(w.id, "REJECTED")}>
+                <Text style={styles.btnText}>Reject</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Deliveries &amp; Parcel OTP</Text>
+        {deliveries.length === 0 ? (
+          <Text style={styles.subtitle}>No active deliveries at gate.</Text>
+        ) : (
+          deliveries.slice(0, 4).map((d) => (
+            <View key={d.id} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowText}>
+                  • {d.deliveryCompany ?? d.deliveryCategory} [{d.status}]
+                </Text>
+                {d.handoverOtp && d.handoverOtp !== "OTP_PROTECTED" && (
+                  <Text style={{ ...styles.rowText, color: "#a7f3d0", fontWeight: "600" }}>
+                    Handover OTP: {d.handoverOtp}
+                  </Text>
+                )}
+                {d.requireOtp && (!d.handoverOtp || d.handoverOtp === "OTP_PROTECTED") && (
+                  <Text style={{ ...styles.rowText, color: "#fbbf24" }}>
+                    Awaiting OTP for handover...
+                  </Text>
+                )}
+              </View>
+              {["ARRIVED", "NOTIFIED", "IN_HOLDING", "APPROVED_HANDOVER"].includes(d.status) && (
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <TouchableOpacity style={[styles.primaryBtn, { paddingHorizontal: 10, paddingVertical: 5, marginBottom: 0 }]} onPress={() => void actDelivery(d.id, "APPROVE_HANDOVER")}>
+                    <Text style={styles.btnText}>Approve Handover</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.sosBtn, { paddingHorizontal: 10, paddingVertical: 5 }]} onPress={() => void actDelivery(d.id, "REFUSE")}>
+                    <Text style={styles.btnText}>Refuse</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          ))
+        )}
       </View>
 
       <View style={styles.card}>

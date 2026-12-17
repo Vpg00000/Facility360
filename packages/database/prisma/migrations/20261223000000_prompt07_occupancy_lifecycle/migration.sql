@@ -489,7 +489,7 @@ DECLARE
 BEGIN
     FOR occ IN SELECT * FROM "property_occupancies" WHERE "is_active" = true LOOP
         -- Get user profile
-        SELECT "fullName" INTO user_profile FROM "user_profiles" WHERE "user_id" = occ."user_id" LIMIT 1;
+        SELECT "full_name" INTO user_profile FROM "user_profiles" WHERE "user_id" = occ."user_id" LIMIT 1;
         
         -- Check if person already linked to this user
         SELECT "person_id" INTO new_person_id FROM "person_user_accounts" WHERE "user_id" = occ."user_id" LIMIT 1;
@@ -498,7 +498,7 @@ BEGIN
             -- Create new person
             new_person_id := gen_random_uuid();
             INSERT INTO "people" ("id", "tenant_id", "full_name", "status", "created_at", "updated_at")
-            VALUES (new_person_id, occ."tenant_id", COALESCE(user_profile."fullName", 'Unknown'), 'ACTIVE', NOW(), NOW());
+            VALUES (new_person_id, occ."tenant_id", COALESCE(user_profile."full_name", 'Unknown'), 'ACTIVE'::"PersonStatus", NOW(), NOW());
             
             -- Link to user account
             INSERT INTO "person_user_accounts" ("id", "person_id", "user_id", "linked_by", "is_primary")
@@ -531,12 +531,12 @@ BEGIN
             CASE occ."occupancy_role"
                 WHEN 'OWNER' THEN 'OWNER_OCCUPANT'
                 WHEN 'TENANT' THEN 'TENANT_OCCUPANT'
-                WHEN 'RESIDENT' THEN 'RESIDENT'
+                WHEN 'RESIDENT' THEN 'TENANT_OCCUPANT'
                 WHEN 'FAMILY_MEMBER' THEN 'FAMILY_MEMBER'
                 WHEN 'OFFICE_EMPLOYEE' THEN 'COMPANY_EMPLOYEE'
                 ELSE 'OTHER'
-            END,
-            'ACTIVE',
+            END::"OccupancyCategory",
+            'ACTIVE'::"OccupancyStatusDetail",
             true,
             occ."move_in_date",
             occ."user_id",
@@ -546,7 +546,7 @@ BEGIN
         -- Create household if doesn't exist
         IF NOT EXISTS (SELECT 1 FROM "households" WHERE "tenant_id" = occ."tenant_id" AND "unit_id" = occ."unit_id") THEN
             INSERT INTO "households" ("id", "tenant_id", "property_id", "unit_id", "name", "status", "primary_contact_id", "created_by", "created_at", "updated_at")
-            VALUES (gen_random_uuid(), occ."tenant_id", occ."property_id", occ."unit_id", 'Household ' || occ."unit_id", 'ACTIVE', new_person_id, occ."user_id", NOW(), NOW());
+            VALUES (gen_random_uuid(), occ."tenant_id", occ."property_id", occ."unit_id", 'Household ' || occ."unit_id", 'ACTIVE'::"HouseholdStatus", new_person_id, occ."user_id", NOW(), NOW());
         END IF;
         
         -- Add person to household

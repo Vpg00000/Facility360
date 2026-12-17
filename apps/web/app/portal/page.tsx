@@ -32,6 +32,7 @@ const RESIDENTIAL_NAV: NavItem[] = [
   { id: "home", label: "My Dashboard", icon: <Home size={16} /> },
   { id: "feed", label: "Community Feed", icon: <Sparkles size={16} /> },
   { id: "visitors", label: "Visitor Passes", icon: <QrCode size={16} /> },
+  { id: "security", label: "Safety & SOS", icon: <ShieldAlert size={16} /> },
   { id: "complaints", label: "My Complaints", icon: <MessageSquareWarning size={16} /> },
   { id: "dues", label: "Dues & Receipts", icon: <CreditCard size={16} /> },
   { id: "amenities", label: "Amenities & Events", icon: <Calendar size={16} /> },
@@ -45,6 +46,7 @@ const OFFICE_NAV: NavItem[] = [
   { id: "parking-req", label: "Parking & Office Requests", icon: <Car size={16} /> },
   { id: "directory", label: "Office Directory", icon: <Users size={16} /> },
   { id: "visitors", label: "Guest Invites", icon: <QrCode size={16} /> },
+  { id: "security", label: "Safety & SOS", icon: <ShieldAlert size={16} /> },
   { id: "complaints", label: "Facility Helpdesk", icon: <MessageSquareWarning size={16} /> },
   { id: "notices", label: "Office Notices", icon: <Megaphone size={16} /> },
 ];
@@ -122,6 +124,12 @@ export default function OccupantPortalPage() {
 
   // Forms
   const [visForm, setVisForm] = useState({ visitorName: "", visitorPhone: "", purpose: "Guest Visit" });
+  const [secPasses, setSecPasses] = useState<Array<{ id: string; visitorName: string; visitorPhone: string | null; purpose: string; qrToken: string; status: string; validTo: string }>>([]);
+  const [secWalkIns, setSecWalkIns] = useState<Array<{ id: string; visitorName: string; visitorPhone: string; purpose: string; approvalStatus: string; visitStatus: string }>>([]);
+  const [secDeliveries, setSecDeliveries] = useState<Array<{ id: string; deliveryCategory: string; deliveryCompany: string | null; status: string; requireOtp: boolean }>>([]);
+  const [secIncidents, setSecIncidents] = useState<Array<{ id: string; incidentNumber: string; incidentCategory: string; priority: string; status: string; description: string }>>([]);
+  const [secIncidentForm, setSecIncidentForm] = useState({ incidentCategory: "SUSPICIOUS_ACTIVITY", priority: "MEDIUM", description: "" });
+  const [sosForm, setSosForm] = useState({ emergencyType: "SECURITY_THREAT", locationLabel: "", message: "" });
   const [cmpForm, setCmpForm] = useState({ title: "", description: "", priority: "MEDIUM" });
   const [bookForm, setBookForm] = useState({
     amenityId: "",
@@ -169,6 +177,10 @@ export default function OccupantPortalPage() {
         reqRes,
         dirRes,
         anRes,
+        spRes,
+        swRes,
+        sdRes,
+        siRes,
       ] = await Promise.all([
         apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }).catch(() => []),
@@ -186,6 +198,10 @@ export default function OccupantPortalPage() {
         hasWorkplace ? apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         hasWorkplace ? apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         hasWorkplace ? apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }).catch(() => null) : Promise.resolve(null),
+        apiRequest<typeof secPasses>(`/security/passes${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secWalkIns>(`/security/walk-ins${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secDeliveries>(`/security/deliveries${q}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secIncidents>(`/security/incidents${q}`, { token, tenantId }).catch(() => []),
       ]);
 
       setVisitors(visRes);
@@ -208,6 +224,10 @@ export default function OccupantPortalPage() {
       setWorkplaceRequests(reqRes);
       setDirectory(dirRes);
       setWpAnalytics(anRes);
+      setSecPasses(spRes);
+      setSecWalkIns(swRes);
+      setSecDeliveries(sdRes);
+      setSecIncidents(siRes);
 
       try {
         const billRes = await apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId });
@@ -386,12 +406,12 @@ export default function OccupantPortalPage() {
       {tab === "visitors" && (
         <>
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>Pre-Register Visitor (Instant QR Pass)</h3>
+            <h3 style={{ marginTop: 0 }}>Pre-Register Visitor (Signed Cryptographic QR Pass)</h3>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void runAction(async () => {
-                  await apiRequest("/visitors", {
+                  await apiRequest("/security/passes", {
                     method: "POST",
                     token,
                     tenantId,
@@ -404,7 +424,7 @@ export default function OccupantPortalPage() {
                     },
                   });
                   setVisForm({ visitorName: "", visitorPhone: "", purpose: "Guest Visit" });
-                }, "Visitor QR pass generated!");
+                }, "Signed Visitor QR pass generated!");
               }}
               style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}
             >
@@ -416,21 +436,209 @@ export default function OccupantPortalPage() {
           </div>
 
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>My Visitor Invitations</h3>
+            <h3 style={{ marginTop: 0 }}>Signed Visitor Passes</h3>
             <ResponsiveTable
-              rows={visitors}
+              rows={secPasses}
               highlightId={recordId}
               rowKey={(v) => v.id}
-              emptyMessage="No visitor passes issued yet."
+              emptyMessage="No signed visitor passes issued yet."
               columns={[
                 { key: "visitor", label: "Visitor", primary: true, render: (v) => <strong>{v.visitorName}</strong> },
                 { key: "purpose", label: "Purpose", render: (v) => v.purpose },
-                { key: "qr", label: "QR Pass Token", render: (v) => <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{v.qrToken}</span> },
+                { key: "qr", label: "QR Pass Token", render: (v) => <span style={{ fontFamily: "monospace", color: "var(--accent)", fontSize: 12, wordBreak: "break-all", overflowWrap: "anywhere" }}>{v.qrToken}</span> },
                 { key: "status", label: "Status", render: (v) => <span className="badge badge-trial">{v.status}</span> },
+                {
+                  key: "cancel",
+                  label: "Action",
+                  render: (v) =>
+                    ["APPROVED", "PENDING_APPROVAL", "DRAFT"].includes(v.status) ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          void runAction(
+                            () => apiRequest(`/security/passes/${v.id}/cancel`, { method: "POST", token, tenantId, body: { reason: "Cancelled by host" } }),
+                            "Visitor pass cancelled."
+                          )
+                        }
+                      >
+                        Cancel
+                      </button>
+                    ) : null,
+                },
               ]}
             />
           </div>
+
+          {secWalkIns.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Gate Walk-In Requests</h3>
+              <ResponsiveTable
+                rows={secWalkIns}
+                rowKey={(w) => w.id}
+                emptyMessage="No walk-in approvals pending."
+                columns={[
+                  { key: "visitor", label: "Visitor", primary: true, render: (w) => <strong>{w.visitorName}</strong> },
+                  { key: "phone", label: "Phone", render: (w) => w.visitorPhone },
+                  { key: "approval", label: "Approval", render: (w) => <span className="badge">{w.approvalStatus}</span> },
+                  {
+                    key: "act",
+                    label: "Decision",
+                    render: (w) =>
+                      w.approvalStatus === "PENDING" ? (
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/security/walk-ins/${w.id}/decision`, { method: "POST", token, tenantId, body: { decision: "APPROVED" } }), "Walk-in approved.")}>Approve</button>
+                          <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/security/walk-ins/${w.id}/decision`, { method: "POST", token, tenantId, body: { decision: "REJECTED", reason: "Declined by resident" } }), "Walk-in rejected.")}>Reject</button>
+                        </div>
+                      ) : (
+                        <span>{w.visitStatus}</span>
+                      ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+
+          {secDeliveries.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Deliveries &amp; Parcels</h3>
+              <ResponsiveTable
+                rows={secDeliveries}
+                rowKey={(d) => d.id}
+                emptyMessage="No deliveries waiting."
+                columns={[
+                  { key: "co", label: "Delivery", primary: true, render: (d) => <strong>{d.deliveryCompany ?? d.deliveryCategory}</strong> },
+                  { key: "status", label: "Status", render: (d) => <span className="badge">{d.status}</span> },
+                  {
+                    key: "act",
+                    label: "Action",
+                    render: (d) =>
+                      ["ARRIVED", "NOTIFIED", "IN_HOLDING"].includes(d.status) ? (
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/security/deliveries/${d.id}/action`, { method: "POST", token, tenantId, body: { action: "APPROVE_HANDOVER" } }), "Handover approved for gate.")}>Approve Gate Handover</button>
+                          <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/security/deliveries/${d.id}/action`, { method: "POST", token, tenantId, body: { action: "REFUSE", reason: "Refused by occupant" } }), "Delivery refused.")}>Refuse</button>
+                        </div>
+                      ) : null,
+                  },
+                ]}
+              />
+            </div>
+          )}
+
+          {visitors.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Legacy Visitor Invitations</h3>
+              <ResponsiveTable
+                rows={visitors}
+                highlightId={recordId}
+                rowKey={(v) => v.id}
+                emptyMessage="No legacy visitor passes issued yet."
+                columns={[
+                  { key: "visitor", label: "Visitor", primary: true, render: (v) => <strong>{v.visitorName}</strong> },
+                  { key: "purpose", label: "Purpose", render: (v) => v.purpose },
+                  { key: "qr", label: "QR Pass Token", render: (v) => <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{v.qrToken}</span> },
+                  { key: "status", label: "Status", render: (v) => <span className="badge badge-trial">{v.status}</span> },
+                ]}
+              />
+            </div>
+          )}
         </>
+      )}
+
+      {tab === "security" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="grid-split">
+            <div className="card" style={{ borderColor: "var(--danger)" }}>
+              <h3 style={{ marginTop: 0, color: "var(--danger)" }}>Trigger Emergency SOS</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/security/emergencies/sos", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        emergencyType: sosForm.emergencyType,
+                        locationLabel: sosForm.locationLabel || (myUnits[0]?.unit.unitNumber ? `Unit ${myUnits[0].unit.unitNumber}` : "Occupant Location"),
+                        message: sosForm.message,
+                        priority: "CRITICAL",
+                      },
+                    });
+                    setSosForm({ ...sosForm, message: "" });
+                  }, "Emergency SOS dispatched to security control room!");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <select className="select" value={sosForm.emergencyType} onChange={(e) => setSosForm({ ...sosForm, emergencyType: e.target.value })}>
+                  <option value="SECURITY_THREAT">Security Threat</option>
+                  <option value="MEDICAL">Medical Emergency</option>
+                  <option value="FIRE">Fire / Smoke</option>
+                  <option value="SAFETY_HAZARD">Safety Hazard</option>
+                </select>
+                <input className="input" placeholder="Location (e.g. Tower A Unit 302)" value={sosForm.locationLabel} onChange={(e) => setSosForm({ ...sosForm, locationLabel: e.target.value })} />
+                <input className="input" placeholder="Emergency message" required value={sosForm.message} onChange={(e) => setSosForm({ ...sosForm, message: e.target.value })} />
+                <button type="submit" className="btn btn-sm" style={{ background: "var(--danger)", color: "#fff" }} disabled={!activePropId}>
+                  Send Emergency SOS
+                </button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Report Security Incident</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/security/incidents", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        unitId: activeUnitId || undefined,
+                        ...secIncidentForm,
+                      },
+                    });
+                    setSecIncidentForm({ ...secIncidentForm, description: "" });
+                  }, "Security incident submitted.");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <select className="select" value={secIncidentForm.incidentCategory} onChange={(e) => setSecIncidentForm({ ...secIncidentForm, incidentCategory: e.target.value })}>
+                  <option value="SUSPICIOUS_ACTIVITY">Suspicious Activity</option>
+                  <option value="UNAUTHORISED_ENTRY">Unauthorised Entry</option>
+                  <option value="LOST_PROPERTY">Lost Property</option>
+                  <option value="VEHICLE_INCIDENT">Vehicle Incident</option>
+                  <option value="SAFETY_INCIDENT">Safety Incident</option>
+                </select>
+                <select className="select" value={secIncidentForm.priority} onChange={(e) => setSecIncidentForm({ ...secIncidentForm, priority: e.target.value })}>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HIGH">High</option>
+                  <option value="CRITICAL">Critical</option>
+                </select>
+                <textarea className="input" placeholder="Describe the security concern..." required value={secIncidentForm.description} onChange={(e) => setSecIncidentForm({ ...secIncidentForm, description: e.target.value })} />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!activePropId}>Submit Security Incident</button>
+              </form>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>My Reported Security Incidents</h3>
+            <ResponsiveTable
+              rows={secIncidents}
+              rowKey={(i) => i.id}
+              emptyMessage="No security incidents reported by your account."
+              columns={[
+                { key: "num", label: "Incident", primary: true, render: (i) => <strong>{i.incidentNumber}</strong> },
+                { key: "cat", label: "Category", render: (i) => i.incidentCategory },
+                { key: "prio", label: "Priority", render: (i) => <span className="badge badge-warn">{i.priority}</span> },
+                { key: "status", label: "Status", render: (i) => <span className="badge">{i.status}</span> },
+              ]}
+            />
+          </div>
+        </div>
       )}
 
       {tab === "complaints" && (

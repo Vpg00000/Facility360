@@ -10,25 +10,45 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
   AddHouseholdMemberInput,
+  addHouseholdMemberSchema,
   CreateFamilyRelationshipInput,
+  createFamilyRelationshipSchema,
   CreateGuardianRelationshipInput,
+  createGuardianRelationshipSchema,
   CreateHouseholdInput,
+  createHouseholdSchema,
   CreateMoveRequestInput,
+  createMoveRequestSchema,
   CreateOccupancyInput,
+  createOccupancySchema,
   CreateOwnershipInput,
+  createOwnershipSchema,
   CreateOwnerRepresentativeInput,
+  createOwnerRepresentativeSchema,
   CreatePersonIdentityReferenceInput,
+  createPersonIdentityReferenceSchema,
   CreatePersonInput,
+  createPersonSchema,
   CreateTenancyInput,
+  createTenancySchema,
   UpdateHouseholdInput,
+  updateHouseholdSchema,
   UpdateHouseholdMemberInput,
+  updateHouseholdMemberSchema,
   UpdateMoveRequestInput,
+  updateMoveRequestSchema,
   UpdateOccupancyInput,
+  updateOccupancySchema,
   UpdateOwnerRepresentativeInput,
+  updateOwnerRepresentativeSchema,
   UpdateOwnershipInput,
+  updateOwnershipSchema,
   UpdatePersonInput,
+  updatePersonSchema,
   UpdateTenancyInput,
+  updateTenancySchema,
   VerifyPersonIdentityReferenceInput,
+  verifyPersonIdentityReferenceSchema,
 } from "@facility360/validation";
 import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
@@ -48,7 +68,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("people")
   async createPerson(
-    @Body(new ZodValidationPipe(CreatePersonInput)) body: CreatePersonInput,
+    @Body(new ZodValidationPipe(createPersonSchema)) body: CreatePersonInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createPerson(user, body);
@@ -58,9 +78,9 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("people")
   async listPeople(
+    @CurrentUser() user: ServerAuthContext,
     @Query("status") status?: string,
-    @Query("search") search?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("search") search?: string
   ) {
     const data = await this.occupancyService.listPeople(user, { status: status as any, search });
     return { success: true, data };
@@ -80,7 +100,7 @@ export class OccupancyLifecycleController {
   @Post("people/:personId")
   async updatePerson(
     @Param("personId") personId: string,
-    @Body(new ZodValidationPipe(UpdatePersonInput)) body: UpdatePersonInput,
+    @Body(new ZodValidationPipe(updatePersonSchema)) body: UpdatePersonInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updatePerson(user, personId, body);
@@ -102,7 +122,7 @@ export class OccupancyLifecycleController {
   @Post("people/:personId/identities")
   async addPersonIdentityReference(
     @Param("personId") personId: string,
-    @Body(new ZodValidationPipe(CreatePersonIdentityReferenceInput)) body: CreatePersonIdentityReferenceInput,
+    @Body(new ZodValidationPipe(createPersonIdentityReferenceSchema)) body: CreatePersonIdentityReferenceInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.addPersonIdentityReference(user, { ...body, personId });
@@ -113,7 +133,7 @@ export class OccupancyLifecycleController {
   @Post("identities/:identityId/verify")
   async verifyPersonIdentityReference(
     @Param("identityId") identityId: string,
-    @Body(new ZodValidationPipe(VerifyPersonIdentityReferenceInput)) body: VerifyPersonIdentityReferenceInput,
+    @Body(new ZodValidationPipe(verifyPersonIdentityReferenceSchema)) body: VerifyPersonIdentityReferenceInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.verifyPersonIdentityReference(user, identityId, body);
@@ -127,7 +147,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("households")
   async createHousehold(
-    @Body(new ZodValidationPipe(CreateHouseholdInput)) body: CreateHouseholdInput,
+    @Body(new ZodValidationPipe(createHouseholdSchema)) body: CreateHouseholdInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createHousehold(user, body);
@@ -137,9 +157,9 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("households")
   async listHouseholds(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
-    @Query("unitId") unitId?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("unitId") unitId?: string
   ) {
     const data = await this.occupancyService.listHouseholds(user, propertyId, unitId);
     return { success: true, data };
@@ -159,7 +179,7 @@ export class OccupancyLifecycleController {
   @Post("households/:householdId")
   async updateHousehold(
     @Param("householdId") householdId: string,
-    @Body(new ZodValidationPipe(UpdateHouseholdInput)) body: UpdateHouseholdInput,
+    @Body(new ZodValidationPipe(updateHouseholdSchema)) body: UpdateHouseholdInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateHousehold(user, householdId, body);
@@ -170,7 +190,7 @@ export class OccupancyLifecycleController {
   @Post("households/:householdId/members")
   async addHouseholdMember(
     @Param("householdId") householdId: string,
-    @Body(new ZodValidationPipe(AddHouseholdMemberInput)) body: AddHouseholdMemberInput,
+    @Body(new ZodValidationPipe(addHouseholdMemberSchema)) body: AddHouseholdMemberInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.addHouseholdMember(user, householdId, body);
@@ -182,7 +202,7 @@ export class OccupancyLifecycleController {
   async updateHouseholdMember(
     @Param("householdId") householdId: string,
     @Param("personId") personId: string,
-    @Body(new ZodValidationPipe(UpdateHouseholdMemberInput)) body: UpdateHouseholdMemberInput,
+    @Body(new ZodValidationPipe(updateHouseholdMemberSchema)) body: UpdateHouseholdMemberInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateHouseholdMember(user, householdId, personId, body);
@@ -208,7 +228,7 @@ export class OccupancyLifecycleController {
   @Post("people/:personId/family")
   async createFamilyRelationship(
     @Param("personId") personId: string,
-    @Body(new ZodValidationPipe(CreateFamilyRelationshipInput)) body: CreateFamilyRelationshipInput,
+    @Body(new ZodValidationPipe(createFamilyRelationshipSchema)) body: CreateFamilyRelationshipInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createFamilyRelationship(user, { ...body, personId });
@@ -219,7 +239,7 @@ export class OccupancyLifecycleController {
   @Post("people/:personId/guardian")
   async createGuardianRelationship(
     @Param("personId") personId: string,
-    @Body(new ZodValidationPipe(CreateGuardianRelationshipInput)) body: CreateGuardianRelationshipInput,
+    @Body(new ZodValidationPipe(createGuardianRelationshipSchema)) body: CreateGuardianRelationshipInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createGuardianRelationship(user, { ...body, personId });
@@ -233,7 +253,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("tenancies")
   async createTenancy(
-    @Body(new ZodValidationPipe(CreateTenancyInput)) body: CreateTenancyInput,
+    @Body(new ZodValidationPipe(createTenancySchema)) body: CreateTenancyInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createTenancy(user, body);
@@ -243,9 +263,9 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("tenancies")
   async listTenancies(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
-    @Query("status") status?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("status") status?: string
   ) {
     const data = await this.occupancyService.listTenancies(user, { propertyId, status: status as any });
     return { success: true, data };
@@ -265,7 +285,7 @@ export class OccupancyLifecycleController {
   @Post("tenancies/:tenancyId")
   async updateTenancy(
     @Param("tenancyId") tenancyId: string,
-    @Body(new ZodValidationPipe(UpdateTenancyInput)) body: UpdateTenancyInput,
+    @Body(new ZodValidationPipe(updateTenancySchema)) body: UpdateTenancyInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateTenancy(user, tenancyId, body);
@@ -289,7 +309,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("ownerships")
   async createOwnership(
-    @Body(new ZodValidationPipe(CreateOwnershipInput)) body: CreateOwnershipInput,
+    @Body(new ZodValidationPipe(createOwnershipSchema)) body: CreateOwnershipInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createOwnership(user, body);
@@ -299,10 +319,10 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("ownerships")
   async listOwnerships(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
     @Query("personId") personId?: string,
-    @Query("isCurrent") isCurrent?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("isCurrent") isCurrent?: string
   ) {
     const data = await this.occupancyService.listOwnerships(user, {
       propertyId,
@@ -326,7 +346,7 @@ export class OccupancyLifecycleController {
   @Post("ownerships/:ownershipId")
   async updateOwnership(
     @Param("ownershipId") ownershipId: string,
-    @Body(new ZodValidationPipe(UpdateOwnershipInput)) body: UpdateOwnershipInput,
+    @Body(new ZodValidationPipe(updateOwnershipSchema)) body: UpdateOwnershipInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateOwnership(user, ownershipId, body);
@@ -337,7 +357,7 @@ export class OccupancyLifecycleController {
   @Post("ownerships/:ownershipId/representatives")
   async createOwnerRepresentative(
     @Param("ownershipId") ownershipId: string,
-    @Body(new ZodValidationPipe(CreateOwnerRepresentativeInput)) body: CreateOwnerRepresentativeInput,
+    @Body(new ZodValidationPipe(createOwnerRepresentativeSchema)) body: CreateOwnerRepresentativeInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createOwnerRepresentative(user, { ...body, ownershipId });
@@ -348,7 +368,7 @@ export class OccupancyLifecycleController {
   @Post("representatives/:representativeId")
   async updateOwnerRepresentative(
     @Param("representativeId") representativeId: string,
-    @Body(new ZodValidationPipe(UpdateOwnerRepresentativeInput)) body: UpdateOwnerRepresentativeInput,
+    @Body(new ZodValidationPipe(updateOwnerRepresentativeSchema)) body: UpdateOwnerRepresentativeInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateOwnerRepresentative(user, representativeId, body);
@@ -362,7 +382,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("")
   async createOccupancy(
-    @Body(new ZodValidationPipe(CreateOccupancyInput)) body: CreateOccupancyInput,
+    @Body(new ZodValidationPipe(createOccupancySchema)) body: CreateOccupancyInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createOccupancy(user, body);
@@ -372,10 +392,10 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("")
   async listOccupancies(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
     @Query("unitId") unitId?: string,
-    @Query("status") status?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("status") status?: string
   ) {
     const data = await this.occupancyService.listOccupancies(user, { propertyId, unitId, status: status as any });
     return { success: true, data };
@@ -395,7 +415,7 @@ export class OccupancyLifecycleController {
   @Post(":occupancyId")
   async updateOccupancy(
     @Param("occupancyId") occupancyId: string,
-    @Body(new ZodValidationPipe(UpdateOccupancyInput)) body: UpdateOccupancyInput,
+    @Body(new ZodValidationPipe(updateOccupancySchema)) body: UpdateOccupancyInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateOccupancy(user, occupancyId, body);
@@ -420,7 +440,7 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("move-requests")
   async createMoveRequest(
-    @Body(new ZodValidationPipe(CreateMoveRequestInput)) body: CreateMoveRequestInput,
+    @Body(new ZodValidationPipe(createMoveRequestSchema)) body: CreateMoveRequestInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createMoveRequest(user, body);
@@ -430,9 +450,9 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("move-requests")
   async listMoveRequests(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
-    @Query("status") status?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("status") status?: string
   ) {
     const data = await this.occupancyService.listMoveRequests(user, { propertyId, status: status as any });
     return { success: true, data };
@@ -452,7 +472,7 @@ export class OccupancyLifecycleController {
   @Post("move-requests/:moveRequestId")
   async updateMoveRequest(
     @Param("moveRequestId") moveRequestId: string,
-    @Body(new ZodValidationPipe(UpdateMoveRequestInput)) body: UpdateMoveRequestInput,
+    @Body(new ZodValidationPipe(updateMoveRequestSchema)) body: UpdateMoveRequestInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateMoveRequest(user, moveRequestId, body);
@@ -477,10 +497,10 @@ export class OccupancyLifecycleController {
   @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("audit-events")
   async getAuditEvents(
+    @CurrentUser() user: ServerAuthContext,
     @Query("propertyId") propertyId?: string,
     @Query("personId") personId?: string,
-    @Query("eventType") eventType?: string,
-    @CurrentUser() user: ServerAuthContext
+    @Query("eventType") eventType?: string
   ) {
     const data = await this.occupancyService.getOccupancyAuditEvents(user, { propertyId, personId, eventType });
     return { success: true, data };

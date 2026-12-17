@@ -20,6 +20,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { CommunityManager } from "../../components/CommunityManager";
 import { FeedModerationPanel } from "../../components/FeedModerationPanel";
+import { SecurityControlRoomPanel } from "../../components/SecurityControlRoomPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
 import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/ui";
@@ -30,6 +31,7 @@ import { MediaGallery } from "../../components/MediaGallery";
 
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Property Dashboard", icon: <LayoutDashboard size={16} /> },
+  { id: "security-control", label: "Security Control Room", icon: <ShieldAlert size={16} /> },
   { id: "occupants", label: "Occupants & Units", icon: <Users size={16} /> },
   { id: "visitors", label: "Gate & Visitors", icon: <ShieldCheck size={16} /> },
   { id: "complaints", label: "Complaints Desk", icon: <MessageSquareWarning size={16} /> },
@@ -113,6 +115,7 @@ export default function PropertyAdminPage() {
       }
 
       const q = activeId ? `?propertyId=${activeId}` : "";
+      const hasPerm = (p: string) => Boolean(me?.permissions.includes(p));
       const [
         occRes,
         visRes,
@@ -133,17 +136,17 @@ export default function PropertyAdminPage() {
         apiRequest<typeof occupants>(`/occupants${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId }).catch(() => []),
+        hasPerm("fin:finance:view") ? apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }).catch(() => []),
         apiRequest<typeof amenityBookings>("/amenities/bookings", { token, tenantId }).catch(() => []),
         apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof assets>(`/assets${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof employees>("/workforce/employees", { token, tenantId }).catch(() => []),
-        apiRequest<typeof attendance>(`/workforce/attendance${q}`, { token, tenantId }).catch(() => []),
+        hasPerm("ops:work_orders:read") ? apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("ops:work_orders:read") ? apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("ops:assets:read") ? apiRequest<typeof assets>(`/assets${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("ops:housekeeping:read") ? apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("hr:workforce:read") ? apiRequest<typeof employees>("/workforce/employees", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("hr:workforce:read") ? apiRequest<typeof attendance>(`/workforce/attendance${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         apiRequest<typeof sosEvents>(`/operations-security/sos${q}`, { token, tenantId }).catch(() => []),
       ]);
       setOccupants(occRes);
@@ -274,6 +277,18 @@ export default function PropertyAdminPage() {
 
       {tab === "dashboard" && token && tenantId && me && (
         <TaskCentre token={token} tenantId={tenantId} roles={me.roles} />
+      )}
+
+      {tab === "security-control" && token && tenantId && selectedPropId && (
+        <SecurityControlRoomPanel
+          token={token}
+          tenantId={tenantId}
+          propertyId={selectedPropId}
+          units={units}
+          employees={employees}
+          userPermissions={me.permissions}
+          onRefreshParent={() => loadData(selectedPropId)}
+        />
       )}
 
       {tab === "occupants" && (

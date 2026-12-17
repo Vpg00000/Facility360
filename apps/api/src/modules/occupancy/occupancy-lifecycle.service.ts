@@ -497,7 +497,7 @@ export class OccupancyLifecycleService {
   // FAMILY & GUARDIAN RELATIONSHIPS
   // ==========================================
 
-  async createFamilyRelationship(ctx: ServerAuthContext, input: CreateFamilyRelationshipInput) {
+  async createFamilyRelationship(ctx: ServerAuthContext, input: CreateFamilyRelationshipInput & { personId: string }) {
     const tenantId = requireTenantId(ctx);
     await this.getPerson(ctx, input.relatedPersonId); // Validates related person
 
@@ -515,7 +515,7 @@ export class OccupancyLifecycleService {
     );
   }
 
-  async createGuardianRelationship(ctx: ServerAuthContext, input: CreateGuardianRelationshipInput) {
+  async createGuardianRelationship(ctx: ServerAuthContext, input: CreateGuardianRelationshipInput & { personId: string }) {
     const tenantId = requireTenantId(ctx);
     await this.getPerson(ctx, input.dependentId); // Validates dependent
 
@@ -586,13 +586,14 @@ export class OccupancyLifecycleService {
           createdBy: ctx.userId,
           parties: {
             create: input.parties.map((p) => ({
-              personId: p.personId,
-              organisationId: p.organisationId,
+              tenantId,
+              personId: p.personId ?? null,
+              organisationId: p.organisationId ?? null,
               partyRole: p.partyRole,
               isPrimaryContact: p.isPrimaryContact,
-              emergencyContactId: p.emergencyContactId,
-              sharePercentage: p.sharePercentage,
-              liabilityLimit: p.liabilityLimit,
+              emergencyContactId: p.emergencyContactId ?? null,
+              sharePercentage: p.sharePercentage ?? null,
+              liabilityLimit: p.liabilityLimit ?? null,
             })),
           },
         },
@@ -844,7 +845,19 @@ export class OccupancyLifecycleService {
       if (!ownership) {
         throw new NotFoundException({ code: "OWNERSHIP_NOT_FOUND", message: "Ownership not found" });
       }
-      assertPropertyAccess(ctx, ownership.propertyId || (await tx.unit.findFirst({ where: { id: ownership.unitId } }))?.floor?.building?.propertyId || "");
+      assertPropertyAccess(
+        ctx,
+        ownership.propertyId ||
+          (ownership.unitId
+            ? (
+                await tx.unit.findFirst({
+                  where: { id: ownership.unitId },
+                  include: { floor: { include: { building: { select: { propertyId: true } } } } },
+                })
+              )?.floor?.building?.propertyId
+            : undefined) ||
+          ""
+      );
 
       const rep = await tx.ownerRepresentative.create({
         data: {

@@ -9,15 +9,25 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
+  applyPropertyTemplateSchema,
   ApplyPropertyTemplateInput,
+  bulkImportPropertyDataSchema,
   BulkImportPropertyDataInput,
+  createCustomPropertyTypeSchema,
   CreateCustomPropertyTypeInput,
+  createPropertyTemplateSchema,
   CreatePropertyTemplateInput,
+  createSpaceSchema,
   CreateSpaceInput,
+  createStructureNodeSchema,
   CreateStructureNodeInput,
+  moveStructureNodeSchema,
   MoveStructureNodeInput,
+  updateSpaceSchema,
   UpdateSpaceInput,
+  updateStructureNodeSchema,
   UpdateStructureNodeInput,
+  upsertOnboardingDraftSchema,
   UpsertOnboardingDraftInput,
 } from "@facility360/validation";
 import { CurrentUser, RequirePermissions } from "../../common/decorators";
@@ -52,7 +62,7 @@ export class PropertyUniversalController {
   @RequirePermissions(PERMISSIONS.PROPERTY_STRUCTURE_MANAGE)
   @Post("types")
   async createCustomPropertyType(
-    @Body(new ZodValidationPipe(CreateCustomPropertyTypeInput)) body: CreateCustomPropertyTypeInput,
+    @Body(new ZodValidationPipe(createCustomPropertyTypeSchema)) body: CreateCustomPropertyTypeInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.createCustomPropertyType(user, body);
@@ -75,7 +85,7 @@ export class PropertyUniversalController {
   @Post(":propertyId/structure")
   async createStructureNode(
     @Param("propertyId") propertyId: string,
-    @Body(new ZodValidationPipe(CreateStructureNodeInput.omit({ propertyId: true }))) body: Omit<CreateStructureNodeInput, "propertyId">,
+    @Body(new ZodValidationPipe(createStructureNodeSchema.omit({ propertyId: true }))) body: Omit<CreateStructureNodeInput, "propertyId">,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.createStructureNode(user, propertyId, body);
@@ -86,7 +96,7 @@ export class PropertyUniversalController {
   @Post("structure/:nodeId")
   async updateStructureNode(
     @Param("nodeId") nodeId: string,
-    @Body(new ZodValidationPipe(UpdateStructureNodeInput)) body: UpdateStructureNodeInput,
+    @Body(new ZodValidationPipe(updateStructureNodeSchema)) body: UpdateStructureNodeInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.updateStructureNode(user, nodeId, body);
@@ -97,7 +107,7 @@ export class PropertyUniversalController {
   @Post("structure/:nodeId/move")
   async moveStructureNode(
     @Param("nodeId") nodeId: string,
-    @Body(new ZodValidationPipe(MoveStructureNodeInput)) body: MoveStructureNodeInput,
+    @Body(new ZodValidationPipe(moveStructureNodeSchema)) body: MoveStructureNodeInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.moveStructureNode(user, nodeId, body);
@@ -110,8 +120,8 @@ export class PropertyUniversalController {
   @Get(":propertyId/spaces")
   async listSpaces(
     @Param("propertyId") propertyId: string,
-    @Query("spaceCategory") spaceCategory?: string,
-    @CurrentUser() user: ServerAuthContext
+    @CurrentUser() user: ServerAuthContext,
+    @Query("spaceCategory") spaceCategory?: string
   ) {
     const data = await this.propertyUniversalService.listSpaces(user, propertyId, spaceCategory);
     return { success: true, data };
@@ -121,7 +131,7 @@ export class PropertyUniversalController {
   @Post(":propertyId/spaces")
   async createSpace(
     @Param("propertyId") propertyId: string,
-    @Body(new ZodValidationPipe(CreateSpaceInput.omit({ propertyId: true }))) body: Omit<CreateSpaceInput, "propertyId">,
+    @Body(new ZodValidationPipe(createSpaceSchema.omit({ propertyId: true }))) body: Omit<CreateSpaceInput, "propertyId">,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.createSpace(user, propertyId, body);
@@ -132,7 +142,7 @@ export class PropertyUniversalController {
   @Post("spaces/:spaceId")
   async updateSpace(
     @Param("spaceId") spaceId: string,
-    @Body(new ZodValidationPipe(UpdateSpaceInput)) body: UpdateSpaceInput,
+    @Body(new ZodValidationPipe(updateSpaceSchema)) body: UpdateSpaceInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.updateSpace(user, spaceId, body);
@@ -154,7 +164,7 @@ export class PropertyUniversalController {
   @RequirePermissions(PERMISSIONS.PROPERTY_STRUCTURE_MANAGE)
   @Post("templates")
   async createTemplate(
-    @Body(new ZodValidationPipe(CreatePropertyTemplateInput)) body: CreatePropertyTemplateInput,
+    @Body(new ZodValidationPipe(createPropertyTemplateSchema)) body: CreatePropertyTemplateInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.createTemplate(user, body);
@@ -177,7 +187,7 @@ export class PropertyUniversalController {
   async applyTemplate(
     @Param("propertyId") propertyId: string,
     @Param("templateId") templateId: string,
-    @Body(new ZodValidationPipe(ApplyPropertyTemplateInput)) body: ApplyPropertyTemplateInput,
+    @Body(new ZodValidationPipe(applyPropertyTemplateSchema)) body: ApplyPropertyTemplateInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.applyTemplate(user, propertyId, {
@@ -199,7 +209,7 @@ export class PropertyUniversalController {
   @RequirePermissions(PERMISSIONS.PROPERTY_CREATE)
   @Post("onboarding/drafts")
   async saveOrActivateOnboardingDraft(
-    @Body(new ZodValidationPipe(UpsertOnboardingDraftInput)) body: UpsertOnboardingDraftInput,
+    @Body(new ZodValidationPipe(upsertOnboardingDraftSchema)) body: UpsertOnboardingDraftInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.saveOrActivateOnboardingDraft(user, body);
@@ -228,7 +238,7 @@ export class PropertyUniversalController {
   @RequirePermissions(PERMISSIONS.PROPERTY_STRUCTURE_MANAGE)
   @Post("import")
   async runCsvImport(
-    @Body(new ZodValidationPipe(BulkImportPropertyDataInput)) body: BulkImportPropertyDataInput,
+    @Body(new ZodValidationPipe(bulkImportPropertyDataSchema)) body: BulkImportPropertyDataInput,
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.propertyUniversalService.runCsvImport(user, body);

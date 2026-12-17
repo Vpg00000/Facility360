@@ -188,7 +188,7 @@ export const updateTenancySchema = createTenancySchema.partial().extend({
   approvedAt: z.string().datetime().optional(),
 });
 
-export const createOwnershipSchema = z.object({
+const baseOwnershipSchema = z.object({
   propertyId: uuidSchema.optional(),
   unitId: uuidSchema.optional(),
   personId: uuidSchema.optional(),
@@ -201,11 +201,13 @@ export const createOwnershipSchema = z.object({
   legalEntityName: z.string().max(200).optional(),
   registrationNumber: z.string().max(80).optional(),
   notes: z.string().max(1000).optional(),
-}).refine((data) => data.personId || data.organisationId, {
+});
+
+export const createOwnershipSchema = baseOwnershipSchema.refine((data) => data.personId || data.organisationId, {
   message: "Either personId or organisationId is required",
 });
 
-export const updateOwnershipSchema = createOwnershipSchema.partial().extend({
+export const updateOwnershipSchema = baseOwnershipSchema.partial().extend({
   isCurrent: z.boolean().optional(),
 });
 
@@ -234,7 +236,7 @@ export const createOccupancySchema = z.object({
   tenancyId: uuidSchema.optional(),
   ownershipId: uuidSchema.optional(),
   occupancyCategory: z.nativeEnum(OccupancyCategory),
-  status: z.nativeEnum(OccupancyStatusDetail).default("PENDING_APPROVAL"),
+  status: z.nativeEnum(OccupancyStatusDetail).default(OccupancyStatusDetail.PENDING_APPROVAL),
   isPrimaryOccupant: z.boolean().default(false),
   moveInDate: z.string().datetime().optional(),
   moveOutDate: z.string().datetime().nullable().optional(),

@@ -8,6 +8,7 @@ import {
   Clock,
   QrCode,
   ShieldAlert,
+  ShieldCheck,
   Wrench,
 } from "lucide-react";
 import { PortalShell, NavItem } from "../../components/PortalShell";
@@ -19,6 +20,7 @@ import { MediaGallery } from "../../components/MediaGallery";
 
 const NAV: NavItem[] = [
   { id: "attendance", label: "Shift & Attendance", icon: <Clock size={16} /> },
+  { id: "guard-console", label: "Guard Gate & Patrols", icon: <ShieldCheck size={16} /> },
   { id: "work-orders", label: "My Work Orders", icon: <Wrench size={16} /> },
   { id: "housekeeping", label: "Housekeeping Zones", icon: <CheckSquare size={16} /> },
   { id: "assets", label: "Asset QR Scanner", icon: <QrCode size={16} /> },
@@ -50,6 +52,21 @@ export default function WorkforcePage() {
   const [assetResult, setAssetResult] = useState<{ name: string; category: string; locationLabel: string; amcVendorName: string | null; qrToken: string } | null>(null);
   const [patrolQr, setPatrolQr] = useState("F360-PTL-GATE1");
 
+  // Prompt 08 Guard Gate & Patrol Console state
+  const [secGates, setSecGates] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
+  const [secShifts, setSecShifts] = useState<Array<{ id: string; shiftType: string; status: string; gate?: { name: string } | null }>>([]);
+  const [secRoutes, setSecRoutes] = useState<Array<{ id: string; name: string; patrolRouteCheckpoints?: Array<{ id: string; name: string; qrToken: string }> }>>([]);
+  const [secEmergencies, setSecEmergencies] = useState<Array<{ id: string; emergencyType: string; locationLabel: string; message: string; status: string }>>([]);
+  const [secDeliveries, setSecDeliveries] = useState<Array<{ id: string; deliveryCompany: string | null; deliveryCategory: string; status: string; handoverOtp: string | null }>>([]);
+  const [secHandovers, setSecHandovers] = useState<Array<{ id: string; handoverTime: string; outgoingNotes: string | null; incomingAcknowledged: boolean }>>([]);
+  const [gateQrToken, setGateQrToken] = useState("");
+  const [walkInInput, setWalkInInput] = useState({ visitorName: "", visitorPhone: "", purpose: "Visitor" });
+  const [deliveryInput, setDeliveryInput] = useState({ deliveryCompany: "", deliveryCategory: "COURIER", deliveryPersonName: "" });
+  const [vehicleInput, setVehicleInput] = useState({ registrationNumber: "", movementType: "ENTRY" });
+  const [handoverNotes, setHandoverNotes] = useState("");
+  const [checkpointQr, setCheckpointQr] = useState("");
+  const [guardIncidentDesc, setGuardIncidentDesc] = useState("");
+
   const activePropId = properties[0]?.id ?? "";
 
   const loadAll = async () => {
@@ -58,18 +75,33 @@ export default function WorkforcePage() {
     try {
       const props = await apiRequest<typeof properties>("/properties", { token, tenantId });
       setProperties(props);
-      const [sh, att, wos, zn, sos] = await Promise.all([
+      const propQ = props[0]?.id ? `?propertyId=${props[0].id}` : "";
+      const canReadWo = Boolean(me?.permissions.includes("ops:work_orders:read"));
+      const canReadHk = Boolean(me?.permissions.includes("ops:housekeeping:read"));
+      const [sh, att, wos, zn, sos, gRes, secShRes, rtRes, emRes, delRes, hoRes] = await Promise.all([
         apiRequest<typeof shifts>("/workforce/shifts", { token, tenantId }).catch(() => []),
         apiRequest<typeof attendance>("/workforce/attendance", { token, tenantId }).catch(() => []),
-        apiRequest<typeof workOrders>("/work-orders", { token, tenantId }).catch(() => []),
-        apiRequest<typeof zones>("/housekeeping/zones", { token, tenantId }).catch(() => []),
+        canReadWo ? apiRequest<typeof workOrders>("/work-orders", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        canReadHk ? apiRequest<typeof zones>("/housekeeping/zones", { token, tenantId }).catch(() => []) : Promise.resolve([]),
         apiRequest<typeof sosEvents>("/operations-security/sos", { token, tenantId }).catch(() => []),
+        apiRequest<typeof secGates>(`/security/gates${propQ}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secShifts>(`/security/shifts${propQ}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secRoutes>(`/security/patrols${propQ}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secEmergencies>(`/security/emergencies${propQ}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secDeliveries>(`/security/deliveries${propQ}`, { token, tenantId }).catch(() => []),
+        apiRequest<typeof secHandovers>(`/security/handovers${propQ}`, { token, tenantId }).catch(() => []),
       ]);
       setShifts(sh);
       setAttendance(att);
       setWorkOrders(wos);
       setZones(zn);
       setSosEvents(sos);
+      setSecGates(gRes);
+      setSecShifts(secShRes);
+      setSecRoutes(rtRes);
+      setSecEmergencies(emRes);
+      setSecDeliveries(delRes);
+      setSecHandovers(hoRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load workforce console");
     }
@@ -385,6 +417,298 @@ export default function WorkforcePage() {
               <span className={`badge ${s.status === "ACTIVE" ? "badge-danger" : "badge-active"}`}>{s.status}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === "guard-console" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Guard Gate Verification &amp; Active Shifts</h3>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <input
+                className="input"
+                style={{ maxWidth: 320 }}
+                placeholder="Signed Visitor Pass QR (F360P-...)"
+                value={gateQrToken}
+                onChange={(e) => setGateQrToken(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!activePropId || !gateQrToken.trim()}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiRequest("/security/passes/scan", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        qrToken: gateQrToken.trim(),
+                        propertyId: activePropId,
+                        gateId: secGates[0]?.id,
+                        action: "CHECK_IN",
+                      },
+                    });
+                    setGateQrToken("");
+                  }, "Visitor pass verified & checked in at gate.")
+                }
+              >
+                Verify &amp; Check In
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!activePropId || !gateQrToken.trim()}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiRequest("/security/passes/scan", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        qrToken: gateQrToken.trim(),
+                        propertyId: activePropId,
+                        gateId: secGates[0]?.id,
+                        action: "CHECK_OUT",
+                      },
+                    });
+                    setGateQrToken("");
+                  }, "Visitor pass checked out.")
+                }
+              >
+                Check Out
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              Assigned Security Shifts: {secShifts.length} &bull; Active Gates: {secGates.map((g) => `${g.name} (${g.status})`).join(", ") || "None"}
+            </div>
+          </div>
+
+          <div className="grid-split">
+            <div className="card">
+              <h4 style={{ marginTop: 0 }}>Log Walk-In Visitor at Gate</h4>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    if (!secGates[0]?.id) throw new Error("No security gate configured for this property.");
+                    await apiRequest("/security/walk-ins", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        gateId: secGates[0].id,
+                        ...walkInInput,
+                      },
+                    });
+                    setWalkInInput({ visitorName: "", visitorPhone: "", purpose: "Visitor" });
+                  }, "Walk-in visitor logged and routed for host approval.");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <input className="input" placeholder="Visitor Name" required value={walkInInput.visitorName} onChange={(e) => setWalkInInput({ ...walkInInput, visitorName: e.target.value })} />
+                <input className="input" placeholder="Phone Number" required value={walkInInput.visitorPhone} onChange={(e) => setWalkInInput({ ...walkInInput, visitorPhone: e.target.value })} />
+                <input className="input" placeholder="Purpose" required value={walkInInput.purpose} onChange={(e) => setWalkInInput({ ...walkInInput, purpose: e.target.value })} />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!activePropId}>Log Walk-In Request</button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h4 style={{ marginTop: 0 }}>Patrol Route Checkpoint &amp; Incident</h4>
+              <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+                <input
+                  className="input"
+                  style={{ flex: "1 1 200px", minWidth: 180 }}
+                  placeholder="Checkpoint QR Token (F360CP-...)"
+                  value={checkpointQr}
+                  onChange={(e) => setCheckpointQr(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!checkpointQr.trim()}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await apiRequest("/security/patrols/checkpoints/scan", {
+                        method: "POST",
+                        token,
+                        tenantId,
+                        body: { qrToken: checkpointQr.trim(), status: "COMPLETED" },
+                      });
+                      setCheckpointQr("");
+                    }, "Patrol route checkpoint logged.")
+                  }
+                >
+                  Scan Checkpoint
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/security/incidents", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        incidentCategory: "SUSPICIOUS_ACTIVITY",
+                        priority: "HIGH",
+                        description: guardIncidentDesc,
+                      },
+                    });
+                    setGuardIncidentDesc("");
+                  }, "Security incident reported to control room.");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <input className="input" placeholder="Quick incident report..." required value={guardIncidentDesc} onChange={(e) => setGuardIncidentDesc(e.target.value)} />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="submit" className="btn btn-sm btn-primary" disabled={!activePropId}>Report Incident</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: "var(--danger)", color: "#fff" }}
+                    disabled={!activePropId}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          apiRequest("/security/emergencies/sos", {
+                            method: "POST",
+                            token,
+                            tenantId,
+                            body: {
+                              propertyId: activePropId,
+                              emergencyType: "SECURITY_THREAT",
+                              locationLabel: secGates[0]?.name ?? "Guard Post",
+                              message: "Guard SOS Panic Alert triggered from Workforce Console",
+                              priority: "CRITICAL",
+                            },
+                          }),
+                        "SOS Emergency Alert triggered!"
+                      )
+                    }
+                  >
+                    Trigger Guard SOS
+                  </button>
+                </div>
+              </form>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
+                Active Patrol Routes: {secRoutes.length} &bull; Live SOS Alerts: {secEmergencies.filter((e) => !["RESOLVED", "FALSE_ALARM"].includes(e.status)).length}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid-split">
+            <div className="card">
+              <h4 style={{ marginTop: 0 }}>Deliveries &amp; Vehicle Gate Log</h4>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/security/deliveries", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        gateId: secGates[0]?.id,
+                        deliveryCategory: deliveryInput.deliveryCategory,
+                        deliveryCompany: deliveryInput.deliveryCompany || undefined,
+                        deliveryPersonName: deliveryInput.deliveryPersonName || undefined,
+                      },
+                    });
+                    setDeliveryInput({ deliveryCompany: "", deliveryCategory: "COURIER", deliveryPersonName: "" });
+                  }, "Delivery logged at gate.");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}
+              >
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input className="input" placeholder="Courier / Brand" value={deliveryInput.deliveryCompany} onChange={(e) => setDeliveryInput({ ...deliveryInput, deliveryCompany: e.target.value })} />
+                  <input className="input" placeholder="Rider Name" value={deliveryInput.deliveryPersonName} onChange={(e) => setDeliveryInput({ ...deliveryInput, deliveryPersonName: e.target.value })} />
+                </div>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!activePropId}>Log Parcel Arrival ({secDeliveries.length} active)</button>
+              </form>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/security/vehicles/movements", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        gateId: secGates[0]?.id,
+                        registrationNumber: vehicleInput.registrationNumber.trim().toUpperCase(),
+                        movementType: vehicleInput.movementType,
+                        accessStatus: "VISITOR_ENTRY",
+                      },
+                    });
+                    setVehicleInput({ ...vehicleInput, registrationNumber: "" });
+                  }, "Vehicle movement recorded.");
+                }}
+                style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+              >
+                <input className="input" style={{ flex: "1 1 140px" }} placeholder="Vehicle Plate" required value={vehicleInput.registrationNumber} onChange={(e) => setVehicleInput({ ...vehicleInput, registrationNumber: e.target.value })} />
+                <select className="select" value={vehicleInput.movementType} onChange={(e) => setVehicleInput({ ...vehicleInput, movementType: e.target.value })}>
+                  <option value="ENTRY">Entry</option>
+                  <option value="EXIT">Exit</option>
+                </select>
+                <button type="submit" className="btn btn-sm" disabled={!activePropId}>Log Vehicle</button>
+              </form>
+            </div>
+
+            <div className="card">
+              <h4 style={{ marginTop: 0 }}>Guard Shifts &amp; Handover Logbook</h4>
+              {secShifts.slice(0, 3).map((s) => (
+                <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: "1px solid var(--border)", fontSize: 12 }}>
+                  <span><strong>{s.shiftType}</strong> ({s.gate?.name ?? "Post"}) — <span className="badge">{s.status}</span></span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {(s.status === "SCHEDULED" || s.status === "PUBLISHED") && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(() => apiRequest(`/security/shifts/${s.id}/start`, { method: "POST", token, tenantId, body: {} }), "Shift started.")}>Start</button>
+                    )}
+                    {s.status === "IN_PROGRESS" && (
+                      <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/security/shifts/${s.id}/end`, { method: "POST", token, tenantId, body: {} }), "Shift ended.")}>End</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {secShifts[0] && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runAction(async () => {
+                      await apiRequest("/security/handovers", {
+                        method: "POST",
+                        token,
+                        tenantId,
+                        body: {
+                          propertyId: activePropId,
+                          gateId: secGates[0]?.id,
+                          shiftId: secShifts[0].id,
+                          notes: handoverNotes.trim() || "All gates clear.",
+                        },
+                      });
+                      setHandoverNotes("");
+                    }, "Shift handover logbook submitted.");
+                  }}
+                  style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}
+                >
+                  <input className="input" style={{ flex: "1 1 180px" }} placeholder="Handover notes for incoming guard..." value={handoverNotes} onChange={(e) => setHandoverNotes(e.target.value)} />
+                  <button type="submit" className="btn btn-primary btn-sm">Submit Handover ({secHandovers.length})</button>
+                </form>
+              )}
+              {secHandovers.filter((h) => !h.incomingAcknowledged).slice(0, 2).map((h) => (
+                <div key={h.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, fontSize: 12 }}>
+                  <span>{h.outgoingNotes ?? "Pending handover"}</span>
+                  <button type="button" className="btn btn-sm" onClick={() => void runAction(() => apiRequest(`/security/handovers/${h.id}/acknowledge`, { method: "POST", token, tenantId, body: {} }), "Handover acknowledged.")}>Acknowledge</button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </PortalShell>
