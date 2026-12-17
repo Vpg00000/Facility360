@@ -397,6 +397,148 @@ export const createAssetSchema = z.object({
   amcVendorName: z.string().max(160).optional(),
   warrantyEnd: z.string().datetime().optional(),
   purchaseCostInr: z.number().nonnegative().optional(),
+  assetCode: z.string().min(2).max(40).optional(),
+  description: z.string().max(5000).optional(),
+  subcategory: z.string().max(60).optional(),
+  assetType: z.string().max(40).optional(),
+  classification: z.string().max(40).optional(),
+  categoryId: z.string().uuid().optional(),
+  criticality: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
+  lifecycleStatus: z.enum(["REQUESTED", "ORDERED", "RECEIVED", "UNDER_INSPECTION", "REGISTERED", "INSTALLED", "COMMISSIONED", "IN_SERVICE", "UNDER_MAINTENANCE", "UNDER_REPAIR", "TEMPORARILY_OUT_OF_SERVICE", "UNDER_CALIBRATION", "TRANSFER_PENDING", "RETIRED", "DISPOSED", "SOLD", "LOST", "STOLEN", "ARCHIVED"]).optional(),
+  operationalStatus: z.string().max(30).optional(),
+  manufacturer: z.string().max(120).optional(),
+  brand: z.string().max(120).optional(),
+  model: z.string().max(120).optional(),
+  modelNumber: z.string().max(80).optional(),
+  countryOfOrigin: z.string().max(60).optional(),
+  manufacturingDate: z.string().datetime().optional(),
+  acquisitionDate: z.string().datetime().optional(),
+  acquisitionMethod: z.string().max(30).optional(),
+  purchaseRef: z.string().max(80).optional(),
+  poId: z.string().uuid().optional(),
+  grnId: z.string().uuid().optional(),
+  vendorId: z.string().uuid().optional(),
+  acquisitionCostInr: z.number().nonnegative().optional(),
+  currency: z.string().length(3).optional(),
+  taxRef: z.string().max(80).optional(),
+  invoiceRef: z.string().max(80).optional(),
+  buildingId: z.string().uuid().optional(),
+  floorId: z.string().uuid().optional(),
+  unitId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  custodianId: z.string().uuid().optional(),
+  custodianType: z.enum(["USER", "DEPARTMENT", "TEAM", "VENDOR", "PROPERTY"]).optional(),
+  assetManagerId: z.string().uuid().optional(),
+  commissioningDate: z.string().datetime().optional(),
+  usefulLifeMonths: z.number().int().positive().optional(),
+  capitalizedAt: z.string().datetime().optional(),
+  residualValueInr: z.number().nonnegative().optional(),
+  depreciationMethod: z.string().max(30).optional(),
+  costCenter: z.string().max(80).optional(),
+  ledgerRef: z.string().max(80).optional(),
+  parentAssetId: z.string().uuid().optional(),
+  isSerialized: z.boolean().optional(),
+  condition: z.enum(["NEW", "EXCELLENT", "GOOD", "FAIR", "POOR", "CRITICAL", "UNUSABLE", "RETIRED"]).optional(),
+  notes: z.string().max(5000).optional(),
+});
+
+export const updateAssetSchema = createAssetSchema.omit({ propertyId: true }).partial();
+
+export const createAssetCategorySchema = z.object({
+  code: z.string().min(2).max(40),
+  name: z.string().min(2).max(120),
+  description: z.string().max(5000).optional(),
+  parentId: z.string().uuid().optional(),
+  depreciationEligible: z.boolean().optional(),
+  maintenanceApplicable: z.boolean().optional(),
+  calibrationApplicable: z.boolean().optional(),
+  warrantyApplicable: z.boolean().optional(),
+  defaultCriticality: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
+  applicablePropertyTypes: z.array(z.string()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const lifecycleTransitionSchema = z.object({
+  toStatus: z.enum(["REQUESTED", "ORDERED", "RECEIVED", "UNDER_INSPECTION", "REGISTERED", "INSTALLED", "COMMISSIONED", "IN_SERVICE", "UNDER_MAINTENANCE", "UNDER_REPAIR", "TEMPORARILY_OUT_OF_SERVICE", "UNDER_CALIBRATION", "TRANSFER_PENDING", "RETIRED", "DISPOSED", "SOLD", "LOST", "STOLEN", "ARCHIVED"]),
+  reason: z.string().max(2000).optional(),
+  reference: z.string().max(160).optional(),
+});
+
+export const assetCustodySchema = z.object({
+  custodianType: z.enum(["USER", "DEPARTMENT", "TEAM", "VENDOR", "PROPERTY"]),
+  custodianId: z.string().uuid(),
+  custodianName: z.string().max(160).optional(),
+  startAt: z.string().datetime().optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+export const assetMovementSchema = z.object({
+  movementType: z.enum(["INTERNAL_TRANSFER", "PROPERTY_TRANSFER", "LOCATION_CHANGE", "TEMPORARY_LOAN", "LOAN_RETURN", "STORE_ISSUE", "STORE_RECEIPT", "OTHER"]),
+  toLocationJson: z.record(z.unknown()),
+  reason: z.string().max(2000).optional(),
+  propertyId: z.string().uuid().optional(),
+  responsibleId: z.string().uuid().optional(),
+  plannedAt: z.string().datetime().optional(),
+});
+
+export const assetWarrantySchema = z.object({
+  provider: z.string().max(160).optional(),
+  warrantyType: z.string().max(60).optional(),
+  startAt: z.string().datetime().optional(),
+  endAt: z.string().datetime().optional(),
+  coverage: z.string().max(5000).optional(),
+  documentRef: z.string().max(160).optional(),
+});
+
+export const assetAmcSchema = z.object({
+  name: z.string().min(2).max(160),
+  contractRef: z.string().max(80).optional(),
+  amcType: z.enum(["COMPREHENSIVE", "NON_COMPREHENSIVE", "PREVENTIVE", "BREAKDOWN_SUPPORT", "VENDOR_SERVICE", "EQUIPMENT_SUPPORT", "OTHER"]).optional(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  assetIds: z.array(z.string().uuid()).optional(),
+  amountInr: z.number().nonnegative().optional(),
+  serviceFrequency: z.string().max(40).optional(),
+  status: z.enum(["DRAFT", "ACTIVE", "EXPIRING_SOON", "EXPIRED", "RENEWED", "TERMINATED"]).optional(),
+});
+
+export const calibrationSchema = z.object({
+  calibrationType: z.string().max(60).optional(),
+  intervalDays: z.number().int().positive().optional(),
+  lastCalibratedAt: z.string().datetime().optional(),
+  nextDueAt: z.string().datetime().optional(),
+  provider: z.string().max(160).optional(),
+  status: z.enum(["NOT_REQUIRED", "DUE", "SCHEDULED", "IN_PROGRESS", "PASSED", "FAILED", "OVERDUE", "OUT_OF_SERVICE"]).optional(),
+});
+
+export const calibrationRecordSchema = z.object({
+  performedAt: z.string().datetime(),
+  provider: z.string().max(160).optional(),
+  result: z.enum(["PASSED", "FAILED", "INCONCLUSIVE"]),
+  certificateKey: z.string().max(200).optional(),
+  measurement: z.string().max(120).optional(),
+  tolerance: z.string().max(60).optional(),
+  nextDueAt: z.string().datetime().optional(),
+  performedById: z.string().uuid().optional(),
+  notes: z.string().max(5000).optional(),
+});
+
+export const assetAuditSchema = z.object({
+  name: z.string().min(2).max(160),
+  propertyId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  scope: z.string().max(120).optional(),
+  method: z.string().max(60).optional(),
+  auditorIds: z.array(z.string().uuid()).optional(),
+  startsAt: z.string().datetime().optional(),
+  endsAt: z.string().datetime().optional(),
+});
+
+export const assetDisposalSchema = z.object({
+  reason: z.enum(["END_OF_LIFE", "BEYOND_ECONOMICAL_REPAIR", "OBSOLETE", "DAMAGED", "LOST", "STOLEN", "REPLACED", "SOLD", "DONATED", "RECYCLED", "OTHER"]),
+  method: z.enum(["SALE", "RECYCLE", "SCRAP", "DONATION", "RETURN_TO_VENDOR", "DESTRUCTION", "OTHER"]).optional(),
+  recommendation: z.string().max(5000).optional(),
+  estimatedValueInr: z.number().nonnegative().optional(),
 });
 
 export const createPmScheduleSchema = z.object({
@@ -503,6 +645,17 @@ export const createSosEventSchema = z.object({
 });
 
 export type CreateAssetInput = z.infer<typeof createAssetSchema>;
+export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
+export type CreateAssetCategoryInput = z.infer<typeof createAssetCategorySchema>;
+export type LifecycleTransitionInput = z.infer<typeof lifecycleTransitionSchema>;
+export type AssetCustodyInput = z.infer<typeof assetCustodySchema>;
+export type AssetMovementInput = z.infer<typeof assetMovementSchema>;
+export type AssetWarrantyInput = z.infer<typeof assetWarrantySchema>;
+export type AssetAmcInput = z.infer<typeof assetAmcSchema>;
+export type CalibrationInput = z.infer<typeof calibrationSchema>;
+export type CalibrationRecordInput = z.infer<typeof calibrationRecordSchema>;
+export type AssetAuditInput = z.infer<typeof assetAuditSchema>;
+export type AssetDisposalInput = z.infer<typeof assetDisposalSchema>;
 export type CreatePmScheduleInput = z.infer<typeof createPmScheduleSchema>;
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
 export type UpdateWorkOrderInput = z.infer<typeof updateWorkOrderSchema>;

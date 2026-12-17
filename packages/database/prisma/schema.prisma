@@ -747,6 +747,26 @@ model Organisation {
   safetyPermits          SafetyPermit[]
   downtimeRecords        DowntimeRecord[]
   failureAnalyses        FailureAnalysis[]
+  assetCategories        AssetCategory[]
+  assetIdentifiers       AssetIdentifier[]
+  assetOwnerships        AssetOwnership[]
+  assetCustodies         AssetCustody[]
+  assetMovements         AssetMovement[]
+  assetLifecycleEvents   AssetLifecycleEvent[]
+  assetConditionAssessments AssetConditionAssessment[]
+  assetWarranties        AssetWarranty[]
+  assetWarrantyClaims    AssetWarrantyClaim[]
+  assetAmcs              AssetAMC[]
+  assetServiceVisits     AssetServiceVisit[]
+  assetCalibrations      AssetCalibration[]
+  calibrationRecords     CalibrationRecord[]
+  assetInsurances        AssetInsurance[]
+  assetDepreciations     AssetDepreciation[]
+  assetDepreciationEntries AssetDepreciationEntry[]
+  assetAudits            AssetAudit[]
+  assetAuditItems        AssetAuditItem[]
+  assetDisposals         AssetDisposal[]
+  assetReplacementProposals AssetReplacementProposal[]
 
   @@index([status])
   @@map("organisations")
@@ -3904,11 +3924,215 @@ model AmenityBooking {
 // ==========================================
 
 enum AssetCondition {
+  NEW
   EXCELLENT
   GOOD
   FAIR
   POOR
+  CRITICAL
+  UNUSABLE
   RETIRED
+}
+
+enum AssetCriticality {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AssetLifecycleStatus {
+  REQUESTED
+  ORDERED
+  RECEIVED
+  UNDER_INSPECTION
+  REGISTERED
+  INSTALLED
+  COMMISSIONED
+  IN_SERVICE
+  UNDER_MAINTENANCE
+  UNDER_REPAIR
+  TEMPORARILY_OUT_OF_SERVICE
+  UNDER_CALIBRATION
+  TRANSFER_PENDING
+  RETIRED
+  DISPOSED
+  SOLD
+  LOST
+  STOLEN
+  ARCHIVED
+}
+
+enum AssetOwnershipType {
+  ORGANISATION
+  CLIENT
+  VENDOR
+  EMPLOYEE
+  OTHER
+}
+
+enum AssetCustodianType {
+  USER
+  DEPARTMENT
+  TEAM
+  VENDOR
+  PROPERTY
+}
+
+enum AssetMovementType {
+  INTERNAL_TRANSFER
+  PROPERTY_TRANSFER
+  LOCATION_CHANGE
+  TEMPORARY_LOAN
+  LOAN_RETURN
+  STORE_ISSUE
+  STORE_RECEIPT
+  OTHER
+}
+
+enum AssetMovementStatus {
+  DRAFT
+  REQUESTED
+  PENDING_APPROVAL
+  APPROVED
+  IN_TRANSIT
+  RECEIVED
+  REJECTED
+  CANCELLED
+}
+
+enum AssetWarrantyStatus {
+  PENDING
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  CLAIM_SUBMITTED
+  CLAIM_APPROVED
+  CLAIM_REJECTED
+  CLOSED
+}
+
+enum WarrantyClaimStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+enum AssetAMCStatus {
+  DRAFT
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  RENEWED
+  TERMINATED
+}
+
+enum AssetAMCType {
+  COMPREHENSIVE
+  NON_COMPREHENSIVE
+  PREVENTIVE
+  BREAKDOWN_SUPPORT
+  VENDOR_SERVICE
+  EQUIPMENT_SUPPORT
+  OTHER
+}
+
+enum AssetServiceVisitStatus {
+  SCHEDULED
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum CalibrationStatus {
+  NOT_REQUIRED
+  DUE
+  SCHEDULED
+  IN_PROGRESS
+  PASSED
+  FAILED
+  OVERDUE
+  OUT_OF_SERVICE
+}
+
+enum CalibrationResult {
+  PASSED
+  FAILED
+  INCONCLUSIVE
+}
+
+enum DepreciationMethod {
+  STRAIGHT_LINE
+  WRITTEN_DOWN_VALUE
+  UNITS_OF_PRODUCTION
+  OTHER
+}
+
+enum AssetAuditStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  APPROVED
+  CANCELLED
+}
+
+enum AssetAuditItemResult {
+  PENDING
+  VERIFIED
+  NOT_FOUND
+  LOCATION_MISMATCH
+  CUSTODIAN_MISMATCH
+  CONDITION_MISMATCH
+  IDENTIFIER_MISMATCH
+  DUPLICATE_RECORD
+  DAMAGED
+  RETIRED_BUT_REGISTERED
+  OTHER_EXCEPTION
+}
+
+enum AssetDisposalStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  IN_PROGRESS
+  DISPOSED
+  CANCELLED
+}
+
+enum AssetDisposalMethod {
+  SALE
+  RECYCLE
+  SCRAP
+  DONATION
+  RETURN_TO_VENDOR
+  DESTRUCTION
+  OTHER
+}
+
+enum AssetDisposalReason {
+  END_OF_LIFE
+  BEYOND_ECONOMICAL_REPAIR
+  OBSOLETE
+  DAMAGED
+  LOST
+  STOLEN
+  REPLACED
+  SOLD
+  DONATED
+  RECYCLED
+  OTHER
+}
+
+enum ReplacementProposalStatus {
+  PROPOSED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  IMPLEMENTED
+  CANCELLED
 }
 
 enum WorkOrderType {
@@ -4207,6 +4431,51 @@ model Asset {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
+  // ---- Prompt 11: asset lifecycle & register extensions ----
+  assetCode           String?               @map("asset_code") @db.VarChar(40)
+  description         String?               @db.Text
+  subcategory         String?               @db.VarChar(60)
+  assetType           String?               @map("asset_type") @db.VarChar(40)
+  classification      String?               @db.VarChar(40)
+  categoryId          String?               @map("category_id") @db.Uuid
+  criticality         AssetCriticality?
+  lifecycleStatus     AssetLifecycleStatus  @default(REGISTERED) @map("lifecycle_status")
+  operationalStatus   String?               @map("operational_status") @db.VarChar(30)
+  manufacturer        String?               @db.VarChar(120)
+  brand               String?               @db.VarChar(120)
+  model               String?               @db.VarChar(120)
+  modelNumber         String?               @map("model_number") @db.VarChar(80)
+  countryOfOrigin     String?               @map("country_of_origin") @db.VarChar(60)
+  manufacturingDate   DateTime?             @map("manufacturing_date")
+  acquisitionDate     DateTime?             @map("acquisition_date")
+  acquisitionMethod   String?               @map("acquisition_method") @db.VarChar(30)
+  purchaseRef         String?               @map("purchase_ref") @db.VarChar(80)
+  poId                String?               @map("po_id") @db.Uuid
+  grnId               String?               @map("grn_id") @db.Uuid
+  vendorId            String?               @map("vendor_id") @db.Uuid
+  acquisitionCostInr  Decimal?              @map("acquisition_cost_inr") @db.Decimal(14, 2)
+  currency            String?               @db.VarChar(8)
+  taxRef              String?               @map("tax_ref") @db.VarChar(80)
+  invoiceRef          String?               @map("invoice_ref") @db.VarChar(80)
+  buildingId          String?               @map("building_id") @db.Uuid
+  floorId             String?               @map("floor_id") @db.Uuid
+  unitId              String?               @map("unit_id") @db.Uuid
+  departmentId        String?               @map("department_id") @db.Uuid
+  custodianId         String?               @map("custodian_id") @db.Uuid
+  custodianType       String?               @map("custodian_type") @db.VarChar(20)
+  assetManagerId      String?               @map("asset_manager_id") @db.Uuid
+  commissioningDate   DateTime?             @map("commissioning_date")
+  usefulLifeMonths    Int?                  @map("useful_life_months")
+  capitalizedAt       DateTime?             @map("capitalized_at")
+  residualValueInr    Decimal?              @map("residual_value_inr") @db.Decimal(14, 2)
+  depreciationMethod  String?               @map("depreciation_method") @db.VarChar(30)
+  costCenter          String?               @map("cost_center") @db.VarChar(60)
+  ledgerRef           String?               @map("ledger_ref") @db.VarChar(80)
+  parentAssetId       String?               @map("parent_asset_id") @db.Uuid
+  isSerialized        Boolean               @default(false) @map("is_serialized")
+  conditionUpdatedAt  DateTime?             @map("condition_updated_at")
+  notes               String?               @db.Text
+
   organisation Organisation          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   property     Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   pmSchedules  MaintenanceSchedule[]
@@ -4219,8 +4488,29 @@ model Asset {
   downtimeRecords DowntimeRecord[]
   maintenanceMeters MaintenanceMeter[]
   failureAnalyses FailureAnalysis[]
+  categoryRef AssetCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  identifiers AssetIdentifier[]
+  ownerships AssetOwnership[]
+  custodies AssetCustody[]
+  movements AssetMovement[]
+  lifecycleEvents AssetLifecycleEvent[]
+  conditionAssessments AssetConditionAssessment[]
+  warranties AssetWarranty[]
+  warrantyClaims AssetWarrantyClaim[]
+  serviceVisits AssetServiceVisit[]
+  calibrations AssetCalibration[]
+  calibrationRecords CalibrationRecord[]
+  insurances AssetInsurance[]
+  depreciations AssetDepreciation[]
+  depreciationEntries AssetDepreciationEntry[]
+  auditItems AssetAuditItem[]
+  disposals AssetDisposal[]
+  replacementProposals AssetReplacementProposal[]
 
+  @@unique([tenantId, assetCode])
   @@index([tenantId, propertyId, category])
+  @@index([tenantId, lifecycleStatus])
+  @@index([tenantId, criticality])
   @@map("assets")
 }
 
@@ -7592,4 +7882,509 @@ model PropertySecurityPolicy {
   @@unique([tenantId, propertyId])
   @@index([tenantId, propertyId])
   @@map("property_security_policies")
+}
+
+// =========================================================================
+// PROMPT 11 — ASSET MANAGEMENT
+// =========================================================================
+
+model AssetCategory {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  code                   String   @db.VarChar(40)
+  name                   String   @db.VarChar(120)
+  description            String?  @db.Text
+  parentId               String?  @map("parent_id") @db.Uuid
+  applicablePropertyTypes Json?   @map("applicable_property_types")
+  depreciationEligible   Boolean  @default(false) @map("depreciation_eligible")
+  maintenanceApplicable  Boolean  @default(true) @map("maintenance_applicable")
+  calibrationApplicable  Boolean  @default(false) @map("calibration_applicable")
+  warrantyApplicable     Boolean  @default(true) @map("warranty_applicable")
+  defaultCriticality     AssetCriticality? @map("default_criticality")
+  defaultInspectionProfile String? @map("default_inspection_profile") @db.VarChar(60)
+  isActive               Boolean  @default(true) @map("is_active")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  organisation Organisation  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent       AssetCategory? @relation("AssetCategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children     AssetCategory[] @relation("AssetCategoryTree")
+  assets       Asset[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, isActive])
+  @@map("asset_categories")
+}
+
+model AssetIdentifier {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  assetId     String   @map("asset_id") @db.Uuid
+  kind        String   @db.VarChar(20) // QR | BARCODE | RFID | NFC
+  value       String   @db.VarChar(120)
+  readerRef   String?  @map("reader_ref") @db.VarChar(120)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, kind, value])
+  @@index([tenantId, assetId])
+  @@map("asset_identifiers")
+}
+
+model AssetOwnership {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  assetId      String             @map("asset_id") @db.Uuid
+  ownerType    AssetOwnershipType @map("owner_type")
+  ownerRef     String?            @map("owner_ref") @db.VarChar(120)
+  ownerName    String?            @map("owner_name") @db.VarChar(160)
+  startAt      DateTime           @map("start_at")
+  endAt        DateTime?          @map("end_at")
+  documentRef  String?            @map("document_ref") @db.VarChar(160)
+  createdById  String?            @map("created_by_id") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId])
+  @@map("asset_ownerships")
+}
+
+model AssetCustody {
+  id            String            @id @default(uuid()) @db.Uuid
+  tenantId      String            @map("tenant_id") @db.Uuid
+  assetId       String            @map("asset_id") @db.Uuid
+  custodianType AssetCustodianType @map("custodian_type")
+  custodianId   String            @map("custodian_id") @db.Uuid
+  custodianName String?           @map("custodian_name") @db.VarChar(160)
+  startAt       DateTime          @map("start_at")
+  endAt         DateTime?         @map("end_at")
+  handoverById  String?           @map("handover_by_id") @db.Uuid
+  handoverAt    DateTime?         @map("handover_at")
+  status        String            @default("ACTIVE") @db.VarChar(20) // ACTIVE | RETURNED | EXPIRED
+  notes         String?           @db.Text
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, status])
+  @@index([tenantId, custodianId])
+  @@map("asset_custodies")
+}
+
+model AssetMovement {
+  id                String               @id @default(uuid()) @db.Uuid
+  tenantId          String               @map("tenant_id") @db.Uuid
+  assetId           String               @map("asset_id") @db.Uuid
+  movementType      AssetMovementType    @map("movement_type")
+  status            AssetMovementStatus  @default(REQUESTED)
+  fromLocationJson  Json?                @map("from_location_json")
+  toLocationJson    Json                 @map("to_location_json")
+  batchId           String?              @map("batch_id") @db.Uuid
+  reason            String?              @db.Text
+  requestedById     String?              @map("requested_by_id") @db.Uuid
+  approvedById      String?              @map("approved_by_id") @db.Uuid
+  responsibleId     String?              @map("responsible_id") @db.Uuid
+  plannedAt         DateTime?            @map("planned_at")
+  actualAt          DateTime?            @map("actual_at")
+  receivedById      String?              @map("received_by_id") @db.Uuid
+  receivedAt        DateTime?            @map("received_at")
+  rejectionReason   String?              @map("rejection_reason") @db.Text
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, status])
+  @@index([tenantId, status])
+  @@map("asset_movements")
+}
+
+model AssetLifecycleEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  assetId      String   @map("asset_id") @db.Uuid
+  fromStatus   AssetLifecycleStatus? @map("from_status")
+  toStatus     AssetLifecycleStatus   @map("to_status")
+  actorId      String?  @map("actor_id") @db.Uuid
+  reason       String?  @db.Text
+  reference    String?  @db.VarChar(160)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, createdAt])
+  @@map("asset_lifecycle_events")
+}
+
+model AssetConditionAssessment {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @map("tenant_id") @db.Uuid
+  assetId         String         @map("asset_id") @db.Uuid
+  condition       AssetCondition
+  observations    String?        @db.Text
+  assessedById    String?        @map("assessed_by_id") @db.Uuid
+  assessedAt      DateTime       @default(now()) @map("assessed_at")
+  evidenceKeys    Json?          @map("evidence_keys")
+  recommendedAction String?      @map("recommended_action") @db.Text
+  followUpAt      DateTime?      @map("follow_up_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, assessedAt])
+  @@map("asset_condition_assessments")
+}
+
+model AssetWarranty {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @map("tenant_id") @db.Uuid
+  assetId        String             @map("asset_id") @db.Uuid
+  provider       String?            @db.VarChar(160)
+  warrantyType   String?            @map("warranty_type") @db.VarChar(60)
+  startAt        DateTime?          @map("start_at")
+  endAt          DateTime?          @map("end_at")
+  coverage       String?            @db.Text
+  exclusions     String?            @db.Text
+  documentRef    String?            @map("document_ref") @db.VarChar(160)
+  claimProcedure String?            @map("claim_procedure") @db.Text
+  providerContact String?           @map("provider_contact") @db.VarChar(160)
+  status         AssetWarrantyStatus @default(PENDING)
+  reminderDays   Int[]              @default([90, 60, 30, 7]) @map("reminder_days")
+  lastReminderAt DateTime?          @map("last_reminder_at")
+  createdById    String?            @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset               @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  claims       AssetWarrantyClaim[]
+
+  @@index([tenantId, assetId, status])
+  @@index([tenantId, endAt])
+  @@map("asset_warranties")
+}
+
+model AssetWarrantyClaim {
+  id             String               @id @default(uuid()) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  assetId        String               @map("asset_id") @db.Uuid
+  warrantyId     String?              @map("warranty_id") @db.Uuid
+  claimRef       String?              @map("claim_ref") @db.VarChar(80)
+  issue          String               @db.Text
+  workOrderId    String?              @map("work_order_id") @db.Uuid
+  evidenceKeys   Json?                @map("evidence_keys")
+  submittedAt    DateTime             @default(now()) @map("submitted_at")
+  providerResponse String?            @map("provider_response") @db.Text
+  status         WarrantyClaimStatus  @default(SUBMITTED)
+  decision       String?              @db.VarChar(40)
+  outcome        String?              @db.Text
+  decidedAt      DateTime?            @map("decided_at")
+  decidedById    String?              @map("decided_by_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at")
+
+  organisation Organisation  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  warranty     AssetWarranty? @relation(fields: [warrantyId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, assetId, status])
+  @@map("asset_warranty_claims")
+}
+
+model AssetAMC {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenantId         String          @map("tenant_id") @db.Uuid
+  name             String          @db.VarChar(160)
+  contractRef      String?         @map("contract_ref") @db.VarChar(80)
+  amcType          AssetAMCType?   @map("amc_type")
+  vendorId         String?         @map("vendor_id") @db.Uuid
+  serviceContractId String?        @map("service_contract_id") @db.Uuid
+  propertyId       String?         @map("property_id") @db.Uuid
+  assetIds         Json?           @map("asset_ids")
+  startAt          DateTime        @map("start_at")
+  endAt            DateTime        @map("end_at")
+  amountInr        Decimal?        @map("amount_inr") @db.Decimal(14, 2)
+  serviceFrequency String?         @map("service_frequency") @db.VarChar(40)
+  scope            String?         @db.Text
+  exclusions       String?         @db.Text
+  responseTarget   String?         @map("response_target") @db.VarChar(80)
+  resolutionTarget String?         @map("resolution_target") @db.VarChar(80)
+  agreementRef     String?         @map("agreement_ref") @db.VarChar(160)
+  responsibleId    String?         @map("responsible_id") @db.Uuid
+  status           AssetAMCStatus  @default(DRAFT)
+  renewalOfId      String?         @map("renewal_of_id") @db.Uuid
+  createdById      String?         @map("created_by_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  organisation Organisation       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  serviceVisits AssetServiceVisit[]
+
+  @@index([tenantId, status, endAt])
+  @@map("asset_amcs")
+}
+
+model AssetServiceVisit {
+  id            String                 @id @default(uuid()) @db.Uuid
+  tenantId      String                 @map("tenant_id") @db.Uuid
+  amcId         String                 @map("amc_id") @db.Uuid
+  assetId       String?                @map("asset_id") @db.Uuid
+  workOrderId   String?                @map("work_order_id") @db.Uuid
+  inspectionId  String?                @map("inspection_id") @db.Uuid
+  scheduledAt   DateTime?              @map("scheduled_at")
+  completedAt   DateTime?              @map("completed_at")
+  status        AssetServiceVisitStatus @default(SCHEDULED)
+  notes         String?                @db.Text
+  createdById   String?                @map("created_by_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  amc          AssetAMC     @relation(fields: [amcId], references: [id], onDelete: Cascade)
+  asset        Asset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, amcId, status])
+  @@map("asset_service_visits")
+}
+
+model AssetCalibration {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  assetId         String             @map("asset_id") @db.Uuid
+  calibrationType String?            @map("calibration_type") @db.VarChar(60)
+  intervalDays    Int?               @map("interval_days")
+  lastCalibratedAt DateTime?         @map("last_calibrated_at")
+  nextDueAt       DateTime?          @map("next_due_at")
+  provider        String?            @db.VarChar(160)
+  certificateRef  String?            @map("certificate_ref") @db.VarChar(160)
+  measurementTolerance String?       @map("measurement_tolerance") @db.VarChar(60)
+  standardRef     String?            @map("standard_ref") @db.VarChar(160)
+  responsibleId   String?            @map("responsible_id") @db.Uuid
+  status          CalibrationStatus  @default(NOT_REQUIRED)
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset             @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  records      CalibrationRecord[]
+
+  @@index([tenantId, assetId, status])
+  @@index([tenantId, nextDueAt])
+  @@map("asset_calibrations")
+}
+
+model CalibrationRecord {
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  assetId       String             @map("asset_id") @db.Uuid
+  calibrationId String?            @map("calibration_id") @db.Uuid
+  performedAt   DateTime           @map("performed_at")
+  provider      String?            @db.VarChar(160)
+  result        CalibrationResult
+  certificateKey String?           @map("certificate_key") @db.VarChar(200)
+  measurement   String?            @db.VarChar(120)
+  tolerance     String?            @db.VarChar(60)
+  nextDueAt     DateTime?          @map("next_due_at")
+  performedById String?            @map("performed_by_id") @db.Uuid
+  notes         String?            @db.Text
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  organisation Organisation    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  calibration  AssetCalibration? @relation(fields: [calibrationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, assetId, performedAt])
+  @@map("calibration_records")
+}
+
+model AssetInsurance {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  assetId        String    @map("asset_id") @db.Uuid
+  provider       String?   @db.VarChar(160)
+  policyRef      String?   @map("policy_ref") @db.VarChar(120)
+  coverageType   String?   @map("coverage_type") @db.VarChar(60)
+  startAt        DateTime? @map("start_at")
+  endAt          DateTime? @map("end_at")
+  insuredValueInr Decimal? @map("insured_value_inr") @db.Decimal(14, 2)
+  premiumInr     Decimal?  @map("premium_inr") @db.Decimal(14, 2)
+  exclusions     String?   @db.Text
+  documentRef    String?   @map("document_ref") @db.VarChar(160)
+  claimRef       String?   @map("claim_ref") @db.VarChar(120)
+  claimStatus    String?   @map("claim_status") @db.VarChar(40)
+  status         String     @default("ACTIVE") @db.VarChar(20) // ACTIVE | EXPIRING_SOON | EXPIRED | CANCELLED
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, status])
+  @@map("asset_insurances")
+}
+
+model AssetDepreciation {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  assetId            String             @map("asset_id") @db.Uuid
+  method             DepreciationMethod
+  capitalizedCostInr Decimal            @map("capitalized_cost_inr") @db.Decimal(14, 2)
+  residualValueInr   Decimal            @default(0) @map("residual_value_inr") @db.Decimal(14, 2)
+  usefulLifeMonths   Int                @map("useful_life_months")
+  startAt            DateTime           @map("start_at")
+  accumulatedInr     Decimal            @default(0) @map("accumulated_inr") @db.Decimal(14, 2)
+  bookValueInr       Decimal            @map("book_value_inr") @db.Decimal(14, 2)
+  ratePercent        Decimal?           @map("rate_percent") @db.Decimal(6, 3)
+  status             String             @default("ACTIVE") @db.VarChar(20) // ACTIVE | COMPLETED | SUSPENDED
+  policyVersion      String?            @map("policy_version") @db.VarChar(40)
+  approvedById       String?            @map("approved_by_id") @db.Uuid
+  createdById        String?            @map("created_by_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset                   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  entries      AssetDepreciationEntry[]
+
+  @@index([tenantId, assetId, status])
+  @@map("asset_depreciations")
+}
+
+model AssetDepreciationEntry {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  depreciationId   String   @map("depreciation_id") @db.Uuid
+  assetId          String   @map("asset_id") @db.Uuid
+  period           String   @db.VarChar(20) // e.g. 2026-01 or FY2026-27
+  openingInr       Decimal  @map("opening_inr") @db.Decimal(14, 2)
+  depreciationInr  Decimal  @map("depreciation_inr") @db.Decimal(14, 2)
+  accumulatedInr   Decimal  @map("accumulated_inr") @db.Decimal(14, 2)
+  closingInr       Decimal  @map("closing_inr") @db.Decimal(14, 2)
+  method           DepreciationMethod
+  calculationNote  String?  @map("calculation_note") @db.Text
+  createdById      String?  @map("created_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  organisation Organisation     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  depreciation AssetDepreciation @relation(fields: [depreciationId], references: [id], onDelete: Cascade)
+  asset        Asset            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([depreciationId, period])
+  @@index([tenantId, assetId])
+  @@map("asset_depreciation_entries")
+}
+
+model AssetAudit {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @map("tenant_id") @db.Uuid
+  auditNumber  String          @map("audit_number") @db.VarChar(40)
+  name         String          @db.VarChar(160)
+  propertyId   String?         @map("property_id") @db.Uuid
+  departmentId String?         @map("department_id") @db.Uuid
+  scope        String?         @db.VarChar(120)
+  method       String?         @db.VarChar(60)
+  auditorIds   Json?           @map("auditor_ids")
+  startsAt     DateTime?       @map("starts_at")
+  endsAt       DateTime?       @map("ends_at")
+  status       AssetAuditStatus @default(DRAFT)
+  createdById  String?         @map("created_by_id") @db.Uuid
+  approvedById String?         @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?       @map("approved_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  organisation Organisation     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items        AssetAuditItem[]
+
+  @@unique([tenantId, auditNumber])
+  @@index([tenantId, status])
+  @@map("asset_audits")
+}
+
+model AssetAuditItem {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  auditId         String                @map("audit_id") @db.Uuid
+  assetId         String                @map("asset_id") @db.Uuid
+  expectedLocationJson Json?            @map("expected_location_json")
+  expectedCustodianId String?          @map("expected_custodian_id") @db.Uuid
+  result          AssetAuditItemResult  @default(PENDING)
+  findings        String?               @db.Text
+  evidenceKeys    Json?                 @map("evidence_keys")
+  verifiedById    String?               @map("verified_by_id") @db.Uuid
+  verifiedAt      DateTime?             @map("verified_at")
+  resolvedAt      DateTime?             @map("resolved_at")
+  resolution      String?               @db.Text
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  audit        AssetAudit   @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([auditId, assetId])
+  @@index([tenantId, auditId, result])
+  @@map("asset_audit_items")
+}
+
+model AssetDisposal {
+  id                  String               @id @default(uuid()) @db.Uuid
+  tenantId            String               @map("tenant_id") @db.Uuid
+  assetId             String               @map("asset_id") @db.Uuid
+  reason              AssetDisposalReason
+  method              AssetDisposalMethod?
+  status              AssetDisposalStatus  @default(DRAFT)
+  conditionAtRequest  AssetCondition?      @map("condition_at_request")
+  recommendation      String?              @db.Text
+  inspectionRef       String?              @map("inspection_ref") @db.VarChar(160)
+  bookValueInr        Decimal?             @map("book_value_inr") @db.Decimal(14, 2)
+  estimatedValueInr   Decimal?             @map("estimated_value_inr") @db.Decimal(14, 2)
+  actualValueInr      Decimal?             @map("actual_value_inr") @db.Decimal(14, 2)
+  evidenceKeys        Json?                @map("evidence_keys")
+  financeRef          String?              @map("finance_ref") @db.VarChar(160)
+  requestedById       String?              @map("requested_by_id") @db.Uuid
+  approvedById        String?              @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?            @map("approved_at")
+  disposedAt          DateTime?            @map("disposed_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, status])
+  @@index([tenantId, status])
+  @@map("asset_disposals")
+}
+
+model AssetReplacementProposal {
+  id               String                  @id @default(uuid()) @db.Uuid
+  tenantId         String                  @map("tenant_id") @db.Uuid
+  assetId          String                  @map("asset_id") @db.Uuid
+  reason           String?                 @db.Text
+  proposedDate     DateTime?               @map("proposed_date")
+  condition        AssetCondition?
+  maintenanceCostRef Json?                 @map("maintenance_cost_ref")
+  estimatedCostInr Decimal?                @map("estimated_cost_inr") @db.Decimal(14, 2)
+  criticality      AssetCriticality?
+  operationalImpact String?                @map("operational_impact") @db.Text
+  proposedAssetId  String?                 @map("proposed_asset_id") @db.Uuid
+  budgetRef        String?                 @map("budget_ref") @db.VarChar(120)
+  status           ReplacementProposalStatus @default(PROPOSED)
+  decidedById      String?                 @map("decided_by_id") @db.Uuid
+  decidedAt        DateTime?               @map("decided_at")
+  createdById      String?                 @map("created_by_id") @db.Uuid
+  createdAt        DateTime                @default(now()) @map("created_at")
+
+  organisation Organisation @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, assetId, status])
+  @@map("asset_replacement_proposals")
 }

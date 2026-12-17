@@ -80,7 +80,7 @@ export default function PropertyAdminPage() {
   // Phase 3 State
   const [workOrders, setWorkOrders] = useState<Array<{ id: string; woNumber: string; title: string; type: string; priority: string; status: string; assignedTo: { profile: { fullName: string } | null } | null }>>([]);
   const [pmSchedules, setPmSchedules] = useState<Array<{ id: string; title: string; frequency: string; nextDueAt: string; asset: { name: string } }>>([]);
-  const [assets, setAssets] = useState<Array<{ id: string; name: string; category: string; qrToken: string; locationLabel: string; condition: string }>>([]);
+  const [assets, setAssets] = useState<Array<{ id: string; assetCode: string | null; name: string; category: string; qrToken: string; locationLabel: string; condition: string; lifecycleStatus: string; criticality: string | null }>>([]);
   const [hkZones, setHkZones] = useState<Array<{ id: string; name: string; floorLabel: string; qrToken: string; logs: Array<{ id: string; status: string; qualityScore: number | null }> }>>([]);
   const [employees, setEmployees] = useState<Array<{ id: string; employeeCode: string; department: string; designation: string; user: { id: string; profile: { fullName: string } | null } }>>([]);
   const [attendance, setAttendance] = useState<Array<{ id: string; checkInAt: string; status: string; withinGeofence: boolean; employee: { employeeCode: string; user: { profile: { fullName: string } | null } } }>>([]);
@@ -93,7 +93,7 @@ export default function PropertyAdminPage() {
   const [amenityForm, setAmenityForm] = useState({ name: "", category: "CLUBHOUSE", capacity: 50, feePerSlotInr: 1000 });
   const [qrLookup, setQrLookup] = useState("");
   const [woForm, setWoForm] = useState({ title: "", description: "", priority: "NORMAL", assignedToId: "" });
-  const [assetForm, setAssetForm] = useState({ name: "", category: "ELECTRICAL", locationLabel: "" });
+  const [assetForm, setAssetForm] = useState({ name: "", assetCode: "", category: "ELECTRICAL", locationLabel: "", criticality: "MEDIUM", serialNumber: "" });
 
   const loadData = async (propId?: string) => {
     if (!token || !tenantId) return;
@@ -145,7 +145,7 @@ export default function PropertyAdminPage() {
         apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
         hasPerm("ops:work_orders:read") ? apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         hasPerm("ops:work_orders:read") ? apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasPerm("ops:assets:read") ? apiRequest<typeof assets>(`/assets${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        hasPerm("ops:assets:read") ? apiRequest<{ items: typeof assets; total: number }>(`/assets${q}`, { token, tenantId }).catch(() => ({ items: [] as typeof assets, total: 0 })) : Promise.resolve({ items: [] as typeof assets, total: 0 }),
         hasPerm("ops:housekeeping:read") ? apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
         hasPerm("hr:workforce:read") ? apiRequest<typeof employees>("/workforce/employees", { token, tenantId }).catch(() => []) : Promise.resolve([]),
         hasPerm("hr:workforce:read") ? apiRequest<typeof attendance>(`/workforce/attendance${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
@@ -161,7 +161,7 @@ export default function PropertyAdminPage() {
       setNotices(notRes);
       setWorkOrders(woRes);
       setPmSchedules(pmRes);
-      setAssets(astRes);
+      setAssets(astRes.items);
       setHkZones(hkRes);
       setEmployees(empRes);
       setAttendance(attRes);
@@ -693,13 +693,24 @@ export default function PropertyAdminPage() {
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleAction(async () => {
-                  await apiRequest("/assets", { method: "POST", token, tenantId, body: { propertyId: selectedPropId, ...assetForm } });
-                  setAssetForm({ name: "", category: "ELECTRICAL", locationLabel: "" });
+                  await apiRequest("/assets", { method: "POST", token, tenantId, body: {
+                    propertyId: selectedPropId,
+                    name: assetForm.name,
+                    category: assetForm.category,
+                    locationLabel: assetForm.locationLabel,
+                    ...(assetForm.assetCode ? { assetCode: assetForm.assetCode } : {}),
+                    ...(assetForm.serialNumber ? { serialNumber: assetForm.serialNumber } : {}),
+                    criticality: assetForm.criticality,
+                  } });
+                  setAssetForm({ name: "", assetCode: "", category: "ELECTRICAL", locationLabel: "", criticality: "MEDIUM", serialNumber: "" });
+                  await loadData(selectedPropId);
                 }, "Asset registered with QR code.");
               }}
               style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}
             >
               <input className="input" placeholder="Asset Name" required value={assetForm.name} onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })} />
+              <input className="input" placeholder="Asset Code (optional)" value={assetForm.assetCode} onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })} />
+              <input className="input" placeholder="Serial Number" value={assetForm.serialNumber} onChange={(e) => setAssetForm({ ...assetForm, serialNumber: e.target.value })} />
               <select className="select" value={assetForm.category} onChange={(e) => setAssetForm({ ...assetForm, category: e.target.value })}>
                 <option value="ELECTRICAL">Electrical</option>
                 <option value="HVAC">HVAC</option>
@@ -707,6 +718,12 @@ export default function PropertyAdminPage() {
                 <option value="ELEVATOR">Elevator</option>
                 <option value="DG_POWER">DG Power</option>
                 <option value="FIRE_SAFETY">Fire Safety</option>
+              </select>
+              <select className="select" value={assetForm.criticality} onChange={(e) => setAssetForm({ ...assetForm, criticality: e.target.value })}>
+                <option value="LOW">Low Criticality</option>
+                <option value="MEDIUM">Medium Criticality</option>
+                <option value="HIGH">High Criticality</option>
+                <option value="CRITICAL">Critical</option>
               </select>
               <input className="input" placeholder="Location (e.g. Basement 1)" required value={assetForm.locationLabel} onChange={(e) => setAssetForm({ ...assetForm, locationLabel: e.target.value })} />
               <button type="submit" className="btn btn-primary">Register Asset</button>
@@ -721,10 +738,12 @@ export default function PropertyAdminPage() {
               emptyMessage="No assets registered yet."
               columns={[
                 { key: "asset", label: "Asset", primary: true, render: (a) => <strong>{a.name}</strong> },
+                { key: "code", label: "Asset Code", render: (a) => <span style={{ fontFamily: "monospace" }}>{a.assetCode ?? "—"}</span> },
                 { key: "category", label: "Category", render: (a) => a.category },
                 { key: "location", label: "Location", render: (a) => a.locationLabel },
                 { key: "qr", label: "QR Token", render: (a) => <span style={{ fontFamily: "monospace", color: "var(--accent)" }}>{a.qrToken}</span> },
                 { key: "condition", label: "Condition", render: (a) => <span className="badge badge-active">{a.condition}</span> },
+                { key: "lifecycle", label: "Lifecycle", render: (a) => <span className="badge">{a.lifecycleStatus}</span> },
               ]}
             />
           </div>
