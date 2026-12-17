@@ -34,7 +34,7 @@ jobs:
         ports:
           - 9090:9090
         options: >-
-          --health-cmd "curl -f http://localhost:9090/"
+          --health-cmd "curl -fsS http://localhost:9090/favicon.ico"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
