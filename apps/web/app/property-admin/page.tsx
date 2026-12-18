@@ -118,6 +118,14 @@ export default function PropertyAdminPage() {
 
       const q = activeId ? `?propertyId=${activeId}` : "";
       const hasPerm = (p: string) => Boolean(me?.permissions.includes(p));
+      const loadErrors: string[] = [];
+      const guard = <T,>(label: string, p: Promise<T>, fallback: T): Promise<T> =>
+        p.catch((err) => {
+          const msg = err instanceof Error ? err.message : "Request failed";
+          loadErrors.push(`${label} (${msg})`);
+          return fallback;
+        });
+
       const [
         occRes,
         visRes,
@@ -135,22 +143,25 @@ export default function PropertyAdminPage() {
         attRes,
         sosRes,
       ] = await Promise.all([
-        apiRequest<typeof occupants>(`/occupants${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }).catch(() => []),
-        hasPerm("fin:finance:view") ? apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof amenityBookings>("/amenities/bookings", { token, tenantId }).catch(() => []),
-        apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
-        hasPerm("ops:work_orders:read") ? apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasPerm("ops:work_orders:read") ? apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasPerm("ops:assets:read") ? apiRequest<{ items: typeof assets; total: number }>(`/assets${q}`, { token, tenantId }).catch(() => ({ items: [] as typeof assets, total: 0 })) : Promise.resolve({ items: [] as typeof assets, total: 0 }),
-        hasPerm("ops:housekeeping:read") ? apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasPerm("hr:workforce:read") ? apiRequest<typeof employees>("/workforce/employees", { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasPerm("hr:workforce:read") ? apiRequest<typeof attendance>(`/workforce/attendance${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        apiRequest<typeof sosEvents>(`/operations-security/sos${q}`, { token, tenantId }).catch(() => []),
+        guard("Occupants", apiRequest<typeof occupants>(`/occupants${q}`, { token, tenantId }), []),
+        guard("Visitors", apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }), []),
+        guard("Complaints", apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }), []),
+        hasPerm("fin:finance:view") ? guard("Bills", apiRequest<typeof bills>(`/society-billing/bills${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        guard("Events", apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }), []),
+        guard("Amenities", apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }), []),
+        guard("Amenity Bookings", apiRequest<typeof amenityBookings>("/amenities/bookings", { token, tenantId }), []),
+        guard("Notices", apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }), []),
+        hasPerm("ops:work_orders:read") ? guard("Work Orders", apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("ops:work_orders:read") ? guard("PM Schedules", apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("ops:assets:read") ? guard("Assets", apiRequest<{ items: typeof assets; total: number }>(`/assets${q}`, { token, tenantId }), { items: [] as typeof assets, total: 0 }) : Promise.resolve({ items: [] as typeof assets, total: 0 }),
+        hasPerm("ops:housekeeping:read") ? guard("Housekeeping", apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("hr:workforce:read") ? guard("Employees", apiRequest<typeof employees>("/workforce/employees", { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("hr:workforce:read") ? guard("Attendance", apiRequest<typeof attendance>(`/workforce/attendance${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        guard("SOS Events", apiRequest<typeof sosEvents>(`/operations-security/sos${q}`, { token, tenantId }), []),
       ]);
+      if (loadErrors.length > 0) {
+        setError(`Some sections failed to load: ${loadErrors.join("; ")}`);
+      }
       setOccupants(occRes);
       setVisitors(visRes);
       setComplaints(cmpRes);

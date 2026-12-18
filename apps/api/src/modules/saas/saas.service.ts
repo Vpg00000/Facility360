@@ -473,9 +473,75 @@ export class SaasService {
       }
 
       const paymentEntity = body.payload?.payment?.entity;
+      const refundEntity = (
+        body.payload as { refund?: { entity?: { id?: string; payment_id?: string; amount?: number; currency?: string; status?: string } } } | undefined
+      )?.refund?.entity;
       let resolvedTenantId: string | null = null;
 
-      if (paymentEntity?.order_id) {
+      if (eventType === "refund.processed" || eventType === "payment.refunded") {
+        const targetPaymentId = refundEntity?.payment_id ?? paymentEntity?.id;
+        const targetOrderId = paymentEntity?.order_id;
+        const orderTx = targetOrderId
+          ? await tx.subscriptionPaymentTransaction.findUnique({
+              where: { gatewayOrderId: targetOrderId },
+            })
+          : targetPaymentId
+            ? await tx.subscriptionPaymentTransaction.findFirst({
+                where: { gatewayPaymentId: targetPaymentId },
+              })
+            : null;
+
+        if (orderTx) {
+          resolvedTenantId = orderTx.tenantId;
+          const expectedPaise = Math.round(Number(orderTx.amountInr) * 100);
+          const refundAmount = refundEntity?.amount ?? paymentEntity?.amount;
+          const refundCurrency = refundEntity?.currency ?? paymentEntity?.currency;
+          const validRefund =
+            typeof refundAmount === "number" &&
+            refundAmount > 0 &&
+            refundAmount <= expectedPaise &&
+            refundCurrency === "INR";
+
+          if (!validRefund) {
+            await tx.paymentWebhookEvent.create({
+              data: {
+                gateway: "RAZORPAY",
+                gatewayEventId,
+                eventType: `${eventType}:INVALID_REFUND`,
+                tenantId: orderTx.tenantId,
+                payloadJson: body as unknown as Prisma.InputJsonValue,
+              },
+            });
+            return {
+              processed: true,
+              deduplicated: false,
+              gatewayEventId,
+              eventType,
+              warning: "Invalid refund amount/currency — state unchanged.",
+            };
+          }
+
+          if (orderTx.status === "CAPTURED") {
+            await tx.subscriptionPaymentTransaction.update({
+              where: { id: orderTx.id },
+              data: {
+                status: "REFUNDED",
+                failureReason: "Refunded via gateway webhook",
+              },
+            });
+            const existingSub = await tx.organisationSubscription.findFirst({
+              where: { tenantId: orderTx.tenantId },
+              orderBy: { createdAt: "desc" },
+            });
+            if (existingSub) {
+              await tx.organisationSubscription.update({
+                where: { id: existingSub.id },
+                data: { status: SubscriptionStatus.PAST_DUE },
+              });
+            }
+          }
+        }
+      } else if (paymentEntity?.order_id) {
         const orderTx = await tx.subscriptionPaymentTransaction.findUnique({
           where: { gatewayOrderId: paymentEntity.order_id },
         });
@@ -485,9 +551,9 @@ export class SaasService {
           // Verify the gateway-reported amount and currency against our records
           const expectedPaise = Math.round(Number(orderTx.amountInr) * 100);
           const amountMatches =
-            paymentEntity.amount === undefined ||
-            (paymentEntity.amount === expectedPaise &&
-              (paymentEntity.currency ?? "INR") === "INR");
+            typeof paymentEntity.amount === "number" &&
+            paymentEntity.amount === expectedPaise &&
+            paymentEntity.currency === "INR";
 
           if (!amountMatches) {
             await tx.paymentWebhookEvent.create({
@@ -504,13 +570,32 @@ export class SaasService {
               deduplicated: false,
               gatewayEventId,
               eventType,
-              warning: "Payment amount/currency mismatch — state unchanged.",
+              warning: "Payment amount/currency mismatch or missing — state unchanged.",
             };
           }
 
           if (eventType === "payment.captured" || eventType === "subscription.charged") {
+            const gatewayStatus = (paymentEntity as { status?: string }).status;
+            if (gatewayStatus && gatewayStatus !== "captured") {
+              await tx.paymentWebhookEvent.create({
+                data: {
+                  gateway: "RAZORPAY",
+                  gatewayEventId,
+                  eventType: `${eventType}:STATUS_MISMATCH`,
+                  tenantId: orderTx.tenantId,
+                  payloadJson: body as unknown as Prisma.InputJsonValue,
+                },
+              });
+              return {
+                processed: true,
+                deduplicated: false,
+                gatewayEventId,
+                eventType,
+                warning: `Unexpected gateway payment status "${gatewayStatus}" — state unchanged.`,
+              };
+            }
             // Idempotent: only transition out of PENDING/FAILED states
-            if (orderTx.status !== "CAPTURED") {
+            if (orderTx.status !== "CAPTURED" && orderTx.status !== "REFUNDED") {
               await tx.subscriptionPaymentTransaction.update({
                 where: { id: orderTx.id },
                 data: {
@@ -552,8 +637,8 @@ export class SaasService {
               }
             }
           } else if (eventType === "payment.failed" || eventType === "subscription.halted") {
-            // Idempotent: never downgrade a CAPTURED transaction
-            if (orderTx.status !== "CAPTURED") {
+            // Idempotent: never downgrade a CAPTURED or REFUNDED transaction
+            if (orderTx.status !== "CAPTURED" && orderTx.status !== "REFUNDED") {
               await tx.subscriptionPaymentTransaction.update({
                 where: { id: orderTx.id },
                 data: {

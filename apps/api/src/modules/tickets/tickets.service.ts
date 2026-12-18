@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { TicketStatus } from "@facility360/database";
+import { EscalationLevel, TicketPriority, TicketStatus } from "@facility360/database";
 import {
   AssignTicketInput,
   CreateTicketInput,
@@ -354,6 +354,162 @@ export class TicketsService {
           authorId: ctx.userId,
           body: input.body,
           isInternal: false,
+        },
+      });
+    });
+  }
+
+  async listCategories(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.ticketCategory.findMany({
+        where: { tenantId, deletedAt: null, isActive: true, domain: "TENANT_HELPDESK" },
+        include: { subcategories: { where: { isActive: true } } },
+        orderBy: { name: "asc" },
+      })
+    );
+  }
+
+  async createCategory(
+    ctx: ServerAuthContext,
+    input: { code: string; name: string; description?: string; defaultPriority?: TicketPriority }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.ticketCategory.create({
+        data: {
+          tenantId,
+          code: input.code.trim().toUpperCase(),
+          name: input.name.trim(),
+          description: input.description?.trim() ?? null,
+          domain: "TENANT_HELPDESK",
+          defaultPriority: input.defaultPriority ?? TicketPriority.NORMAL,
+          createdBy: ctx.userId,
+        },
+      })
+    );
+  }
+
+  async listTeams(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.supportTeam.findMany({
+        where: { tenantId, deletedAt: null, isActive: true },
+        include: { members: { where: { isActive: true }, select: { userId: true, role: true } } },
+        orderBy: { name: "asc" },
+      })
+    );
+  }
+
+  async listKbArticles(ctx: ServerAuthContext, query?: string) {
+    const tenantId = requireTenantId(ctx);
+    const q = query?.trim();
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.knowledgeArticle.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          status: "PUBLISHED",
+          ...(q
+            ? {
+                OR: [
+                  { title: { contains: q, mode: "insensitive" } },
+                  { summary: { contains: q, mode: "insensitive" } },
+                  { body: { contains: q, mode: "insensitive" } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: { publishedAt: "desc" },
+        take: 50,
+      })
+    );
+  }
+
+  async createKbArticle(
+    ctx: ServerAuthContext,
+    input: { categoryId: string; title: string; slug: string; summary?: string; body: string; publish?: boolean }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.knowledgeArticle.create({
+        data: {
+          tenantId,
+          categoryId: input.categoryId,
+          title: input.title.trim(),
+          slug: input.slug.trim().toLowerCase(),
+          summary: input.summary?.trim() ?? null,
+          body: input.body,
+          tags: [],
+          status: input.publish ? "PUBLISHED" : "DRAFT",
+          publishedAt: input.publish ? new Date() : null,
+          authorId: ctx.userId,
+        },
+      })
+    );
+  }
+
+  async escalateTicket(ctx: ServerAuthContext, ticketId: string, reason: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const ticket = await tx.ticket.findFirst({
+        where: { id: ticketId, tenantId, domain: "TENANT_HELPDESK", deletedAt: null, ...propertyScopeWhere(ctx) },
+        include: { escalations: { orderBy: { triggeredAt: "desc" }, take: 1 } },
+      });
+      if (!ticket) throw new NotFoundException({ code: "TICKET_NOT_FOUND", message: "Ticket not found" });
+
+      const levels: EscalationLevel[] = ["LEVEL_1", "LEVEL_2", "LEVEL_3", "LEVEL_4", "LEVEL_5"];
+      const prevIdx = ticket.escalations[0] ? levels.indexOf(ticket.escalations[0].level) : -1;
+      const nextLevel = levels[Math.min(prevIdx + 1, levels.length - 1)];
+
+      const escalation = await tx.ticketEscalation.create({
+        data: {
+          tenantId,
+          ticketId,
+          level: nextLevel,
+          triggeredBy: `MANUAL:${ctx.userId}`,
+          triggeredAt: new Date(),
+        },
+      });
+      await this.auditService.record({
+        tenantId,
+        actorId: ctx.userId,
+        action: "TICKET_ESCALATED",
+        entityType: "Ticket",
+        entityId: ticketId,
+        metadata: { level: nextLevel, reason },
+      });
+      return escalation;
+    });
+  }
+
+  async submitCsat(
+    ctx: ServerAuthContext,
+    ticketId: string,
+    input: { overallRating: number; comments?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    if (!Number.isInteger(input.overallRating) || input.overallRating < 1 || input.overallRating > 5) {
+      throw new BadRequestException({ code: "INVALID_CSAT_RATING", message: "CSAT rating must be between 1 and 5" });
+    }
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const ticket = await tx.ticket.findFirst({
+        where: { id: ticketId, tenantId, domain: "TENANT_HELPDESK", deletedAt: null, ...propertyScopeWhere(ctx) },
+      });
+      if (!ticket) throw new NotFoundException({ code: "TICKET_NOT_FOUND", message: "Ticket not found" });
+      if (ticket.requesterUserId !== ctx.userId) {
+        throw new ForbiddenException({ code: "CSAT_FORBIDDEN", message: "Only the ticket requester can submit CSAT" });
+      }
+      if (!["RESOLVED", "PENDING_CONFIRMATION", "CLOSED"].includes(ticket.status)) {
+        throw new BadRequestException({ code: "TICKET_NOT_RESOLVED", message: "CSAT can only be submitted after resolution" });
+      }
+      return tx.csatResponse.create({
+        data: {
+          tenantId,
+          ticketId,
+          userId: ctx.userId,
+          overallRating: input.overallRating,
+          comments: input.comments?.trim() ?? null,
         },
       });
     });

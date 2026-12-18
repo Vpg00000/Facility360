@@ -364,12 +364,12 @@ export class CommunityService {
         });
       }
 
-      // Seats held by unpaid registrations do not count toward capacity.
+      // Count all active confirmed/checked-in seats including PENDING payment holds
+      // so concurrent paid registrations cannot oversell event capacity.
       const confirmedRegs = await tx.eventRegistration.findMany({
         where: {
           eventId,
           status: { in: [EventRegistrationStatus.CONFIRMED, EventRegistrationStatus.CHECKED_IN] },
-          paymentStatus: { not: "PENDING" },
         },
         select: { guestCount: true },
       });

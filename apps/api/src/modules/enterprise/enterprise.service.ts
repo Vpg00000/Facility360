@@ -135,8 +135,39 @@ export class EnterpriseService {
     );
   }
 
+  private async probeEndpoint(endpointUrl: string | null | undefined): Promise<{ ok: boolean; detail: string }> {
+    if (!endpointUrl) {
+      return { ok: false, detail: "No endpointUrl configured" };
+    }
+    try {
+      const parsed = new URL(endpointUrl);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return { ok: false, detail: `Unsupported protocol ${parsed.protocol}` };
+      }
+      const res = await fetch(parsed.toString(), {
+        method: "HEAD",
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok || res.status === 405 || res.status === 401 || res.status === 403) {
+        return { ok: true, detail: `HTTP ${res.status}` };
+      }
+      return { ok: false, detail: `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : "Probe failed" };
+    }
+  }
+
   async upsertIntegration(ctx: ServerAuthContext, dto: UpsertIntegrationInput) {
     const tenantId = requireTenantId(ctx);
+    const probe = dto.isEnabled ? await this.probeEndpoint(dto.endpointUrl) : null;
+    const derivedStatus = !dto.isEnabled
+      ? "DISABLED"
+      : probe?.ok
+        ? "CONNECTED"
+        : dto.endpointUrl
+          ? "PENDING_VERIFICATION"
+          : "UNCONFIGURED";
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const connection = await tx.integrationConnection.upsert({
         where: {
@@ -147,7 +178,8 @@ export class EnterpriseService {
           endpointUrl: dto.endpointUrl ?? null,
           apiKeyHint: dto.apiKeyHint ?? null,
           isEnabled: dto.isEnabled,
-          status: dto.isEnabled ? "CONNECTED" : "DISABLED",
+          status: derivedStatus,
+          lastSyncedAt: probe?.ok ? new Date() : undefined,
           configJson: (dto.configJson ?? {}) as Prisma.InputJsonValue,
           updatedById: ctx.userId,
         },
@@ -158,7 +190,8 @@ export class EnterpriseService {
           endpointUrl: dto.endpointUrl ?? null,
           apiKeyHint: dto.apiKeyHint ?? null,
           isEnabled: dto.isEnabled,
-          status: dto.isEnabled ? "CONNECTED" : "DISABLED",
+          status: derivedStatus,
+          lastSyncedAt: probe?.ok ? new Date() : null,
           configJson: (dto.configJson ?? {}) as Prisma.InputJsonValue,
           updatedById: ctx.userId,
         },
@@ -169,12 +202,48 @@ export class EnterpriseService {
           tenantId,
           connectionId: connection.id,
           direction: "CONFIG",
-          status: "SUCCESS",
-          summary: `Updated ${dto.providerKey} (${dto.isEnabled ? "ENABLED" : "DISABLED"})`,
+          status: !dto.isEnabled || probe?.ok ? "SUCCESS" : "WARNING",
+          summary: `Updated ${dto.providerKey} (${derivedStatus}${probe ? `: ${probe.detail}` : ""})`,
         },
       });
 
       return connection;
+    });
+  }
+
+  async testIntegrationConnection(ctx: ServerAuthContext, providerKey: string) {
+    const tenantId = requireTenantId(ctx);
+    const connection = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.integrationConnection.findUnique({
+        where: { tenantId_providerKey: { tenantId, providerKey } },
+      })
+    );
+    if (!connection) {
+      throw new NotFoundException(`Integration ${providerKey} not found.`);
+    }
+
+    const probe = await this.probeEndpoint(connection.endpointUrl);
+    const nextStatus = probe.ok ? "CONNECTED" : "ERROR";
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const updated = await tx.integrationConnection.update({
+        where: { id: connection.id },
+        data: {
+          status: nextStatus,
+          ...(probe.ok ? { lastSyncedAt: new Date() } : {}),
+          updatedById: ctx.userId,
+        },
+      });
+      await tx.integrationLog.create({
+        data: {
+          tenantId,
+          connectionId: connection.id,
+          direction: "OUTBOUND",
+          status: probe.ok ? "SUCCESS" : "ERROR",
+          summary: `Connection probe ${nextStatus}: ${probe.detail}`,
+        },
+      });
+      return { connection: updated, probe };
     });
   }
 
@@ -188,7 +257,36 @@ export class EnterpriseService {
 
     const canViewFinance = ctx.permissions.includes(PERMISSIONS.FINANCE_VIEW);
     const canViewInventory = ctx.permissions.includes(PERMISSIONS.INVENTORY_READ);
+    const isUnitScoped = ctx.allowedUnitIds !== null;
+    const canTriageComplaints =
+      !isUnitScoped &&
+      (ctx.permissions.includes(PERMISSIONS.COMPLAINT_ASSIGN) ||
+        ctx.permissions.includes(PERMISSIONS.COMPLAINT_APPROVE));
+    const canViewWorkOrders =
+      !isUnitScoped && ctx.permissions.includes(PERMISSIONS.WORK_ORDER_READ);
     const propFilter = dto.propertyId ? { propertyId: dto.propertyId } : propertyScopeWhere(ctx);
+    const complaintScopeFilter: Prisma.ComplaintWhereInput = canTriageComplaints
+      ? {}
+      : {
+          OR: [
+            { reportedById: ctx.userId },
+            ...(ctx.allowedUnitIds && ctx.allowedUnitIds.length > 0
+              ? [{ unitId: { in: ctx.allowedUnitIds } }]
+              : []),
+          ],
+        };
+    const stockStoreFilter: Prisma.StockBalanceWhereInput = dto.propertyId
+      ? { store: { propertyId: dto.propertyId } }
+      : ctx.allowedPropertyIds !== null
+        ? {
+            store: {
+              OR: [
+                { propertyId: { in: ctx.allowedPropertyIds } },
+                { propertyId: null },
+              ],
+            },
+          }
+        : {};
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const [
@@ -202,43 +300,54 @@ export class EnterpriseService {
         expenseAgg,
       ] = await Promise.all([
         tx.complaint.count({
-          where: { tenantId, ...propFilter, status: { in: ["OPEN", "ACKNOWLEDGED", "IN_PROGRESS"] } },
+          where: {
+            tenantId,
+            ...propFilter,
+            ...complaintScopeFilter,
+            status: { in: ["OPEN", "ACKNOWLEDGED", "IN_PROGRESS"] },
+          },
         }),
         tx.complaint.findMany({
-          where: { tenantId, ...propFilter },
+          where: { tenantId, ...propFilter, ...complaintScopeFilter },
           include: { category: { select: { name: true } } },
           orderBy: { createdAt: "desc" },
           take: 100,
         }),
-        tx.workOrder.findMany({
-          where: {
-            tenantId,
-            ...propFilter,
-            status: { in: ["SUBMITTED", "READY_FOR_DISPATCH", "ASSIGNED", "ACCEPTED", "IN_PROGRESS"] },
-            slaDueAt: { lt: new Date() },
-          },
-          select: { id: true, woNumber: true, title: true, priority: true },
-          take: 5,
-        }),
-        tx.maintenanceSchedule.findMany({
-          where: {
-            tenantId,
-            ...propFilter,
-            isActive: true,
-            nextDueAt: { lte: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) },
-          },
-          select: { id: true, title: true, nextDueAt: true },
-          take: 5,
-        }),
-        tx.utilityMeterReading.findMany({
-          where: { tenantId, ...propFilter, isAnomaly: true },
-          select: { id: true, meterCode: true, utilityType: true, readingValue: true, unit: true, anomalyNote: true },
-          orderBy: { recordedAt: "desc" },
-          take: 5,
-        }),
-        canViewInventory
+        canViewWorkOrders || !isUnitScoped
+          ? tx.workOrder.findMany({
+              where: {
+                tenantId,
+                ...propFilter,
+                status: { in: ["SUBMITTED", "READY_FOR_DISPATCH", "ASSIGNED", "ACCEPTED", "IN_PROGRESS"] },
+                slaDueAt: { lt: new Date() },
+              },
+              select: { id: true, woNumber: true, title: true, priority: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        !isUnitScoped
+          ? tx.maintenanceSchedule.findMany({
+              where: {
+                tenantId,
+                ...propFilter,
+                isActive: true,
+                nextDueAt: { lte: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) },
+              },
+              select: { id: true, title: true, nextDueAt: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        !isUnitScoped
+          ? tx.utilityMeterReading.findMany({
+              where: { tenantId, ...propFilter, isAnomaly: true },
+              select: { id: true, meterCode: true, utilityType: true, readingValue: true, unit: true, anomalyNote: true },
+              orderBy: { recordedAt: "desc" },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canViewInventory && !isUnitScoped
           ? tx.stockBalance.findMany({
-              where: { tenantId },
+              where: { tenantId, ...stockStoreFilter },
               include: { item: true, store: true },
             })
           : Promise.resolve([]),

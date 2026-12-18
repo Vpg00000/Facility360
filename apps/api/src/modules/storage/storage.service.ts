@@ -654,7 +654,7 @@ export class StorageService {
         if (
           event.organiserId !== ctx.userId &&
           !ctx.permissions.includes("comm:events:approve") &&
-          !ctx.permissions.includes("comm:events:create")
+          !ctx.permissions.includes("comm:events:manage")
         ) {
           throw deny();
         }

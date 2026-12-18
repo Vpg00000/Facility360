@@ -187,11 +187,37 @@ describe("Phase 6 SaaS Commercialisation, Entitlements, Razorpay Webhooks & Supp
       .expect(200);
     expect(wlRes.body.data.brandingJson.logoText).toBe("Horizon Skyline Portal");
 
-    // 5. Razorpay Webhook verification + idempotency
+    // 5. Razorpay Webhook verification + missing-amount rejection + idempotency
+    const missingAmountBody = {
+      id: `evt_e2e_missing_${Date.now()}`,
+      event: "payment.captured",
+      payload: { payment: { entity: { id: paymentId, order_id: orderId } } },
+    };
+    const missingAmountSig = computeHmacSha256Hex(
+      JSON.stringify(missingAmountBody),
+      getRazorpayWebhookSecret()
+    );
+    const whMissing = await request(app.getHttpServer())
+      .post("/api/v1/subscriptions/webhooks/razorpay")
+      .set("X-Razorpay-Signature", missingAmountSig)
+      .send(missingAmountBody)
+      .expect(201);
+    expect(whMissing.body.data.warning).toMatch(/mismatch or missing/i);
+
     const webhookBody = {
       id: `evt_e2e_${Date.now()}`,
       event: "payment.captured",
-      payload: { payment: { entity: { id: paymentId, order_id: orderId } } },
+      payload: {
+        payment: {
+          entity: {
+            id: paymentId,
+            order_id: orderId,
+            amount: checkoutRes.body.data.razorpayOrder.amount,
+            currency: "INR",
+            status: "captured",
+          },
+        },
+      },
     };
 
     await request(app.getHttpServer())

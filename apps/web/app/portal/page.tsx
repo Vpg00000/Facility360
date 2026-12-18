@@ -160,6 +160,14 @@ export default function OccupantPortalPage() {
           me?.roles.some((r) => ["OFFICE_EMPLOYEE", "OFFICE_ADMIN", "DEPT_HEAD"].includes(r))
       );
 
+      const loadErrors: string[] = [];
+      const guard = <T,>(label: string, p: Promise<T>, fallback: T): Promise<T> =>
+        p.catch((err) => {
+          const msg = err instanceof Error ? err.message : "Request failed";
+          loadErrors.push(`${label} (${msg})`);
+          return fallback;
+        });
+
       const [
         visRes,
         cmpRes,
@@ -182,27 +190,30 @@ export default function OccupantPortalPage() {
         sdRes,
         siRes,
       ] = await Promise.all([
-        apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof bookings>("/amenities/bookings", { token, tenantId }).catch(() => []),
-        apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof polls>(`/community/polls${q}`, { token, tenantId }).catch(() => []),
-        hasWorkplace ? apiRequest<typeof workstations>(`/workplace/workstations${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof deskBookings>("/workplace/workstations/bookings", { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof meetingRooms>(`/workplace/meeting-rooms${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof roomBookings>("/workplace/meeting-rooms/bookings", { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof parkingSpaces>(`/workplace/parking${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof parkingReservations>("/workplace/parking/reservations", { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }).catch(() => []) : Promise.resolve([]),
-        hasWorkplace ? apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }).catch(() => null) : Promise.resolve(null),
-        apiRequest<typeof secPasses>(`/security/passes${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof secWalkIns>(`/security/walk-ins${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof secDeliveries>(`/security/deliveries${q}`, { token, tenantId }).catch(() => []),
-        apiRequest<typeof secIncidents>(`/security/incidents${q}`, { token, tenantId }).catch(() => []),
+        guard("Visitors", apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }), []),
+        guard("Complaints", apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }), []),
+        guard("Amenities", apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }), []),
+        guard("Amenity Bookings", apiRequest<typeof bookings>("/amenities/bookings", { token, tenantId }), []),
+        guard("Events", apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }), []),
+        guard("Notices", apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }), []),
+        guard("Polls", apiRequest<typeof polls>(`/community/polls${q}`, { token, tenantId }), []),
+        hasWorkplace ? guard("Workstations", apiRequest<typeof workstations>(`/workplace/workstations${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Desk Bookings", apiRequest<typeof deskBookings>("/workplace/workstations/bookings", { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Meeting Rooms", apiRequest<typeof meetingRooms>(`/workplace/meeting-rooms${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Room Bookings", apiRequest<typeof roomBookings>("/workplace/meeting-rooms/bookings", { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Parking", apiRequest<typeof parkingSpaces>(`/workplace/parking${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Parking Reservations", apiRequest<typeof parkingReservations>("/workplace/parking/reservations", { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Workplace Requests", apiRequest<typeof workplaceRequests>(`/workplace/requests${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Directory", apiRequest<typeof directory>(`/workplace/directory${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasWorkplace ? guard("Workplace Analytics", apiRequest<typeof wpAnalytics>(`/workplace/analytics${q}`, { token, tenantId }), null) : Promise.resolve(null),
+        guard("Security Passes", apiRequest<typeof secPasses>(`/security/passes${q}`, { token, tenantId }), []),
+        guard("Walk-Ins", apiRequest<typeof secWalkIns>(`/security/walk-ins${q}`, { token, tenantId }), []),
+        guard("Deliveries", apiRequest<typeof secDeliveries>(`/security/deliveries${q}`, { token, tenantId }), []),
+        guard("Incidents", apiRequest<typeof secIncidents>(`/security/incidents${q}`, { token, tenantId }), []),
       ]);
+      if (loadErrors.length > 0) {
+        setError(`Some sections failed to load: ${loadErrors.join("; ")}`);
+      }
 
       setVisitors(visRes);
       setComplaints(cmpRes);

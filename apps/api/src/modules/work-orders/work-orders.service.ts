@@ -428,6 +428,12 @@ export class WorkOrdersService {
           message: "Only managers or supervisors can reassign work orders",
         });
       }
+      if (!isManager && input.teamId !== undefined && input.teamId !== wo.teamId) {
+        throw new ForbiddenException({
+          code: "WO_REASSIGN_DENIED",
+          message: "Only managers or supervisors can reassign work order teams",
+        });
+      }
 
       // Status transition validation
       if (nextStatus && nextStatus !== wo.status) {
@@ -438,6 +444,22 @@ export class WorkOrdersService {
             message: `Cannot move work order from ${wo.status} to ${nextStatus}`,
           });
         }
+      }
+
+      if (
+        !isManager &&
+        (nextStatus === WorkOrderStatus.COMPLETED || nextStatus === WorkOrderStatus.CLOSED)
+      ) {
+        throw new ForbiddenException({
+          code: "WO_VERIFY_DENIED",
+          message: "Technicians cannot verify or close work orders directly; submit for verification instead",
+        });
+      }
+      if (nextStatus === WorkOrderStatus.COMPLETED && wo.assignedToId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "WO_SELF_VERIFICATION_DENIED",
+          message: "Assigned technician cannot self-verify their own work order",
+        });
       }
 
       // Terminal states cannot be modified
@@ -482,7 +504,7 @@ export class WorkOrdersService {
       if (input.impact !== undefined) data.impact = input.impact;
       if (input.urgency !== undefined) data.urgency = input.urgency;
       if (input.assignedToId !== undefined && isManager) data.assignedTo = { connect: { id: input.assignedToId } };
-      if (input.teamId !== undefined) data.team = { connect: { id: input.teamId } };
+      if (input.teamId !== undefined && isManager) data.team = { connect: { id: input.teamId } };
       if (input.checklist) data.checklistJson = input.checklist as unknown as Prisma.InputJsonValue;
       if (input.labourMinutes !== undefined) data.labourMinutes = input.labourMinutes;
       if (input.materialCostInr !== undefined) data.materialCostInr = input.materialCostInr;
@@ -650,11 +672,17 @@ export class WorkOrdersService {
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const wo = await tx.workOrder.findFirst({
-        where: { id: workOrderId, tenantId },
+        where: { id: workOrderId, tenantId, ...propertyScopeWhere(ctx) },
         include: { verification: true },
       });
       if (!wo) {
         throw new NotFoundException({ code: "WO_NOT_FOUND", message: "Work order not found" });
+      }
+      if (wo.assignedToId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "WO_SELF_VERIFICATION_DENIED",
+          message: "Assigned technician cannot verify their own work order",
+        });
       }
 
       if (wo.status !== WorkOrderStatus.PENDING_VERIFICATION && wo.status !== WorkOrderStatus.COMPLETION_SUBMITTED) {
@@ -1483,7 +1511,7 @@ export class WorkOrdersService {
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const wo = await tx.workOrder.findFirst({
-        where: { id: input.workOrderId, tenantId },
+        where: { id: input.workOrderId, tenantId, ...propertyScopeWhere(ctx) },
         include: { dispatches: true },
       });
       if (!wo) {
@@ -1496,6 +1524,32 @@ export class WorkOrdersService {
       });
       if (!techProfile) {
         throw new NotFoundException({ code: "TECHNICIAN_NOT_FOUND", message: "Technician not found" });
+      }
+
+      if (wo.plannedStartAt && wo.plannedEndAt) {
+        const overlapping = await tx.workOrder.findFirst({
+          where: {
+            tenantId,
+            id: { not: wo.id },
+            assignedToId: input.technicianId,
+            status: {
+              in: [
+                WorkOrderStatus.ASSIGNED,
+                WorkOrderStatus.ACCEPTED,
+                WorkOrderStatus.IN_PROGRESS,
+              ],
+            },
+            plannedStartAt: { lt: wo.plannedEndAt },
+            plannedEndAt: { gt: wo.plannedStartAt },
+          },
+          select: { id: true, woNumber: true },
+        });
+        if (overlapping) {
+          throw new ConflictException({
+            code: "TECHNICIAN_SCHEDULE_CONFLICT",
+            message: `Technician already has overlapping scheduled work order ${overlapping.woNumber}`,
+          });
+        }
       }
 
       const activeDispatches = await tx.workOrderDispatch.count({

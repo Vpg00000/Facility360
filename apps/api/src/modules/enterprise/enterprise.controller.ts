@@ -59,6 +59,16 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
+  @RequirePermissions(PERMISSIONS.ORG_PROFILE_UPDATE)
+  @Post("integrations/:providerKey/test")
+  async testIntegration(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("providerKey") providerKey: string
+  ) {
+    const data = await this.enterpriseService.testIntegrationConnection(user, providerKey);
+    return { success: true, data };
+  }
+
   @RequirePermissions(PERMISSIONS.PROPERTY_READ)
   @Post("ai/ask")
   async askAi(

@@ -115,10 +115,14 @@ export class SearchService {
     });
 
     await run("work_order", "Work Orders", PERMISSIONS.WORK_ORDER_READ, async (tx) => {
+      if (ctx.allowedUnitIds !== null && ctx.allowedUnitIds.length === 0) {
+        return [];
+      }
       const rows = await tx.workOrder.findMany({
         where: {
           tenantId,
           ...propFilter,
+          ...(ctx.allowedUnitIds !== null ? { unitId: { in: ctx.allowedUnitIds } } : {}),
           OR: [{ woNumber: contains }, { title: contains }],
         },
         take: MAX_PER_GROUP,

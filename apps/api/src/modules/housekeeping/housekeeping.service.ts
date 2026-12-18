@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { HousekeepingStatus, Prisma } from "@facility360/database";
 import {
   CreateHousekeepingZoneInput,
@@ -111,6 +111,19 @@ export class HousekeepingService {
         throw new NotFoundException({ code: "HK_LOG_NOT_FOUND", message: "Housekeeping log not found" });
       }
       assertPropertyAccess(ctx, log.zone.propertyId);
+
+      if (log.status !== HousekeepingStatus.COMPLETED) {
+        throw new ConflictException({
+          code: "HK_LOG_NOT_COMPLETED",
+          message: `Only COMPLETED housekeeping logs can be verified (current status: ${log.status}).`,
+        });
+      }
+      if (log.staffId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "HK_SELF_VERIFICATION_DENIED",
+          message: "Staff members cannot verify their own housekeeping logs.",
+        });
+      }
 
       return tx.housekeepingLog.update({
         where: { id: logId },

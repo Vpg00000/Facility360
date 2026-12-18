@@ -613,6 +613,8 @@ export class FinanceService {
   async markInvoicePaid(ctx: ServerAuthContext, invoiceId: string) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT id FROM invoices WHERE id = ${invoiceId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
       const invoice = await tx.invoice.findFirst({
         where: { id: invoiceId, tenantId },
         include: { notes: true },
@@ -642,28 +644,30 @@ export class FinanceService {
         include: { client: true, property: true, items: true, notes: true },
       });
 
-      await this.postBalancedJournalEntry(tx, tenantId, {
-        referenceType: "INVOICE_SETTLEMENT",
-        referenceId: updated.id,
-        narration: `Payment settled for ${updated.invoiceNumber}`,
-        createdById: ctx.userId,
-        lines: [
-          {
-            accountCode: "1001",
-            accountName: "Bank & Cash Settlement",
-            costCentreId: updated.costCentreId,
-            debitInr: netBalanceInr,
-            creditInr: 0,
-          },
-          {
-            accountCode: "1200",
-            accountName: "Accounts Receivable",
-            costCentreId: updated.costCentreId,
-            debitInr: 0,
-            creditInr: netBalanceInr,
-          },
-        ],
-      });
+      if (netBalanceInr > 0) {
+        await this.postBalancedJournalEntry(tx, tenantId, {
+          referenceType: "INVOICE_SETTLEMENT",
+          referenceId: updated.id,
+          narration: `Payment settled for ${updated.invoiceNumber}`,
+          createdById: ctx.userId,
+          lines: [
+            {
+              accountCode: "1001",
+              accountName: "Bank & Cash Settlement",
+              costCentreId: updated.costCentreId,
+              debitInr: netBalanceInr,
+              creditInr: 0,
+            },
+            {
+              accountCode: "1200",
+              accountName: "Accounts Receivable",
+              costCentreId: updated.costCentreId,
+              debitInr: 0,
+              creditInr: netBalanceInr,
+            },
+          ],
+        });
+      }
 
       return updated;
     });
@@ -672,6 +676,8 @@ export class FinanceService {
   async createCreditDebitNote(ctx: ServerAuthContext, dto: CreateCreditDebitNoteInput) {
     const tenantId = requireTenantId(ctx);
     return this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT id FROM invoices WHERE id = ${dto.invoiceId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
       const invoice = await tx.invoice.findFirst({
         where: { id: dto.invoiceId, tenantId },
       });
@@ -688,17 +694,37 @@ export class FinanceService {
       const amountInr = roundInr(dto.amountInr);
       const taxInr = roundInr(dto.taxInr);
       const totalInr = roundInr(amountInr + taxInr);
+      if (amountInr <= 0 || taxInr < 0 || totalInr <= 0) {
+        throw new ConflictException({
+          code: "INVALID_NOTE_AMOUNT",
+          message: "Note amount must be positive and tax cannot be negative.",
+        });
+      }
 
       if (dto.noteType === "CREDIT") {
+        if (invoice.status === "PAID") {
+          throw new ConflictException({
+            code: "INVOICE_ALREADY_SETTLED",
+            message: "Cannot issue a credit note against a fully settled (PAID) invoice.",
+          });
+        }
         const existingNotes = await tx.creditDebitNote.findMany({
-          where: { tenantId, invoiceId: invoice.id, noteType: "CREDIT" },
-          select: { totalInr: true },
+          where: { tenantId, invoiceId: invoice.id },
+          select: { noteType: true, totalInr: true },
         });
-        const alreadyCredited = existingNotes.reduce((sum, n) => sum + Number(n.totalInr), 0);
-        if (roundInr(alreadyCredited + totalInr) > roundInr(Number(invoice.totalInr))) {
+        const alreadyCredited = existingNotes
+          .filter((n) => n.noteType === "CREDIT")
+          .reduce((sum, n) => sum + Number(n.totalInr), 0);
+        const alreadyDebited = existingNotes
+          .filter((n) => n.noteType === "DEBIT")
+          .reduce((sum, n) => sum + Number(n.totalInr), 0);
+        const remainingBalance = roundInr(
+          Number(invoice.totalInr) + alreadyDebited - alreadyCredited
+        );
+        if (totalInr > remainingBalance) {
           throw new ConflictException({
             code: "CREDIT_NOTE_EXCEEDS_INVOICE",
-            message: "Credit notes cannot exceed the invoice total.",
+            message: "Credit notes cannot exceed the remaining invoice balance.",
           });
         }
       }

@@ -210,11 +210,21 @@ export class WorkforceService {
 
   async listLeaveRequests(ctx: ServerAuthContext, employeeId?: string) {
     const tenantId = requireTenantId(ctx);
+    const canManageHr = hasAnyPermission(ctx.permissions, [
+      PERMISSIONS.WORKFORCE_MANAGE,
+      PERMISSIONS.EMPLOYEE_SALARY_READ,
+    ]);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.leaveRequest.findMany({
         where: {
           tenantId,
           ...(employeeId ? { employeeId } : {}),
+          employee: {
+            ...(ctx.allowedPropertyIds !== null
+              ? { primaryPropertyId: { in: ctx.allowedPropertyIds } }
+              : {}),
+            ...(!canManageHr && ctx.isSelfScopedOnly ? { userId: ctx.userId } : {}),
+          },
         },
         include: { employee: { include: { user: { include: { profile: true } } } } },
         orderBy: { startDate: "asc" },

@@ -230,7 +230,7 @@ describe("Phase 5 Business Operations ERP (e2e)", () => {
       .set("Authorization", `Bearer ${fin.accessToken}`)
       .expect(409);
 
-    // 4. Credit Note adjustment + Expense
+    // 4. Credit Note adjustment + over-limit rejection + Expense
     await request(app.getHttpServer())
       .post("/api/v1/finance/notes")
       .set("Authorization", `Bearer ${fin.accessToken}`)
@@ -242,6 +242,18 @@ describe("Phase 5 Business Operations ERP (e2e)", () => {
         taxInr: 1800,
       })
       .expect(201);
+
+    await request(app.getHttpServer())
+      .post("/api/v1/finance/notes")
+      .set("Authorization", `Bearer ${fin.accessToken}`)
+      .send({
+        invoiceId: invId,
+        noteType: "CREDIT",
+        reason: "Over-credit attempt",
+        amountInr: 500000,
+        taxInr: 0,
+      })
+      .expect(409);
 
     await request(app.getHttpServer())
       .post("/api/v1/finance/expenses")
