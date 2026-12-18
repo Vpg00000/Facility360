@@ -289,6 +289,8 @@ export function SecurityControlRoomPanel({
     unitId: "",
     requireOtp: false,
   });
+  const [handoverOtpTargetId, setHandoverOtpTargetId] = useState<string | null>(null);
+  const [handoverOtpInput, setHandoverOtpInput] = useState("");
   const [serviceForm, setServiceForm] = useState({
     serviceType: "FACILITY_MAINTENANCE",
     vendorName: "",
@@ -940,14 +942,18 @@ export function SecurityControlRoomPanel({
                           type="button"
                           className="btn btn-sm btn-primary"
                           onClick={() => {
-                            const otp = d.requireOtp ? window.prompt("Enter recipient handover OTP:") ?? undefined : undefined;
+                            if (d.requireOtp) {
+                              setHandoverOtpTargetId(d.id);
+                              setHandoverOtpInput("");
+                              return;
+                            }
                             void runAction(
                               () =>
                                 apiRequest(`/security/deliveries/${d.id}/action`, {
                                   method: "POST",
                                   token,
                                   tenantId,
-                                  body: { action: "HANDOVER", handoverMethod: d.requireOtp ? "OTP" : "STAFF_CONFIRMATION", otp },
+                                  body: { action: "HANDOVER", handoverMethod: "STAFF_CONFIRMATION" },
                                 }),
                               "Delivery handed over."
                             );
@@ -980,6 +986,39 @@ export function SecurityControlRoomPanel({
                 },
               ]}
             />
+            {handoverOtpTargetId && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const id = handoverOtpTargetId;
+                  const otp = handoverOtpInput.trim();
+                  if (!otp) return;
+                  setHandoverOtpTargetId(null);
+                  setHandoverOtpInput("");
+                  void runAction(
+                    () =>
+                      apiRequest(`/security/deliveries/${id}/action`, {
+                        method: "POST",
+                        token,
+                        tenantId,
+                        body: { action: "HANDOVER", handoverMethod: "OTP", otp },
+                      }),
+                    "Delivery handed over."
+                  );
+                }}
+                style={{ marginTop: 10, padding: 10, border: "1px solid var(--border)", borderRadius: 8, display: "flex", gap: 8, alignItems: "center" }}
+              >
+                <input
+                  className="input"
+                  placeholder="Enter recipient handover OTP"
+                  required
+                  value={handoverOtpInput}
+                  onChange={(e) => setHandoverOtpInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-sm btn-primary">Verify &amp; Handover</button>
+                <button type="button" className="btn btn-sm" onClick={() => setHandoverOtpTargetId(null)}>Cancel</button>
+              </form>
+            )}
           </div>
 
           <div className="card">

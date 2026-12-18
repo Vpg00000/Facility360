@@ -377,6 +377,16 @@ export class SecurityOperationsController {
 
   // ── GUARDS, SHIFTS, HANDOVERS & PATROL ROUTES ─────────────────────────────
 
+  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @Get("guards/profiles")
+  async listGuardProfiles(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("propertyId") propertyId?: string
+  ) {
+    const data = await this.guardPatrolService.listGuardProfiles(user, propertyId);
+    return { success: true, data };
+  }
+
   @RequirePermissions(PERMISSIONS.SECURITY_ROSTER_MANAGE)
   @Post("guards/profiles")
   async upsertGuardProfile(

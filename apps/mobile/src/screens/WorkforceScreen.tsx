@@ -26,7 +26,8 @@ export function WorkforceScreen({
 }) {
   const [offlineSim, setOfflineSim] = useState(false);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const [scannerMode, setScannerMode] = useState<"VISITOR" | "PATROL" | null>(null);
+  const [scannerMode, setScannerMode] = useState<"VISITOR" | "PATROL" | "ASSET" | null>(null);
+  const [scannedAsset, setScannedAsset] = useState<{ id: string; assetCode: string | null; name: string; category: string; locationLabel: string; lifecycleStatus: string } | null>(null);
   const [scanCooldown, setScanCooldown] = useState(false);
 
   const [visitorQr, setVisitorQr] = useState("");
@@ -35,6 +36,8 @@ export function WorkforceScreen({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [workOrders, setWorkOrders] = useState<Array<{ id: string; woNumber: string; title: string; status: string }>>([]);
   const [zones, setZones] = useState<Array<{ id: string; name: string; floorLabel: string }>>([]);
+  const [hkTasks, setHkTasks] = useState<Array<{ id: string; zoneId: string; status: string; rejectionReason?: string | null }>>([]);
+  const [rosterCount, setRosterCount] = useState<number>(0);
 
   // Maintenance (technician) state
   const [checklistItems, setChecklistItems] = useState<Array<{ step: string; done: boolean }>>([]);
@@ -48,6 +51,8 @@ export function WorkforceScreen({
   // Guard Operations data
   const [gates, setGates] = useState<Array<{ id: string; name: string; code: string; status: string }>>([]);
   const [shifts, setShifts] = useState<Array<{ id: string; shiftType: string; status: string }>>([]);
+  const [hierarchyCount, setHierarchyCount] = useState(0);
+  const [spaceCount, setSpaceCount] = useState(0);
   const [walkInName, setWalkInName] = useState("");
   const [walkInPhone, setWalkInPhone] = useState("");
   const [deliveryCompany, setDeliveryCompany] = useState("");
@@ -58,7 +63,7 @@ export function WorkforceScreen({
     experience === "GUARD_RECEPTION" || experience === "SUPERVISOR";
 
   const loadTasks = async () => {
-    const [woRes, hkRes, gRes, sRes] = await Promise.all([
+    const [woRes, hkRes, hkTaskRes, ssRes, gRes, sRes] = await Promise.all([
       mobileRequest<Array<{ id: string; woNumber: string; title: string; status: string }>>(
         `/work-orders?propertyId=${property.id}`,
         { token, tenantId }
@@ -67,6 +72,14 @@ export function WorkforceScreen({
         `/housekeeping/zones?propertyId=${property.id}`,
         { token, tenantId }
       ).catch(() => []),
+      mobileRequest<Array<{ id: string; zoneId: string; status: string; rejectionReason?: string | null }>>(
+        `/housekeeping/tasks?propertyId=${property.id}`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<{ upcomingRoster?: Array<{ id: string }> }>(
+        `/workforce-ops/self-service`,
+        { token, tenantId }
+      ).catch(() => ({ upcomingRoster: [] })),
       isSecurityExperience
         ? mobileRequest<Array<{ id: string; name: string; code: string; status: string }>>(
             `/security/gates?propertyId=${property.id}`,
@@ -82,8 +95,20 @@ export function WorkforceScreen({
     ]);
     setWorkOrders(woRes);
     setZones(hkRes);
+    setHkTasks(hkTaskRes);
+    setRosterCount(ssRes?.upcomingRoster?.length ?? 0);
     setGates(gRes);
     setShifts(sRes);
+    const [hRes, spRes] = await Promise.all([
+      mobileRequest<{ nodes?: Array<{ id: string }>; structureNodes?: Array<{ id: string }> } | Array<{ id: string }>>(
+        `/properties/universal/${property.id}/hierarchy`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<Array<{ id: string }>>(`/properties/universal/${property.id}/spaces`, { token, tenantId }).catch(() => []),
+    ]);
+    const hList = Array.isArray(hRes) ? hRes : (hRes.nodes ?? hRes.structureNodes ?? []);
+    setHierarchyCount(hList.length);
+    setSpaceCount(spRes.length);
     if (!activeWorkOrderId && woRes.length > 0) setActiveWorkOrderId(woRes[0].id);
   };
 
@@ -328,7 +353,7 @@ export function WorkforceScreen({
     }
   };
 
-  const openCameraScanner = async (mode: "VISITOR" | "PATROL") => {
+  const openCameraScanner = async (mode: "VISITOR" | "PATROL" | "ASSET") => {
     if (!cameraPermission?.granted) {
       const res = await requestCameraPermission();
       if (!res.granted) {
@@ -339,14 +364,29 @@ export function WorkforceScreen({
     setScannerMode(mode);
   };
 
+  const lookupAssetQrToken = async (qrToken: string) => {
+    try {
+      const asset = await mobileRequest<{ id: string; assetCode: string | null; name: string; category: string; locationLabel: string; lifecycleStatus: string }>(
+        `/assets/qr/${encodeURIComponent(qrToken.trim())}`,
+        { token, tenantId }
+      );
+      setScannedAsset(asset);
+      setStatusMsg(`Asset verified: ${asset.assetCode ?? asset.name} (${asset.lifecycleStatus})`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Asset QR lookup failed");
+    }
+  };
+
   const handleBarcodeScanned = async (data: string) => {
     if (scanCooldown || !scannerMode) return;
     setScanCooldown(true);
     try {
       if (scannerMode === "VISITOR") {
         await verifyVisitorPassToken(data, "CHECK_IN");
-      } else {
+      } else if (scannerMode === "PATROL") {
         await scanPatrolCheckpointToken(data);
+      } else if (scannerMode === "ASSET") {
+        await lookupAssetQrToken(data);
       }
     } finally {
       setTimeout(() => setScanCooldown(false), 1500);
@@ -497,7 +537,7 @@ export function WorkforceScreen({
       {scannerMode && (
         <View style={styles.card}>
           <Text style={styles.title}>
-            Live Camera QR Scanner ({scannerMode === "VISITOR" ? "Visitor Pass" : "Patrol Checkpoint"})
+            Live Camera QR Scanner ({scannerMode === "VISITOR" ? "Visitor Pass" : scannerMode === "ASSET" ? "Asset QR" : "Patrol Checkpoint"})
           </Text>
           <CameraView
             style={styles.camera}
@@ -510,6 +550,13 @@ export function WorkforceScreen({
           </TouchableOpacity>
         </View>
       )}
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Property Structure &amp; Spaces</Text>
+        <Text style={styles.subtitle}>
+          {property.name} ({property.code}) • {hierarchyCount} hierarchy nodes • {spaceCount} spaces
+        </Text>
+      </View>
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -716,6 +763,30 @@ export function WorkforceScreen({
               </View>
             </View>
           )}
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Asset QR Scanner &amp; Lookup</Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => void openCameraScanner("ASSET")}>
+          <Text style={styles.btnText}>Scan Asset QR with Camera</Text>
+        </TouchableOpacity>
+        {scannedAsset && (
+          <View style={[styles.notice, { marginTop: 8 }]}>
+            <Text style={styles.noticeText}>
+              {scannedAsset.assetCode ?? scannedAsset.id} · {scannedAsset.name} · {scannedAsset.locationLabel} ({scannedAsset.lifecycleStatus})
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>HR Self-Service &amp; Housekeeping Tasks</Text>
+        <Text style={styles.subtitle}>Upcoming Rostered Shifts: {rosterCount} · Assigned HK Tasks: {hkTasks.length}</Text>
+        {hkTasks.slice(0, 5).map((t) => (
+          <View key={t.id} style={styles.woRow}>
+            <Text style={styles.rowText}>{t.status}{t.rejectionReason ? ` — Rework: ${t.rejectionReason}` : ""}</Text>
+          </View>
+        ))}
+      </View>
     </ScrollView>
   );
 }

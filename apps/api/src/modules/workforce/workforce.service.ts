@@ -104,8 +104,15 @@ export class WorkforceService {
     const tempHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
 
     const result = await this.prisma.withTenant(tenantId, async (tx) => {
+      let resolvedCode = input.employeeCode?.trim();
+      if (!resolvedCode || resolvedCode.toUpperCase() === "AUTO") {
+        const year = new Date().getUTCFullYear();
+        const count = await tx.employee.count({ where: { tenantId } });
+        resolvedCode = `EMP-${year}-${String(count + 1).padStart(6, "0")}`;
+      }
+
       const existingCode = await tx.employee.findUnique({
-        where: { tenantId_employeeCode: { tenantId, employeeCode: input.employeeCode } },
+        where: { tenantId_employeeCode: { tenantId, employeeCode: resolvedCode } },
       });
       if (existingCode) {
         throw new ConflictException({
@@ -173,7 +180,7 @@ export class WorkforceService {
         data: {
           tenantId,
           userId: user.id,
-          employeeCode: input.employeeCode,
+          employeeCode: resolvedCode,
           department: input.department,
           designation: input.designation,
           primaryPropertyId: input.primaryPropertyId ?? null,

@@ -131,6 +131,21 @@ export default function OccupantPortalPage() {
   const [secIncidentForm, setSecIncidentForm] = useState({ incidentCategory: "SUSPICIOUS_ACTIVITY", priority: "MEDIUM", description: "" });
   const [sosForm, setSosForm] = useState({ emergencyType: "SECURITY_THREAT", locationLabel: "", message: "" });
   const [cmpForm, setCmpForm] = useState({ title: "", description: "", priority: "MEDIUM" });
+  const [myTickets, setMyTickets] = useState<Array<{ id: string; ticketNumber: string; title: string; status: string; priority: string; slaStatus?: string | null; csatRating?: number | null }>>([]);
+  const [occSummary, setOccSummary] = useState<{
+    ownerships: Array<{ id: string; ownershipType: string; sharePercentage: string | number; unit?: { unitNumber: string } | null; property?: { name: string } | null }>;
+    tenancies: Array<{ id: string; tenancyType: string; status: string; endDate?: string | null; unit?: { unitNumber: string } | null }>;
+    households: Array<{ id: string; name?: string | null; members: Array<{ id: string; relationship: string; person?: { fullName: string } | null }> }>;
+    occupancies: Array<{ id: string; occupancyCategory: string; status: string; unit?: { unitNumber: string } | null }>;
+  } | null>(null);
+  const [ratingTicketId, setRatingTicketId] = useState<string | null>(null);
+  const [ticketCsat, setTicketCsat] = useState({ overallRating: 5, comments: "" });
+  const [closingComplaintId, setClosingComplaintId] = useState<string | null>(null);
+  const [csatDraft, setCsatDraft] = useState({ rating: 5, feedback: "" });
+  const [kbArticles, setKbArticles] = useState<Array<{ id: string; title: string; summary?: string | null; body: string; helpfulCount: number }>>([]);
+  const [kbSearch, setKbSearch] = useState("");
+  const [catalogueItems, setCatalogueItems] = useState<Array<{ id: string; name: string; defaultPriority: string }>>([]);
+  const [serviceReqForm, setServiceReqForm] = useState({ catalogueItemId: "", title: "", description: "" });
   const [bookForm, setBookForm] = useState({
     amenityId: "",
     date: zonedDateKey(new Date(Date.now() + 86400000)) ?? "",
@@ -171,6 +186,10 @@ export default function OccupantPortalPage() {
       const [
         visRes,
         cmpRes,
+        tktRes,
+        occSumRes,
+        kbRes,
+        catRes,
         amRes,
         bkRes,
         evRes,
@@ -192,6 +211,10 @@ export default function OccupantPortalPage() {
       ] = await Promise.all([
         guard("Visitors", apiRequest<typeof visitors>(`/visitors${q}`, { token, tenantId }), []),
         guard("Complaints", apiRequest<typeof complaints>(`/complaints${q}`, { token, tenantId }), []),
+        guard("Tickets", apiRequest<typeof myTickets>(`/tickets${q}`, { token, tenantId }), []),
+        guard("Occupancy Summary", apiRequest<NonNullable<typeof occSummary>>("/occupancy/my-summary", { token, tenantId }), null as never),
+        guard("KB", apiRequest<typeof kbArticles>("/tickets/kb", { token, tenantId }), []),
+        guard("Catalogue", apiRequest<typeof catalogueItems>("/tickets/catalogue?activeOnly=true", { token, tenantId }), []),
         guard("Amenities", apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }), []),
         guard("Amenity Bookings", apiRequest<typeof bookings>("/amenities/bookings", { token, tenantId }), []),
         guard("Events", apiRequest<typeof events>(`/community/events${q}`, { token, tenantId }), []),
@@ -217,6 +240,10 @@ export default function OccupantPortalPage() {
 
       setVisitors(visRes);
       setComplaints(cmpRes);
+      setMyTickets(tktRes);
+      setOccSummary(occSumRes);
+      setKbArticles(kbRes);
+      setCatalogueItems(catRes);
       setAmenities(amRes);
       if (amRes[0]) setBookForm((b) => ({ ...b, amenityId: b.amenityId || amRes[0].id }));
       setBookings(bkRes);
@@ -325,6 +352,46 @@ export default function OccupantPortalPage() {
 
           {token && tenantId && (
             <TaskCentre token={token} tenantId={tenantId} roles={me.roles} />
+          )}
+
+          {occSummary && (occSummary.occupancies.length > 0 || occSummary.ownerships.length > 0 || occSummary.tenancies.length > 0 || occSummary.households.length > 0) && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>My Occupancy, Ownership, Tenancy &amp; Household</h3>
+              <div className="grid-split" style={{ fontSize: 13 }}>
+                <div>
+                  <strong>Active Occupancies ({occSummary.occupancies.length})</strong>
+                  {occSummary.occupancies.map((o) => (
+                    <div key={o.id}>• Unit {o.unit?.unitNumber ?? "—"} — {o.occupancyCategory} [{o.status}]</div>
+                  ))}
+                  {occSummary.ownerships.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <strong>Ownerships ({occSummary.ownerships.length})</strong>
+                      {occSummary.ownerships.map((ow) => (
+                        <div key={ow.id}>• {ow.unit?.unitNumber ?? ow.property?.name ?? "Unit"} — {ow.sharePercentage}% ({ow.ownershipType})</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  {occSummary.tenancies.length > 0 && (
+                    <div>
+                      <strong>Tenancies ({occSummary.tenancies.length})</strong>
+                      {occSummary.tenancies.map((t) => (
+                        <div key={t.id}>• Unit {t.unit?.unitNumber ?? "—"} — {t.tenancyType} [{t.status}]</div>
+                      ))}
+                    </div>
+                  )}
+                  {occSummary.households.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <strong>Households ({occSummary.households.length})</strong>
+                      {occSummary.households.map((h) => (
+                        <div key={h.id}>• {h.name ?? "Household"} ({h.members.length} members)</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
           <div className="grid-kpi">
@@ -709,16 +776,197 @@ export default function OccupantPortalPage() {
                   render: (c) =>
                     c.status === "RESOLVED" ? (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                        const ratingRaw = window.prompt("Satisfaction rating 1–5:", "5");
-                        const rating = ratingRaw ? Number.parseInt(ratingRaw, 10) : NaN;
-                        if (!Number.isInteger(rating) || rating < 1 || rating > 5) { setError("Enter a rating between 1 and 5."); return; }
-                        const feedback = window.prompt("Feedback (optional):", "") ?? "";
-                        void runAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "CLOSED", rating, feedback: feedback || undefined } }), "Ticket closed.");
+                        setClosingComplaintId(c.id);
+                        setCsatDraft({ rating: 5, feedback: "" });
                       }}>Confirm &amp; Close</button>
                     ) : null,
                 },
               ]}
             />
+            {closingComplaintId && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const id = closingComplaintId;
+                  setClosingComplaintId(null);
+                  void runAction(
+                    () =>
+                      apiRequest(`/complaints/${id}/status`, {
+                        method: "PATCH",
+                        token,
+                        tenantId,
+                        body: {
+                          status: "CLOSED",
+                          rating: csatDraft.rating,
+                          feedback: csatDraft.feedback.trim() || undefined,
+                        },
+                      }),
+                    "Ticket confirmed & closed."
+                  );
+                }}
+                style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8, display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <strong>Rate &amp; Close Ticket</strong>
+                <div className="grid-split">
+                  <select className="select" value={csatDraft.rating} onChange={(e) => setCsatDraft({ ...csatDraft, rating: Number(e.target.value) })}>
+                    <option value={5}>5 - Excellent</option>
+                    <option value={4}>4 - Good</option>
+                    <option value={3}>3 - Average</option>
+                    <option value={2}>2 - Poor</option>
+                    <option value={1}>1 - Very Poor</option>
+                  </select>
+                  <input className="input" placeholder="Feedback (optional)" value={csatDraft.feedback} onChange={(e) => setCsatDraft({ ...csatDraft, feedback: e.target.value })} />
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="submit" className="btn btn-sm btn-primary">Confirm &amp; Close</button>
+                  <button type="button" className="btn btn-sm" onClick={() => setClosingComplaintId(null)}>Cancel</button>
+                </div>
+              </form>
+            )}
+          </div>
+          {catalogueItems.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Service Catalogue Request</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(async () => {
+                    await apiRequest("/tickets", {
+                      method: "POST",
+                      token,
+                      tenantId,
+                      body: {
+                        propertyId: activePropId,
+                        unitId: activeUnitId || undefined,
+                        catalogueItemId: serviceReqForm.catalogueItemId || undefined,
+                        title: serviceReqForm.title,
+                        description: serviceReqForm.description,
+                        type: "SERVICE_REQUEST",
+                        channel: "WEB_PORTAL",
+                      },
+                    });
+                    setServiceReqForm({ catalogueItemId: "", title: "", description: "" });
+                  }, "Service request submitted!");
+                }}
+                style={{ display: "flex", flexDirection: "column", gap: 8 }}
+              >
+                <select
+                  className="select"
+                  value={serviceReqForm.catalogueItemId}
+                  onChange={(e) => {
+                    const item = catalogueItems.find((i) => i.id === e.target.value);
+                    setServiceReqForm({
+                      ...serviceReqForm,
+                      catalogueItemId: e.target.value,
+                      title: serviceReqForm.title || item?.name || "",
+                    });
+                  }}
+                >
+                  <option value="">-- Select Service --</option>
+                  {catalogueItems.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.defaultPriority})</option>)}
+                </select>
+                <input className="input" placeholder="Request Title" required value={serviceReqForm.title} onChange={(e) => setServiceReqForm({ ...serviceReqForm, title: e.target.value })} />
+                <textarea className="input" rows={2} placeholder="Details" required value={serviceReqForm.description} onChange={(e) => setServiceReqForm({ ...serviceReqForm, description: e.target.value })} />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!activePropId}>Submit Service Request</button>
+              </form>
+            </div>
+          )}
+          {myTickets.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>My Helpdesk &amp; Service Tickets</h3>
+              <ResponsiveTable
+                rows={myTickets}
+                rowKey={(t) => t.id}
+                emptyMessage="No service tickets yet."
+                columns={[
+                  { key: "title", label: "Ticket", primary: true, render: (t) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{t.ticketNumber}</span> <strong>{t.title}</strong></> },
+                  { key: "prio", label: "Priority", render: (t) => <span className="badge badge-warn">{t.priority}</span> },
+                  { key: "status", label: "Status", render: (t) => <span className="badge badge-trial">{t.status}</span> },
+                  { key: "sla", label: "SLA", render: (t) => <span className="badge">{t.slaStatus ?? "ON_TRACK"}</span> },
+                  {
+                    key: "csat",
+                    label: "CSAT",
+                    render: (t) =>
+                      t.csatRating ? (
+                        <span className="badge">{t.csatRating} / 5</span>
+                      ) : ["RESOLVED", "CLOSED"].includes(t.status) ? (
+                        <button type="button" className="btn btn-sm btn-primary" onClick={() => { setRatingTicketId(t.id); setTicketCsat({ overallRating: 5, comments: "" }); }}>
+                          Rate Service
+                        </button>
+                      ) : null,
+                  },
+                ]}
+              />
+              {ratingTicketId && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const id = ratingTicketId;
+                    setRatingTicketId(null);
+                    void runAction(
+                      () =>
+                        apiRequest(`/tickets/${id}/csat`, {
+                          method: "POST",
+                          token,
+                          tenantId,
+                          body: {
+                            overallRating: ticketCsat.overallRating,
+                            comments: ticketCsat.comments.trim() || undefined,
+                          },
+                        }),
+                      "CSAT feedback submitted."
+                    );
+                  }}
+                  style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8, display: "flex", flexDirection: "column", gap: 8 }}
+                >
+                  <strong>Rate Helpdesk Service</strong>
+                  <div className="grid-split">
+                    <select className="select" value={ticketCsat.overallRating} onChange={(e) => setTicketCsat({ ...ticketCsat, overallRating: Number(e.target.value) })}>
+                      <option value={5}>5 - Excellent</option>
+                      <option value={4}>4 - Good</option>
+                      <option value={3}>3 - Average</option>
+                      <option value={2}>2 - Poor</option>
+                      <option value={1}>1 - Very Poor</option>
+                    </select>
+                    <input className="input" placeholder="Comments (optional)" value={ticketCsat.comments} onChange={(e) => setTicketCsat({ ...ticketCsat, comments: e.target.value })} />
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button type="submit" className="btn btn-sm btn-primary">Submit Rating</button>
+                    <button type="button" className="btn btn-sm" onClick={() => setRatingTicketId(null)}>Cancel</button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>Knowledge Base &amp; Self-Help</h3>
+              <input className="input" style={{ maxWidth: 240 }} placeholder="Search articles..." value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} />
+            </div>
+            {kbArticles
+              .filter((a) => !kbSearch.trim() || a.title.toLowerCase().includes(kbSearch.toLowerCase()) || a.body.toLowerCase().includes(kbSearch.toLowerCase()))
+              .slice(0, 8)
+              .map((a) => (
+                <div key={a.id} style={{ padding: "8px 0", borderTop: "1px solid var(--border)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>{a.title}</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        void runAction(
+                          () => apiRequest(`/tickets/kb/${a.id}/feedback`, { method: "POST", token, tenantId, body: { isHelpful: true } }),
+                          "Marked article as helpful."
+                        )
+                      }
+                    >
+                      Helpful ({a.helpfulCount})
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>{a.summary || a.body}</div>
+                </div>
+              ))}
+            {kbArticles.length === 0 && <p style={{ color: "var(--text-muted)", fontSize: 13 }}>No published knowledge articles yet.</p>}
           </div>
         </>
       )}

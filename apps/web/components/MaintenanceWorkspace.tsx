@@ -157,6 +157,7 @@ const SUB_TABS = [
   { id: "breakdowns", label: "Breakdowns", icon: <AlertTriangle size={14} /> },
   { id: "permits", label: "Safety Permits", icon: <CheckCircle2 size={14} /> },
   { id: "templates", label: "Templates", icon: <ClipboardCheck size={14} /> },
+  { id: "schedule", label: "Schedule & Reports", icon: <CalendarClock size={14} /> },
 ];
 
 const WO_STATUSES = [
@@ -251,6 +252,14 @@ export function MaintenanceWorkspace({
   // ---- Templates ----
   const [jobPlans, setJobPlans] = useState<JobPlan[]>([]);
   const [checklistTemplates, setChecklistTemplates] = useState<ChecklistTemplate[]>([]);
+  // ---- Schedule & Reports ----
+  const [scheduleRows, setScheduleRows] = useState<Array<{ id: string; woNumber: string; title: string; priority: string; status: string; plannedStartAt: string | null }>>([]);
+  const [reportData, setReportData] = useState<{
+    mttrHours: number | null;
+    mtbfHours: number | null;
+    pmCompliancePercent: number | null;
+    totalDowntimeMinutes: number;
+  } | null>(null);
 
   // Load data per sub-tab
   useEffect(() => {
@@ -339,6 +348,17 @@ export function MaintenanceWorkspace({
               setJobPlans(jp);
               setChecklistTemplates(ct);
               setInspTemplates(it);
+            }
+            break;
+          }
+          case "schedule": {
+            const [sch, rep] = await Promise.all([
+              api<typeof scheduleRows>(`/work-orders/schedule${q}`),
+              api<typeof reportData>(`/work-orders/reports${q}`),
+            ]);
+            if (!cancelled) {
+              setScheduleRows(sch);
+              setReportData(rep);
             }
             break;
           }
@@ -1007,6 +1027,34 @@ export function MaintenanceWorkspace({
                 { key: "tpl", label: "Template", primary: true, render: (i) => <><strong>{i.name}</strong> <span className="muted">({i.code})</span></> },
                 { key: "version", label: "Version", render: (i) => `v${i.version}` },
                 { key: "category", label: "Category", render: (i) => i.category },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* ============================ SCHEDULE & REPORTS ============================ */}
+      {!loading && sub === "schedule" && (
+        <div style={{ display: "grid", gap: 14 }}>
+          {reportData && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+              <KpiCard label="MTTR (hrs)" value={reportData.mttrHours != null ? reportData.mttrHours : "—"} />
+              <KpiCard label="MTBF (hrs)" value={reportData.mtbfHours != null ? reportData.mtbfHours : "—"} />
+              <KpiCard label="PM Compliance" value={reportData.pmCompliancePercent != null ? `${reportData.pmCompliancePercent}%` : "—"} />
+              <KpiCard label="Total Downtime" value={`${reportData.totalDowntimeMinutes}m`} />
+            </div>
+          )}
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Work Schedule ({scheduleRows.length})</h3>
+            <ResponsiveTable
+              rows={scheduleRows}
+              rowKey={(w) => w.id}
+              emptyMessage="No scheduled work orders."
+              columns={[
+                { key: "wo", label: "Work Order", primary: true, render: (w) => <><span style={{ fontFamily: "monospace", fontSize: 12 }}>{w.woNumber}</span> <strong>{w.title}</strong></> },
+                { key: "priority", label: "Priority", render: (w) => w.priority },
+                { key: "start", label: "Planned Start", render: (w) => (w.plannedStartAt ? new Date(w.plannedStartAt).toLocaleString("en-IN") : "Unscheduled") },
+                { key: "status", label: "Status", render: (w) => <span className="badge badge-trial">{w.status}</span> },
               ]}
             />
           </div>

@@ -36,12 +36,16 @@ import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { WorkOrdersService } from "./work-orders.service";
+import { WorkOrdersExtendedService } from "./work-orders-extended.service";
 
 @ApiTags("Work Orders & Preventive Maintenance")
 @ApiBearerAuth()
 @Controller("work-orders")
 export class WorkOrdersController {
-  constructor(private readonly workOrdersService: WorkOrdersService) {}
+  constructor(
+    private readonly workOrdersService: WorkOrdersService,
+    private readonly workOrdersExt: WorkOrdersExtendedService
+  ) {}
 
   // =========================================================================
   // WORK ORDERS
@@ -783,6 +787,43 @@ export class WorkOrdersController {
   ) {
     const data = await this.workOrdersService.getMaintenanceDashboard(user, propertyId);
     return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_READ)
+  @Get("schedule")
+  async getSchedule(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("propertyId") propertyId?: string,
+    @Query("fromDate") fromDate?: string,
+    @Query("toDate") toDate?: string
+  ) {
+    return { success: true, data: await this.workOrdersExt.getWorkSchedule(user, propertyId, fromDate, toDate) };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_READ)
+  @Get("reports")
+  async getReports(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
+    return { success: true, data: await this.workOrdersExt.getMaintenanceReports(user, propertyId) };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_MANAGE)
+  @Post("materials/:id/issue")
+  async issueMaterial(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: { quantityIssued: number }
+  ) {
+    return { success: true, data: await this.workOrdersExt.issueMaterial(user, id, body.quantityIssued) };
+  }
+
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_MANAGE)
+  @Post("materials/:id/return")
+  async returnMaterial(
+    @CurrentUser() user: ServerAuthContext,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: { quantityReturned: number }
+  ) {
+    return { success: true, data: await this.workOrdersExt.returnMaterial(user, id, body.quantityReturned) };
   }
 
   // NOTE: keep the :id catch-all LAST — literal routes above would otherwise

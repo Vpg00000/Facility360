@@ -940,6 +940,8 @@ export class WorkOrdersService {
     const tenantId = requireTenantId(ctx);
 
     return this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT id FROM maintenance_occurrences WHERE id = ${occurrenceId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+
       const occurrence = await tx.maintenanceOccurrence.findFirst({
         where: { id: occurrenceId, tenantId },
         include: { plan: { include: { asset: true, assignedTeam: true } } },

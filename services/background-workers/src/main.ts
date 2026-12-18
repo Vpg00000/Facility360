@@ -486,6 +486,367 @@ async function bootstrap() {
   );
 
   // Security pass & walk-in expiry scheduler (every 15 minutes)
+async function runWorkforceDailySweep(): Promise<{ hkTasks: number; endedDeployments: number }> {
+  const now = new Date();
+  const todayUtc = new Date(now.toISOString().slice(0, 10) + "T00:00:00.000Z");
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const orgs = await tx.organisation.findMany({
+      where: { status: { in: ["ACTIVE", "TRIAL"] } },
+      select: { id: true },
+    });
+    return orgs.map((o) => o.id);
+  });
+
+  let hkTasks = 0;
+  let endedDeployments = 0;
+  for (const tenantId of tenantIds) {
+    const res = await withTenantContext(tenantId, async (tx) => {
+      const ended = await tx.workforceDeployment.updateMany({
+        where: { tenantId, status: "ACTIVE", endDate: { lt: now } },
+        data: { status: "ENDED" },
+      });
+      const zones = await tx.housekeepingZone.findMany({
+        where: { tenantId, frequency: "DAILY" },
+        select: { id: true, propertyId: true },
+      });
+      let created = 0;
+      for (const z of zones) {
+        const exists = await tx.housekeepingTask.findUnique({
+          where: { tenantId_zoneId_scheduledDate: { tenantId, zoneId: z.id, scheduledDate: todayUtc } },
+        });
+        if (!exists) {
+          await tx.housekeepingTask.create({
+            data: { tenantId, zoneId: z.id, propertyId: z.propertyId, scheduledDate: todayUtc, status: "SCHEDULED" },
+          });
+          created++;
+        }
+      }
+      return { created, ended: ended.count };
+    });
+    hkTasks += res.created;
+    endedDeployments += res.ended;
+  }
+  return { hkTasks, endedDeployments };
+}
+
+async function runAssetExpirySweep(): Promise<{ warrantiesExpiring: number; calibrationsDue: number }> {
+  const now = new Date();
+  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const orgs = await tx.organisation.findMany({
+      where: { status: { in: ["ACTIVE", "TRIAL"] } },
+      select: { id: true },
+    });
+    return orgs.map((o) => o.id);
+  });
+
+  let warrantiesExpiring = 0;
+  let calibrationsDue = 0;
+  for (const tenantId of tenantIds) {
+    const counts = await withTenantContext(tenantId, async (tx) => {
+      const w = await tx.assetWarranty.updateMany({
+        where: { tenantId, status: "ACTIVE", endAt: { gte: now, lte: in30Days } },
+        data: { status: "EXPIRING_SOON" },
+      });
+      const c = await tx.assetCalibration.updateMany({
+        where: { tenantId, status: "SCHEDULED", nextDueAt: { lte: now } },
+        data: { status: "OVERDUE" },
+      });
+      return { w: w.count, c: c.count };
+    });
+    warrantiesExpiring += counts.w;
+    calibrationsDue += counts.c;
+  }
+  return { warrantiesExpiring, calibrationsDue };
+}
+
+async function runSlaMonitorSweep() {
+  const now = new Date();
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const rows = await tx.slaTracking.findMany({
+      where: {
+        resolvedAt: null,
+        pausedAt: null,
+        status: { in: ["ON_TRACK", "AT_RISK"] },
+      },
+      select: { tenantId: true },
+      distinct: ["tenantId"],
+    });
+    return rows.map((r) => r.tenantId);
+  });
+
+  let atRiskCount = 0;
+  let breachedCount = 0;
+  let escalatedCount = 0;
+
+  for (const tenantId of tenantIds) {
+    const counts = await withTenantContext(tenantId, async (tx) => {
+      const trackings = await tx.slaTracking.findMany({
+        where: {
+          tenantId,
+          resolvedAt: null,
+          pausedAt: null,
+          status: { in: ["ON_TRACK", "AT_RISK"] },
+        },
+        include: {
+          ticket: { select: { id: true, ticketNumber: true, title: true, requesterUserId: true } },
+          slaPolicy: { include: { escalations: { where: { isActive: true }, orderBy: { level: "asc" } } } },
+        },
+        take: 200,
+      });
+
+      let atRisk = 0;
+      let breached = 0;
+      let escalated = 0;
+
+      for (const tr of trackings) {
+        const firstResponseBreach =
+          !tr.firstResponseAt && tr.firstResponseTarget ? now > tr.firstResponseTarget : tr.firstResponseBreach;
+        let nextStatus = tr.status;
+        let resolutionBreach = tr.resolutionBreach;
+
+        if (tr.resolutionTarget) {
+          if (now > tr.resolutionTarget) {
+            nextStatus = "BREACHED";
+            resolutionBreach = true;
+          } else {
+            const totalMs = Math.max(1, tr.resolutionTarget.getTime() - tr.createdAt.getTime());
+            const elapsedMs = now.getTime() - tr.createdAt.getTime();
+            if (elapsedMs / totalMs >= 0.75 && nextStatus === "ON_TRACK") {
+              nextStatus = "AT_RISK";
+            }
+          }
+        }
+
+        if (nextStatus !== tr.status || firstResponseBreach !== tr.firstResponseBreach || resolutionBreach !== tr.resolutionBreach) {
+          await tx.slaTracking.update({
+            where: { id: tr.id },
+            data: {
+              status: nextStatus,
+              firstResponseBreach,
+              resolutionBreach,
+              ...(nextStatus === "BREACHED" && !tr.breachAt ? { breachAt: now } : {}),
+            },
+          });
+          await tx.ticket.update({
+            where: { id: tr.ticketId },
+            data: { slaStatus: nextStatus },
+          });
+          if (nextStatus === "AT_RISK") atRisk++;
+          if (nextStatus === "BREACHED") breached++;
+        }
+
+        if (nextStatus === "BREACHED" && tr.slaPolicy.escalations.length > 0) {
+          for (const esc of tr.slaPolicy.escalations) {
+            const existingExec = await tx.slaEscalationExecution.findFirst({
+              where: { tenantId, escalationId: esc.id, ticketId: tr.ticketId },
+              select: { id: true },
+            });
+            if (existingExec) continue;
+
+            await tx.slaEscalationExecution.create({
+              data: {
+                tenantId,
+                escalationId: esc.id,
+                ticketId: tr.ticketId,
+                triggeredAt: now,
+                status: "TRIGGERED",
+              },
+            });
+            await tx.ticketEscalation.create({
+              data: {
+                tenantId,
+                ticketId: tr.ticketId,
+                level: esc.level,
+                triggeredBy: "SYSTEM_SLA_MONITOR",
+                triggeredAt: now,
+                notes: `Auto-escalated on SLA breach (${tr.ticket.ticketNumber})`,
+              },
+            });
+            if (esc.targetUserId) {
+              await tx.notification.create({
+                data: {
+                  tenantId,
+                  userId: esc.targetUserId,
+                  category: "TICKET_SLA_ESCALATION",
+                  title: `SLA Escalation (${esc.level}): ${tr.ticket.ticketNumber}`,
+                  body: `Ticket "${tr.ticket.title}" breached SLA and was escalated.`,
+                  channel: "IN_APP",
+                },
+              });
+            }
+            escalated++;
+          }
+        }
+      }
+      return { atRisk, breached, escalated };
+    });
+
+    atRiskCount += counts.atRisk;
+    breachedCount += counts.breached;
+    escalatedCount += counts.escalated;
+  }
+
+  return { atRiskCount, breachedCount, escalatedCount };
+}
+
+async function runCsatReminderSweep() {
+  const now = new Date();
+  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const rows = await tx.ticket.findMany({
+      where: {
+        status: { in: ["RESOLVED", "CLOSED"] },
+        csatSubmittedAt: null,
+        resolvedAt: { gte: sevenDaysAgo, lte: oneDayAgo },
+        requesterUserId: { not: null },
+        deletedAt: null,
+      },
+      select: { tenantId: true },
+      distinct: ["tenantId"],
+    });
+    return rows.map((r) => r.tenantId);
+  });
+
+  let remindersSent = 0;
+  for (const tenantId of tenantIds) {
+    const count = await withTenantContext(tenantId, async (tx) => {
+      const tickets = await tx.ticket.findMany({
+        where: {
+          tenantId,
+          status: { in: ["RESOLVED", "CLOSED"] },
+          csatSubmittedAt: null,
+          resolvedAt: { gte: sevenDaysAgo, lte: oneDayAgo },
+          requesterUserId: { not: null },
+          deletedAt: null,
+        },
+        select: { id: true, ticketNumber: true, title: true, requesterUserId: true },
+        take: 100,
+      });
+      let sent = 0;
+      for (const t of tickets) {
+        if (!t.requesterUserId) continue;
+        const already = await tx.notification.findFirst({
+          where: {
+            tenantId,
+            userId: t.requesterUserId,
+            category: "CSAT_REMINDER",
+            title: { contains: t.ticketNumber },
+          },
+          select: { id: true },
+        });
+        if (already) continue;
+        await tx.notification.create({
+          data: {
+            tenantId,
+            userId: t.requesterUserId,
+            category: "CSAT_REMINDER",
+            title: `Rate your experience for ${t.ticketNumber}`,
+            body: `Your ticket "${t.title}" has been resolved. Please share your feedback.`,
+            channel: "IN_APP",
+          },
+        });
+        sent++;
+      }
+      return sent;
+    });
+    remindersSent += count;
+  }
+  return remindersSent;
+}
+
+async function runSecurityPatrolAndSosSweep() {
+  const now = new Date();
+  const patrolCutoff = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+  const sosCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const [patrolTenants, sosTenants] = await Promise.all([
+      tx.patrolExecution.findMany({
+        where: { status: "IN_PROGRESS", startedAt: { lte: patrolCutoff } },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+      tx.emergencyAlert.findMany({
+        where: { status: "TRIGGERED", createdAt: { lte: sosCutoff }, escalationLevel: 0 },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+    ]);
+    return Array.from(new Set([...patrolTenants.map((r) => r.tenantId), ...sosTenants.map((r) => r.tenantId)]));
+  });
+
+  let latePatrols = 0;
+  let escalatedSos = 0;
+  for (const tenantId of tenantIds) {
+    const res = await withTenantContext(tenantId, async (tx) => {
+      const patrols = await tx.patrolExecution.updateMany({
+        where: { tenantId, status: "IN_PROGRESS", startedAt: { lte: patrolCutoff } },
+        data: { status: "LATE" },
+      });
+      const sos = await tx.emergencyAlert.updateMany({
+        where: { tenantId, status: "TRIGGERED", createdAt: { lte: sosCutoff }, escalationLevel: 0 },
+        data: { escalationLevel: 1, escalatedAt: now },
+      });
+      return { late: patrols.count, sos: sos.count };
+    });
+    latePatrols += res.late;
+    escalatedSos += res.sos;
+  }
+  return { latePatrols, escalatedSos };
+}
+
+async function runOccupancyExpirySweep() {
+  const now = new Date();
+  const tenantIds = await withPlatformContext(async (tx) => {
+    const [tRows, oRows, rRows] = await Promise.all([
+      tx.tenancy.findMany({
+        where: { status: "ACTIVE", endDate: { lte: now }, deletedAt: null },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+      tx.occupancy.findMany({
+        where: { status: "ACTIVE", moveOutDate: { lte: now }, deletedAt: null },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+      tx.ownerRepresentative.findMany({
+        where: { isActive: true, validTo: { lte: now } },
+        select: { tenantId: true },
+        distinct: ["tenantId"],
+      }),
+    ]);
+    return Array.from(new Set([...tRows, ...oRows, ...rRows].map((r) => r.tenantId)));
+  });
+
+  let expiredTenancies = 0;
+  let endedOccupancies = 0;
+  let expiredReps = 0;
+  for (const tenantId of tenantIds) {
+    const res = await withTenantContext(tenantId, async (tx) => {
+      const t = await tx.tenancy.updateMany({
+        where: { tenantId, status: "ACTIVE", endDate: { lte: now }, deletedAt: null },
+        data: { status: "EXPIRED" },
+      });
+      const o = await tx.occupancy.updateMany({
+        where: { tenantId, status: "ACTIVE", moveOutDate: { lte: now }, deletedAt: null },
+        data: { status: "ENDED" },
+      });
+      const r = await tx.ownerRepresentative.updateMany({
+        where: { tenantId, isActive: true, validTo: { lte: now } },
+        data: { isActive: false },
+      });
+      return { t: t.count, o: o.count, r: r.count };
+    });
+    expiredTenancies += res.t;
+    endedOccupancies += res.o;
+    expiredReps += res.r;
+  }
+  return { expiredTenancies, endedOccupancies, expiredReps };
+}
+
   const securityQueue = new Queue("facility360-security-expiry", { connection: redisConnection });
   await securityQueue.upsertJobScheduler(
     "security-expiry-15m",
@@ -497,6 +858,100 @@ async function bootstrap() {
     async () => {
       const count = await runSecurityExpirySweep();
       console.log(`[workers] Security expiry sweep expired ${count} passes/walk-ins`);
+    },
+    { connection: redisConnection }
+  );
+
+  const workforceQueue = new Queue("facility360-workforce-daily", { connection: redisConnection });
+  await workforceQueue.upsertJobScheduler(
+    "workforce-daily-1h",
+    { every: 60 * 60 * 1000 },
+    { name: "workforce-daily-sweep" }
+  );
+  const workforceWorker = new Worker(
+    "facility360-workforce-daily",
+    async () => {
+      const res = await runWorkforceDailySweep();
+      console.log(`[workers] Workforce sweep: ${res.hkTasks} HK tasks, ${res.endedDeployments} ended deployments`);
+    },
+    { connection: redisConnection }
+  );
+
+  const assetQueue = new Queue("facility360-asset-expiry", { connection: redisConnection });
+  await assetQueue.upsertJobScheduler(
+    "asset-expiry-6h",
+    { every: 6 * 60 * 60 * 1000 },
+    { name: "asset-expiry-sweep" }
+  );
+  const assetWorker = new Worker(
+    "facility360-asset-expiry",
+    async () => {
+      const res = await runAssetExpirySweep();
+      console.log(`[workers] Asset sweep: ${res.warrantiesExpiring} warranties expiring, ${res.calibrationsDue} calibrations overdue`);
+    },
+    { connection: redisConnection }
+  );
+
+  const slaQueue = new Queue("facility360-sla-monitor", { connection: redisConnection });
+  await slaQueue.upsertJobScheduler(
+    "sla-monitor-5m",
+    { every: 5 * 60 * 1000 },
+    { name: "sla-monitor-sweep" }
+  );
+  const slaWorker = new Worker(
+    "facility360-sla-monitor",
+    async () => {
+      const res = await runSlaMonitorSweep();
+      console.log(
+        `[workers] SLA sweep: ${res.atRiskCount} at-risk, ${res.breachedCount} breached, ${res.escalatedCount} escalated`
+      );
+    },
+    { connection: redisConnection }
+  );
+
+  const csatQueue = new Queue("facility360-csat-reminder", { connection: redisConnection });
+  await csatQueue.upsertJobScheduler(
+    "csat-reminder-6h",
+    { every: 6 * 60 * 60 * 1000 },
+    { name: "csat-reminder-sweep" }
+  );
+  const csatWorker = new Worker(
+    "facility360-csat-reminder",
+    async () => {
+      const count = await runCsatReminderSweep();
+      console.log(`[workers] CSAT reminder sweep sent ${count} reminders`);
+    },
+    { connection: redisConnection }
+  );
+
+  const patrolSosQueue = new Queue("facility360-security-patrol-sos", { connection: redisConnection });
+  await patrolSosQueue.upsertJobScheduler(
+    "security-patrol-sos-5m",
+    { every: 5 * 60 * 1000 },
+    { name: "security-patrol-sos-sweep" }
+  );
+  const patrolSosWorker = new Worker(
+    "facility360-security-patrol-sos",
+    async () => {
+      const res = await runSecurityPatrolAndSosSweep();
+      console.log(`[workers] Security patrol/SOS sweep: ${res.latePatrols} late patrols, ${res.escalatedSos} escalated SOS`);
+    },
+    { connection: redisConnection }
+  );
+
+  const occupancyExpiryQueue = new Queue("facility360-occupancy-expiry", { connection: redisConnection });
+  await occupancyExpiryQueue.upsertJobScheduler(
+    "occupancy-expiry-6h",
+    { every: 6 * 60 * 60 * 1000 },
+    { name: "occupancy-expiry-sweep" }
+  );
+  const occupancyExpiryWorker = new Worker(
+    "facility360-occupancy-expiry",
+    async () => {
+      const res = await runOccupancyExpirySweep();
+      console.log(
+        `[workers] Occupancy sweep: ${res.expiredTenancies} expired tenancies, ${res.endedOccupancies} ended occupancies, ${res.expiredReps} expired reps`
+      );
     },
     { connection: redisConnection }
   );
@@ -521,6 +976,18 @@ async function bootstrap() {
     await lifecycleQueue.close();
     await securityWorker.close();
     await securityQueue.close();
+    await workforceWorker.close();
+    await workforceQueue.close();
+    await assetWorker.close();
+    await assetQueue.close();
+    await slaWorker.close();
+    await slaQueue.close();
+    await csatWorker.close();
+    await csatQueue.close();
+    await patrolSosWorker.close();
+    await patrolSosQueue.close();
+    await occupancyExpiryWorker.close();
+    await occupancyExpiryQueue.close();
     healthServer.close();
     process.exit(0);
   };

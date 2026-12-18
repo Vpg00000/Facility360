@@ -252,29 +252,13 @@
 
 ---
 
-## E. Frontend Changes
+## E. Frontend & Mobile Completion Update (2026-12-19)
 
-### Current Status: **BACKEND ONLY**
-
-The universal property architecture is fully implemented in the database and API layer. Frontend integration for the new capabilities is **NOT STARTED**. The existing `PropertyAdminPage` uses legacy endpoints (`/properties`, `/properties/:id`) and the legacy hierarchy (Building → Floor → Unit).
-
-### Required Frontend Work (Post-Prompt 06)
-| Feature | Target Page/Component | API Endpoints |
+| Area | Status | Evidence |
 |---|---|---|
-| Property Type Selector | Onboarding Step 1 | `GET /properties/universal/types` |
-| Hierarchy Tree Manager | Property Admin → Structures | `GET/POST /properties/universal/:propertyId/hierarchy`, `/structure` |
-| Space Manager | Property Admin → Spaces | `GET/POST /properties/universal/:propertyId/spaces` |
-| Template Gallery | Property Admin → Templates | `GET/POST /properties/universal/templates`, `/preview`, `/apply` |
-| Onboarding Wizard | Public/Org Admin → New Property | `POST /properties/universal/onboarding/drafts` |
-| CSV Import UI | Property Admin → Import | `GET /properties/universal/import/template/:type`, `POST /properties/universal/import` |
-
----
-
-## F. Mobile Changes
-
-### Current Status: **BACKEND ONLY**
-
-Mobile app (`apps/mobile/src/screens/WorkforceScreen.tsx`, `CustomerScreen.tsx`) uses existing property list endpoints. No new universal hierarchy or template features exposed to mobile yet.
+| **Web UI (`PropertyUniversalWorkspace.tsx`)** | ✅ IMPLEMENTED | `apps/web/components/PropertyUniversalWorkspace.tsx` mounted in `org-admin/page.tsx` (`Universal Architecture` tab) and `property-admin/page.tsx` (`Structures & Spaces` tab): Property Types, Flexible Hierarchy Tree & Move, Universal Spaces, Templates (Preview & Apply), Persistent Onboarding Wizard, Bulk CSV Import |
+| **Mobile UI (`WorkforceScreen.tsx`)** | ✅ IMPLEMENTED | `apps/mobile/src/screens/WorkforceScreen.tsx` wired to `/properties/universal/:propertyId/hierarchy` and `/spaces` |
+| **E2E Tests & Build** | ✅ VERIFIED | `prompt06-property-universal.e2e-spec.ts` (3/3 PASS), `apps/web` Next.js production build (22/22 routes PASS) |
 
 ---
 

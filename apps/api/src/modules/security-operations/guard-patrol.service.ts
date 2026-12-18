@@ -331,6 +331,32 @@ export class GuardPatrolService {
 
   // ── 3. GUARD PROFILES, ROSTERS, SHIFTS & HANDOVERS ────────────────────────
 
+  async listGuardProfiles(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+
+    const scope = propertyScopeWhere(ctx);
+
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.guardProfile.findMany({
+        where: {
+          tenantId,
+          ...(propertyId
+            ? { assignedPropertyId: propertyId }
+            : scope.propertyId
+              ? { assignedPropertyId: scope.propertyId }
+              : {}),
+        },
+        include: {
+          user: { select: { id: true, email: true, profile: { select: { fullName: true } } } },
+          assignedProperty: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      })
+    );
+  }
+
   async upsertGuardProfile(ctx: ServerAuthContext, input: UpsertGuardProfileInput) {
     const tenantId = requireTenantId(ctx);
     if (input.assignedPropertyId) assertPropertyAccess(ctx, input.assignedPropertyId);

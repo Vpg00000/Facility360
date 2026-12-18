@@ -100,6 +100,8 @@ export default function SuperAdminPage() {
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
+  const [selectedSupportTicket, setSelectedSupportTicket] = useState<(SupportTicketRow & { comments?: Array<{ id: string; message: string; isStaffReply: boolean; createdAt: string }> }) | null>(null);
+  const [supportReply, setSupportReply] = useState("");
   const [audits, setAudits] = useState<AuditRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -551,11 +553,28 @@ export default function SuperAdminPage() {
                     <td><span className="badge">{t.priority}</span></td>
                     <td><span className="badge badge-trial">{t.status}</span></td>
                     <td>
-                      {t.status !== "RESOLVED" && t.status !== "CLOSED" && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => handleResolveTicket(t.id)}>
-                          Resolve
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            if (!token) return;
+                            try {
+                              const detail = await apiRequest<NonNullable<typeof selectedSupportTicket>>(`/platform/support-tickets/${t.id}`, { token });
+                              setSelectedSupportTicket(detail);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Failed to load ticket");
+                            }
+                          }}
+                        >
+                          View
                         </button>
-                      )}
+                        {t.status !== "RESOLVED" && t.status !== "CLOSED" && (
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => handleResolveTicket(t.id)}>
+                            Resolve
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -567,6 +586,44 @@ export default function SuperAdminPage() {
               </tbody>
             </table>
           </div>
+          {selectedSupportTicket && (
+            <div style={{ marginTop: 16, padding: 14, border: "1px solid var(--accent)", borderRadius: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h3 style={{ margin: 0 }}>{selectedSupportTicket.ticketNumber} — {selectedSupportTicket.subject}</h3>
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedSupportTicket(null)}>Close</button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, margin: "10px 0" }}>
+                {(selectedSupportTicket.comments ?? []).map((c) => (
+                  <div key={c.id} style={{ padding: 8, background: "var(--surface-2)", borderRadius: 6, fontSize: 13 }}>
+                    <strong>{c.isStaffReply ? "Platform Support" : "Customer"}:</strong> {c.message}
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!token || !supportReply.trim()) return;
+                  try {
+                    await apiRequest(`/platform/support-tickets/${selectedSupportTicket.id}/comments`, {
+                      method: "POST",
+                      token,
+                      body: { message: supportReply.trim() },
+                    });
+                    setSupportReply("");
+                    const refreshed = await apiRequest<NonNullable<typeof selectedSupportTicket>>(`/platform/support-tickets/${selectedSupportTicket.id}`, { token });
+                    setSelectedSupportTicket(refreshed);
+                    setNotice("Reply sent.");
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to send reply");
+                  }
+                }}
+                style={{ display: "flex", gap: 8 }}
+              >
+                <input className="input" placeholder="Reply to tenant support ticket..." value={supportReply} onChange={(e) => setSupportReply(e.target.value)} />
+                <button type="submit" className="btn btn-sm btn-primary">Send Reply</button>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

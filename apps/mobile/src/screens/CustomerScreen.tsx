@@ -29,11 +29,17 @@ export function CustomerScreen({
   const [walkIns, setWalkIns] = useState<Array<{ id: string; visitorName: string; visitorPhone: string; approvalStatus: string }>>([]);
   const [deliveries, setDeliveries] = useState<Array<{ id: string; deliveryCompany: string | null; deliveryCategory: string; status: string; handoverOtp: string | null }>>([]);
   const [complaints, setComplaints] = useState<Array<{ id: string; ticketNumber: string; title: string; status: string }>>([]);
+  const [tickets, setTickets] = useState<Array<{ id: string; ticketNumber: string; title: string; status: string; slaStatus?: string | null }>>([]);
+  const [kbArticles, setKbArticles] = useState<Array<{ id: string; title: string; summary?: string | null }>>([]);
+  const [occSummary, setOccSummary] = useState<{
+    occupancies: Array<{ id: string; occupancyCategory: string; status: string; unit?: { unitNumber: string } | null }>;
+    households: Array<{ id: string; name?: string | null; members: Array<{ id: string }> }>;
+  } | null>(null);
   const [desks, setDesks] = useState<Array<{ id: string; deskCode: string }>>([]);
   const [rooms, setRooms] = useState<Array<{ id: string; name: string; capacity: number }>>([]);
 
   const loadData = async () => {
-    const [vRes, spRes, wRes, dRes, cRes] = await Promise.all([
+    const [vRes, spRes, wRes, dRes, cRes, tRes, kbRes] = await Promise.all([
       mobileRequest<Array<{ id: string; visitorName: string; qrToken: string; status: string }>>(
         `/visitors?propertyId=${property.id}`,
         { token, tenantId }
@@ -54,12 +60,27 @@ export function CustomerScreen({
         `/complaints?propertyId=${property.id}`,
         { token, tenantId }
       ).catch(() => []),
+      mobileRequest<Array<{ id: string; ticketNumber: string; title: string; status: string; slaStatus?: string | null }>>(
+        `/tickets?propertyId=${property.id}`,
+        { token, tenantId }
+      ).catch(() => []),
+      mobileRequest<Array<{ id: string; title: string; summary?: string | null }>>(
+        "/tickets/kb",
+        { token, tenantId }
+      ).catch(() => []),
     ]);
     setVisitors(vRes);
     setSecPasses(spRes);
     setWalkIns(wRes);
     setDeliveries(dRes);
     setComplaints(cRes);
+    setTickets(tRes);
+    setKbArticles(kbRes);
+    const occRes = await mobileRequest<{
+      occupancies: Array<{ id: string; occupancyCategory: string; status: string; unit?: { unitNumber: string } | null }>;
+      households: Array<{ id: string; name?: string | null; members: Array<{ id: string }> }>;
+    } | null>("/occupancy/my-summary", { token, tenantId }).catch(() => null);
+    setOccSummary(occRes);
 
     if (isOfficeUser) {
       const [dRes, rRes] = await Promise.all([
@@ -299,10 +320,35 @@ export function CustomerScreen({
         <TouchableOpacity style={styles.primaryBtn} onPress={fileComplaint}>
           <Text style={styles.btnText}>Submit Request</Text>
         </TouchableOpacity>
+        {tickets.slice(0, 4).map((t) => (
+          <Text key={t.id} style={styles.rowText}>• {t.ticketNumber}: {t.title} [{t.status}{t.slaStatus ? ` • ${t.slaStatus}` : ""}]</Text>
+        ))}
         {complaints.slice(0, 4).map((c) => (
           <Text key={c.id} style={styles.rowText}>• {c.ticketNumber}: {c.title} [{c.status}]</Text>
         ))}
       </View>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Knowledge Base &amp; Self-Help</Text>
+        {kbArticles.slice(0, 5).map((a) => (
+          <Text key={a.id} style={styles.rowText}>• {a.title}{a.summary ? ` — ${a.summary}` : ""}</Text>
+        ))}
+        {kbArticles.length === 0 && (
+          <Text style={styles.subtitle}>No published knowledge articles yet.</Text>
+        )}
+      </View>
+
+      {occSummary && (occSummary.occupancies.length > 0 || occSummary.households.length > 0) && (
+        <View style={styles.card}>
+          <Text style={styles.title}>My Occupancy &amp; Household</Text>
+          {occSummary.occupancies.map((o) => (
+            <Text key={o.id} style={styles.rowText}>• Unit {o.unit?.unitNumber ?? "—"} — {o.occupancyCategory} [{o.status}]</Text>
+          ))}
+          {occSummary.households.map((h) => (
+            <Text key={h.id} style={styles.rowText}>• {h.name ?? "Household"} ({h.members.length} members)</Text>
+          ))}
+        </View>
+      )}
     </ScrollView>
   );
 }

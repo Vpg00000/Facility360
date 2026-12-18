@@ -14,6 +14,7 @@ import { AmenitiesController } from "./modules/amenities/amenities.controller";
 import { AmenitiesService } from "./modules/amenities/amenities.service";
 import { AssetsController } from "./modules/assets/assets.controller";
 import { AssetsService } from "./modules/assets/assets.service";
+import { AssetsExtendedService } from "./modules/assets/assets-extended.service";
 import { AuditService } from "./modules/audit/audit.service";
 import { AuthController } from "./modules/auth/auth.controller";
 import { AuthNotificationsService } from "./modules/auth/auth-notifications.service";
@@ -27,10 +28,15 @@ import { ComplaintsController } from "./modules/complaints/complaints.controller
 import { ComplaintsService } from "./modules/complaints/complaints.service";
 import { TicketsController } from "./modules/tickets/tickets.controller";
 import { TicketsService } from "./modules/tickets/tickets.service";
+import { HelpdeskConfigController } from "./modules/tickets/helpdesk-config.controller";
+import { HelpdeskConfigService } from "./modules/tickets/helpdesk-config.service";
+import { KnowledgeCsatController } from "./modules/tickets/knowledge-csat.controller";
+import { KnowledgeCsatService } from "./modules/tickets/knowledge-csat.service";
 import { HousekeepingController } from "./modules/housekeeping/housekeeping.controller";
 import { HousekeepingService } from "./modules/housekeeping/housekeeping.service";
 import { OccupancyLifecycleController } from "./modules/occupancy/occupancy-lifecycle.controller";
 import { OccupancyLifecycleService } from "./modules/occupancy/occupancy-lifecycle.service";
+import { OccupancyExtendedService } from "./modules/occupancy/occupancy-extended.service";
 import { OccupantsController } from "./modules/occupants/occupants.controller";
 import { OccupantsService } from "./modules/occupants/occupants.service";
 import { OperationsSecurityController } from "./modules/operations-security/operations-security.controller";
@@ -52,8 +58,13 @@ import { VisitorsController } from "./modules/visitors/visitors.controller";
 import { VisitorsService } from "./modules/visitors/visitors.service";
 import { WorkOrdersController } from "./modules/work-orders/work-orders.controller";
 import { WorkOrdersService } from "./modules/work-orders/work-orders.service";
+import { WorkOrdersExtendedService } from "./modules/work-orders/work-orders-extended.service";
 import { WorkforceController } from "./modules/workforce/workforce.controller";
 import { WorkforceService } from "./modules/workforce/workforce.service";
+import { HrmsController } from "./modules/workforce/hrms.controller";
+import { HrmsService } from "./modules/workforce/hrms.service";
+import { RosterPayrollController } from "./modules/workforce/roster-payroll.controller";
+import { RosterPayrollService } from "./modules/workforce/roster-payroll.service";
 import { WorkplaceController } from "./modules/workplace/workplace.controller";
 import { WorkplaceService } from "./modules/workplace/workplace.service";
 import { ProcurementController } from "./modules/procurement/procurement.controller";
@@ -109,6 +120,8 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     OccupantsController,
     VisitorsController,
     ComplaintsController,
+    HelpdeskConfigController,
+    KnowledgeCsatController,
     TicketsController,
     CommunityController,
     AmenitiesController,
@@ -117,6 +130,8 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     WorkOrdersController,
     HousekeepingController,
     WorkforceController,
+    HrmsController,
+    RosterPayrollController,
     OperationsSecurityController,
     SecurityOperationsController,
     WorkplaceController,
@@ -150,17 +165,24 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     PropertiesService,
     PropertyUniversalService,
     OccupancyLifecycleService,
+    OccupancyExtendedService,
     OccupantsService,
     VisitorsService,
     ComplaintsService,
+    HelpdeskConfigService,
+    KnowledgeCsatService,
     TicketsService,
     CommunityService,
     AmenitiesService,
     SocietyBillingService,
     AssetsService,
+    AssetsExtendedService,
     WorkOrdersService,
+    WorkOrdersExtendedService,
     HousekeepingService,
     WorkforceService,
+    HrmsService,
+    RosterPayrollService,
     OperationsSecurityService,
     SecurityAuditHelper,
     VisitorPassService,

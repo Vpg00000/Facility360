@@ -27,6 +27,9 @@ import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/u
 import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
 import { TaskCentre } from "../../components/TaskCentre";
 import { MaintenanceWorkspace } from "../../components/MaintenanceWorkspace";
+import { HelpdeskWorkspace } from "../../components/HelpdeskWorkspace";
+import { OccupancyLifecycleWorkspace } from "../../components/OccupancyLifecycleWorkspace";
+import { PropertyUniversalWorkspace } from "../../components/PropertyUniversalWorkspace";
 import { MediaPicker } from "../../components/MediaPicker";
 import { MediaGallery } from "../../components/MediaGallery";
 
@@ -34,6 +37,7 @@ const NAV: NavItem[] = [
   { id: "dashboard", label: "Property Dashboard", icon: <LayoutDashboard size={16} /> },
   { id: "security-control", label: "Security Control Room", icon: <ShieldAlert size={16} /> },
   { id: "occupants", label: "Occupants & Units", icon: <Users size={16} /> },
+  { id: "structures", label: "Structures & Spaces", icon: <Building2 size={16} /> },
   { id: "visitors", label: "Gate & Visitors", icon: <ShieldCheck size={16} /> },
   { id: "complaints", label: "Complaints Desk", icon: <MessageSquareWarning size={16} /> },
   { id: "work-orders", label: "Work Orders & PM", icon: <Wrench size={16} /> },
@@ -64,6 +68,14 @@ export default function PropertyAdminPage() {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [modalPrompt, setModalPrompt] = useState<{
+    title: string;
+    label: string;
+    scoreMode?: boolean;
+    onConfirm: (text: string, score: number) => void;
+  } | null>(null);
+  const [modalText, setModalText] = useState("");
+  const [modalScore, setModalScore] = useState("90");
 
   const [properties, setProperties] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [selectedPropId, setSelectedPropId] = useState<string>("");
@@ -248,6 +260,29 @@ export default function PropertyAdminPage() {
 
       {error && <div className="error-box">{error}</div>}
       {notice && <div className="success-box">{notice}</div>}
+      {modalPrompt && (
+        <div className="card" style={{ marginBottom: 14, border: "1px solid var(--accent)" }}>
+          <h4 style={{ marginTop: 0 }}>{modalPrompt.title}</h4>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {modalPrompt.scoreMode && (
+              <input className="input" type="number" min={1} max={100} style={{ maxWidth: 120 }} value={modalScore} onChange={(e) => setModalScore(e.target.value)} placeholder="Score 1-100" />
+            )}
+            <input className="input" style={{ flex: 1, minWidth: 220 }} value={modalText} onChange={(e) => setModalText(e.target.value)} placeholder={modalPrompt.label} />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const s = Number.parseInt(modalScore, 10);
+                modalPrompt.onConfirm(modalText, s);
+                setModalPrompt(null);
+              }}
+            >
+              Confirm
+            </button>
+            <button type="button" className="btn" onClick={() => setModalPrompt(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {tab === "dashboard" && (
         <div className="grid-kpi">
@@ -290,6 +325,15 @@ export default function PropertyAdminPage() {
 
       {tab === "dashboard" && token && tenantId && me && (
         <TaskCentre token={token} tenantId={tenantId} roles={me.roles} />
+      )}
+
+      {tab === "structures" && token && tenantId && (
+        <PropertyUniversalWorkspace
+          token={token}
+          tenantId={tenantId}
+          propertyId={selectedPropId || undefined}
+          onMutated={() => void loadData()}
+        />
       )}
 
       {tab === "security-control" && token && tenantId && selectedPropId && (
@@ -355,6 +399,14 @@ export default function PropertyAdminPage() {
               ]}
             />
           </div>
+          {token && tenantId && (
+            <OccupancyLifecycleWorkspace
+              token={token}
+              tenantId={tenantId}
+              propertyId={selectedPropId || undefined}
+              units={units}
+            />
+          )}
         </>
       )}
 
@@ -418,10 +470,19 @@ export default function PropertyAdminPage() {
               ]}
             />
           </div>
+          {token && tenantId && (
+            <OccupancyLifecycleWorkspace
+              token={token}
+              tenantId={tenantId}
+              propertyId={selectedPropId || undefined}
+              units={units}
+            />
+          )}
         </>
       )}
 
       {tab === "complaints" && (
+        <>
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <h3 style={{ margin: 0 }}>Helpdesk Triage &amp; Resolution</h3>
@@ -459,9 +520,15 @@ export default function PropertyAdminPage() {
                     )}
                     {(c.status === "IN_PROGRESS" || c.status === "REOPENED") && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                        const notes = window.prompt("Resolution notes (what was done):", "");
-                        if (!notes?.trim()) { setError("Resolution notes are required."); return; }
-                        void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: notes.trim() } }), "Complaint marked RESOLVED.");
+                        setModalText("");
+                        setModalPrompt({
+                          title: "Resolve Complaint",
+                          label: "Resolution notes (required):",
+                          onConfirm: (notes) => {
+                            if (!notes.trim()) { setError("Resolution notes are required."); return; }
+                            void handleAction(() => apiRequest(`/complaints/${c.id}/status`, { method: "PATCH", token, tenantId, body: { status: "RESOLVED", resolutionNotes: notes.trim() } }), "Complaint marked RESOLVED.");
+                          },
+                        });
                       }}>Resolve</button>
                     )}
                   </span>
@@ -470,6 +537,10 @@ export default function PropertyAdminPage() {
             ]}
           />
         </div>
+        {token && tenantId && (
+          <HelpdeskWorkspace token={token} tenantId={tenantId} propertyId={selectedPropId || undefined} />
+        )}
+      </>
       )}
 
       {tab === "billing" && (
@@ -535,6 +606,14 @@ export default function PropertyAdminPage() {
               ]}
             />
           </div>
+          {token && tenantId && (
+            <OccupancyLifecycleWorkspace
+              token={token}
+              tenantId={tenantId}
+              propertyId={selectedPropId || undefined}
+              units={units}
+            />
+          )}
         </>
       )}
 
@@ -664,9 +743,15 @@ export default function PropertyAdminPage() {
                   render: (wo) =>
                     wo.status === "PENDING_VERIFICATION" ? (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                        const notes = window.prompt("Verification notes (required):", "");
-                        if (!notes?.trim()) { setError("Verification notes are required."); return; }
-                        void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & closed.");
+                        setModalText("");
+                        setModalPrompt({
+                          title: `Verify Work Order ${wo.woNumber}`,
+                          label: "Verification notes (required):",
+                          onConfirm: (notes) => {
+                            if (!notes.trim()) { setError("Verification notes are required."); return; }
+                            void handleAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & closed.");
+                          },
+                        });
                       }}>Approve Completion</button>
                     ) : null,
                 },
@@ -689,6 +774,14 @@ export default function PropertyAdminPage() {
               ]}
             />
           </div>
+          {token && tenantId && (
+            <OccupancyLifecycleWorkspace
+              token={token}
+              tenantId={tenantId}
+              propertyId={selectedPropId || undefined}
+              units={units}
+            />
+          )}
         </>
       )}
 
@@ -698,6 +791,9 @@ export default function PropertyAdminPage() {
 
       {tab === "assets" && (
         <>
+          <div style={{ marginBottom: 10, display: "flex", justifyContent: "flex-end" }}>
+            <a href="/assets" className="btn btn-sm">Open Full Enterprise Asset Workspace →</a>
+          </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Register Building Asset</h3>
             <form
@@ -758,6 +854,14 @@ export default function PropertyAdminPage() {
               ]}
             />
           </div>
+          {token && tenantId && (
+            <OccupancyLifecycleWorkspace
+              token={token}
+              tenantId={tenantId}
+              propertyId={selectedPropId || undefined}
+              units={units}
+            />
+          )}
         </>
       )}
 
@@ -776,11 +880,17 @@ export default function PropertyAdminPage() {
                 </div>
                 {latest?.status === "COMPLETED" && (
                   <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                    const raw = window.prompt("Quality score 1–100:", "90");
-                    const score = raw ? Number.parseInt(raw, 10) : NaN;
-                    if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
-                    const notes = window.prompt("Inspection notes:", "") ?? "";
-                    void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: score, notes: notes || undefined } }), "Housekeeping QA verified.");
+                    setModalText("");
+                    setModalScore("90");
+                    setModalPrompt({
+                      title: `Verify QA — ${z.name}`,
+                      label: "Inspection notes:",
+                      scoreMode: true,
+                      onConfirm: (notes, score) => {
+                        if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
+                        void handleAction(() => apiRequest(`/housekeeping/logs/${latest.id}/verify`, { method: "PATCH", token, tenantId, body: { qualityScore: score, notes: notes || undefined } }), "Housekeeping QA verified.");
+                      },
+                    });
                   }}>Verify QA</button>
                 )}
               </div>

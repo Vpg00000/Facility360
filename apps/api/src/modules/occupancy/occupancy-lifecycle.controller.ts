@@ -54,12 +54,16 @@ import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { OccupancyLifecycleService } from "./occupancy-lifecycle.service";
+import { OccupancyExtendedService } from "./occupancy-extended.service";
 
 @ApiTags("Occupancy Lifecycle & People Management")
 @ApiBearerAuth()
 @Controller("occupancy")
 export class OccupancyLifecycleController {
-  constructor(private readonly occupancyService: OccupancyLifecycleService) {}
+  constructor(
+    private readonly occupancyService: OccupancyLifecycleService,
+    private readonly occupancyExtended: OccupancyExtendedService
+  ) {}
 
   // ==========================================
   // PERSON MANAGEMENT
@@ -72,6 +76,30 @@ export class OccupancyLifecycleController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.createPerson(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
+  @Get("my-summary")
+  async getMySummary(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.occupancyExtended.getMyOccupancySummary(user);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Get("people/duplicates")
+  async detectDuplicates(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.occupancyExtended.detectDuplicatePeople(user);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post("people/merge")
+  async mergePeople(
+    @Body() body: { sourcePersonId: string; targetPersonId: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyExtended.mergePeople(user, body.sourcePersonId, body.targetPersonId);
     return { success: true, data };
   }
 
@@ -302,6 +330,28 @@ export class OccupancyLifecycleController {
     return { success: true, data };
   }
 
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post("tenancies/:tenancyId/renew")
+  async renewTenancy(
+    @Param("tenancyId") tenancyId: string,
+    @Body() body: { newEndDate: string; rentAmount?: number; agreementReference?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyExtended.renewTenancy(user, tenancyId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post("tenancies/:tenancyId/terminate")
+  async terminateTenancy(
+    @Param("tenancyId") tenancyId: string,
+    @Body() body: { noticeDate?: string; reason?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyExtended.terminateTenancy(user, tenancyId, body);
+    return { success: true, data };
+  }
+
   // ==========================================
   // OWNERSHIP MANAGEMENT
   // ==========================================
@@ -365,6 +415,17 @@ export class OccupancyLifecycleController {
   }
 
   @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post("ownerships/:ownershipId/transfer")
+  async transferOwnership(
+    @Param("ownershipId") ownershipId: string,
+    @Body() body: { newPersonId?: string; newOrganisationId?: string; sharePercentage?: number; notes?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyExtended.transferOwnership(user, ownershipId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
   @Post("representatives/:representativeId")
   async updateOwnerRepresentative(
     @Param("representativeId") representativeId: string,
@@ -372,64 +433,6 @@ export class OccupancyLifecycleController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.occupancyService.updateOwnerRepresentative(user, representativeId, body);
-    return { success: true, data };
-  }
-
-  // ==========================================
-  // OCCUPANCY MANAGEMENT
-  // ==========================================
-
-  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
-  @Post("")
-  async createOccupancy(
-    @Body(new ZodValidationPipe(createOccupancySchema)) body: CreateOccupancyInput,
-    @CurrentUser() user: ServerAuthContext
-  ) {
-    const data = await this.occupancyService.createOccupancy(user, body);
-    return { success: true, data };
-  }
-
-  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
-  @Get("")
-  async listOccupancies(
-    @CurrentUser() user: ServerAuthContext,
-    @Query("propertyId") propertyId?: string,
-    @Query("unitId") unitId?: string,
-    @Query("status") status?: string
-  ) {
-    const data = await this.occupancyService.listOccupancies(user, { propertyId, unitId, status: status as any });
-    return { success: true, data };
-  }
-
-  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
-  @Get(":occupancyId")
-  async getOccupancy(
-    @Param("occupancyId") occupancyId: string,
-    @CurrentUser() user: ServerAuthContext
-  ) {
-    const data = await this.occupancyService.getOccupancy(user, occupancyId);
-    return { success: true, data };
-  }
-
-  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
-  @Post(":occupancyId")
-  async updateOccupancy(
-    @Param("occupancyId") occupancyId: string,
-    @Body(new ZodValidationPipe(updateOccupancySchema)) body: UpdateOccupancyInput,
-    @CurrentUser() user: ServerAuthContext
-  ) {
-    const data = await this.occupancyService.updateOccupancy(user, occupancyId, body);
-    return { success: true, data };
-  }
-
-  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
-  @Post(":occupancyId/approve")
-  async approveOccupancy(
-    @Param("occupancyId") occupancyId: string,
-    @Body("approvalReference") approvalReference: string,
-    @CurrentUser() user: ServerAuthContext
-  ) {
-    const data = await this.occupancyService.approveOccupancy(user, occupancyId, approvalReference);
     return { success: true, data };
   }
 
@@ -503,6 +506,64 @@ export class OccupancyLifecycleController {
     @Query("eventType") eventType?: string
   ) {
     const data = await this.occupancyService.getOccupancyAuditEvents(user, { propertyId, personId, eventType });
+    return { success: true, data };
+  }
+
+  // ==========================================
+  // OCCUPANCY MANAGEMENT
+  // ==========================================
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post("")
+  async createOccupancy(
+    @Body(new ZodValidationPipe(createOccupancySchema)) body: CreateOccupancyInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyService.createOccupancy(user, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
+  @Get("")
+  async listOccupancies(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("propertyId") propertyId?: string,
+    @Query("unitId") unitId?: string,
+    @Query("status") status?: string
+  ) {
+    const data = await this.occupancyService.listOccupancies(user, { propertyId, unitId, status: status as any });
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
+  @Get(":occupancyId")
+  async getOccupancy(
+    @Param("occupancyId") occupancyId: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyService.getOccupancy(user, occupancyId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post(":occupancyId")
+  async updateOccupancy(
+    @Param("occupancyId") occupancyId: string,
+    @Body(new ZodValidationPipe(updateOccupancySchema)) body: UpdateOccupancyInput,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyService.updateOccupancy(user, occupancyId, body);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.OCCUPANT_MANAGE)
+  @Post(":occupancyId/approve")
+  async approveOccupancy(
+    @Param("occupancyId") occupancyId: string,
+    @Body("approvalReference") approvalReference: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.occupancyService.approveOccupancy(user, occupancyId, approvalReference);
     return { success: true, data };
   }
 }

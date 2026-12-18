@@ -63,4 +63,39 @@ export class HousekeepingController {
     const data = await this.housekeepingService.verifyLog(user, id, body);
     return { success: true, data };
   }
+
+  @RequirePermissions(PERMISSIONS.HOUSEKEEPING_READ)
+  @Get("tasks")
+  async listTasks(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
+    return { success: true, data: await this.housekeepingService.listTasks(user, propertyId) };
+  }
+
+  @RequirePermissions(PERMISSIONS.HOUSEKEEPING_MANAGE)
+  @Post("tasks/generate")
+  async generateTasks(
+    @CurrentUser() user: ServerAuthContext,
+    @Body() body: { propertyId: string; scheduledDate: string }
+  ) {
+    return { success: true, data: await this.housekeepingService.generateTasksForDate(user, body.propertyId, body.scheduledDate) };
+  }
+
+  @RequirePermissions(PERMISSIONS.HOUSEKEEPING_EXECUTE)
+  @Post("tasks/:id/submit")
+  async submitTask(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: ServerAuthContext,
+    @Body() body: { checklistResults: Array<{ task: string; completed: boolean; notes?: string }> }
+  ) {
+    return { success: true, data: await this.housekeepingService.submitTaskForInspection(user, id, body.checklistResults) };
+  }
+
+  @RequirePermissions(PERMISSIONS.HOUSEKEEPING_MANAGE)
+  @Post("tasks/:id/inspect")
+  async inspectTask(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: ServerAuthContext,
+    @Body() body: { decision: "APPROVED" | "REJECTED" | "REWORK_REQUIRED"; qualityScore?: number; rejectionReason?: string }
+  ) {
+    return { success: true, data: await this.housekeepingService.inspectTask(user, id, body) };
+  }
 }

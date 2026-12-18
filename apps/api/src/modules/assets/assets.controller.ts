@@ -32,12 +32,16 @@ import { CurrentUser, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { AssetsService } from "./assets.service";
+import { AssetsExtendedService } from "./assets-extended.service";
 
 @ApiTags("Assets & QR Registry")
 @ApiBearerAuth()
 @Controller("assets")
 export class AssetsController {
-  constructor(private readonly assetsService: AssetsService) {}
+  constructor(
+    private readonly assetsService: AssetsService,
+    private readonly assetsExt: AssetsExtendedService
+  ) {}
 
   @RequirePermissions(PERMISSIONS.ASSET_READ)
   @Get()
@@ -299,6 +303,24 @@ export class AssetsController {
   }
 
   @RequirePermissions(PERMISSIONS.ASSET_READ)
+  @Get("export")
+  async exportRegister(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("propertyId") propertyId?: string
+  ) {
+    return { success: true, data: await this.assetsExt.exportAssetRegister(user, propertyId) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_READ)
+  @Get("replacement-proposals")
+  async listReplacementProposals(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("assetId") assetId?: string
+  ) {
+    return { success: true, data: await this.assetsExt.listReplacementProposals(user, assetId) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_READ)
   @Get("qr/:qrToken")
   async lookupQr(
     @Param("qrToken") qrToken: string,
@@ -306,5 +328,96 @@ export class AssetsController {
   ) {
     const data = await this.assetsService.lookupByQr(user, qrToken);
     return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_READ)
+  @Get(":id/label")
+  async getLabel(@Param("id") id: string, @CurrentUser() user: ServerAuthContext) {
+    return { success: true, data: await this.assetsExt.getPrintableLabel(user, id) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/identifiers")
+  async registerIdentifier(
+    @Param("id") id: string,
+    @Body() body: { kind: "QR" | "BARCODE" | "RFID" | "NFC"; value: string; readerRef?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.registerIdentifier(user, id, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_READ)
+  @Get(":id/insurance")
+  async listInsurance(@Param("id") id: string, @CurrentUser() user: ServerAuthContext) {
+    return { success: true, data: await this.assetsExt.listInsurance(user, id) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/insurance")
+  async addInsurance(
+    @Param("id") id: string,
+    @Body() body: { provider?: string; policyRef?: string; coverageType?: string; startAt?: string; endAt?: string; insuredValueInr?: number; premiumInr?: number; documentRef?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.addInsurance(user, id, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/replacement-proposals")
+  async proposeReplacement(
+    @Param("id") id: string,
+    @Body() body: { reason?: string; proposedDate?: string; estimatedCostInr?: number; budgetRef?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.proposeReplacement(user, id, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Patch("replacement-proposals/:proposalId")
+  async decideReplacement(
+    @Param("proposalId") proposalId: string,
+    @Body() body: { status: "APPROVED" | "REJECTED" },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.decideReplacementProposal(user, proposalId, body.status) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/condition-assessments")
+  async recordCondition(
+    @Param("id") id: string,
+    @Body() body: { condition: "NEW" | "EXCELLENT" | "GOOD" | "FAIR" | "POOR" | "CRITICAL" | "UNUSABLE"; observations?: string; recommendedAction?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.recordConditionAssessment(user, id, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post(":id/ownership")
+  async recordOwnership(
+    @Param("id") id: string,
+    @Body() body: { ownerType: "ORGANISATION" | "CLIENT" | "VENDOR" | "EMPLOYEE" | "OTHER"; ownerName?: string; ownerRef?: string; documentRef?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.recordOwnership(user, id, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Post("movements/bulk")
+  async bulkMovement(
+    @Body() body: { assetIds: string[]; toPropertyId: string; toLocation?: string; reason?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.bulkRequestMovement(user, body) };
+  }
+
+  @RequirePermissions(PERMISSIONS.ASSET_MANAGE)
+  @Patch("warranty-claims/:claimId")
+  async decideWarrantyClaim(
+    @Param("claimId") claimId: string,
+    @Body() body: { status: "APPROVED" | "REJECTED" | "CLOSED"; providerResponse?: string; outcome?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    return { success: true, data: await this.assetsExt.decideWarrantyClaim(user, claimId, body) };
   }
 }

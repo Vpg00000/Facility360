@@ -208,6 +208,13 @@ export class PlatformController {
   }
 
   @RequirePermissions(PERMISSIONS.PLATFORM_SUPPORT_MANAGE)
+  @Get("support-tickets/:id")
+  async getSupportTicket(@Param("id", new ParseUUIDPipe()) id: string) {
+    const data = await this.platformService.getSupportTicket(id);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_SUPPORT_MANAGE)
   @Patch("support-tickets/:id")
   async updateSupportTicket(
     @Param("id", new ParseUUIDPipe()) id: string,
@@ -215,6 +222,17 @@ export class PlatformController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.platformService.updateSupportTicket(id, body, user.userId);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.PLATFORM_SUPPORT_MANAGE)
+  @Post("support-tickets/:id/comments")
+  async addSupportTicketComment(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: { message: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.platformService.addSupportTicketComment(id, body.message, user.userId);
     return { success: true, data };
   }
 

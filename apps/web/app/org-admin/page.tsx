@@ -30,6 +30,9 @@ import {
   OrgProfileBrandingTab,
 } from "../../components/OrgSettingsHierarchyPanel";
 import { OrgSubscriptionTab } from "../../components/OrgSubscriptionTab";
+import { HelpdeskWorkspace } from "../../components/HelpdeskWorkspace";
+import { OccupancyLifecycleWorkspace } from "../../components/OccupancyLifecycleWorkspace";
+import { PropertyUniversalWorkspace } from "../../components/PropertyUniversalWorkspace";
 import { RbacManagementPanel } from "../../components/RbacManagementPanel";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
@@ -156,6 +159,7 @@ const NAV: NavItem[] = [
   { id: "org_hierarchy", label: "Business Hierarchy", icon: <Layers size={16} /> },
   { id: "org_domains", label: "Domains & KYC Vault", icon: <Globe size={16} /> },
   { id: "properties", label: "Properties & Sites", icon: <Building2 size={16} /> },
+  { id: "universal_properties", label: "Universal Architecture", icon: <Layers size={16} /> },
   { id: "clients", label: "Clients", icon: <Briefcase size={16} /> },
   { id: "contracts_vendors", label: "Contracts & Vendors", icon: <FileText size={16} /> },
   { id: "procurement", label: "Procurement & Inventory", icon: <Package size={16} /> },
@@ -165,6 +169,8 @@ const NAV: NavItem[] = [
   { id: "members", label: "Members & Invites", icon: <Users size={16} /> },
   { id: "roles", label: "Roles & Permissions", icon: <Shield size={16} /> },
   { id: "services", label: "Service Categories", icon: <Wrench size={16} /> },
+  { id: "helpdesk", label: "Helpdesk & SLA", icon: <FileText size={16} /> },
+  { id: "people_occupancy", label: "People & Occupancy", icon: <Users size={16} /> },
   { id: "audit", label: "Audit Logs", icon: <ScrollText size={16} /> },
 ];
 
@@ -903,6 +909,28 @@ export default function OrgAdminPage() {
           properties={properties}
           onNotice={(msg) => setNotice(msg || null)}
           onError={(msg) => setError(msg || null)}
+        />
+      )}
+      {tab === "helpdesk" && token && tenantId && (
+        <HelpdeskWorkspace
+          token={token}
+          tenantId={tenantId}
+          propertyId={properties[0]?.id}
+        />
+      )}
+      {tab === "people_occupancy" && token && tenantId && (
+        <OccupancyLifecycleWorkspace
+          token={token}
+          tenantId={tenantId}
+          propertyId={properties[0]?.id}
+        />
+      )}
+      {tab === "universal_properties" && token && tenantId && (
+        <PropertyUniversalWorkspace
+          token={token}
+          tenantId={tenantId}
+          propertyId={properties[0]?.id}
+          onMutated={() => void loadAll()}
         />
       )}
     </PortalShell>

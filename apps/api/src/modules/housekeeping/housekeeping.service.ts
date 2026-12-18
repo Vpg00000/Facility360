@@ -137,4 +137,120 @@ export class HousekeepingService {
       });
     });
   }
+
+  async generateTasksForDate(ctx: ServerAuthContext, propertyId: string, scheduledDateIso: string) {
+    const tenantId = requireTenantId(ctx);
+    assertPropertyAccess(ctx, propertyId);
+    const scheduledDate = new Date(scheduledDateIso.slice(0, 10) + "T00:00:00.000Z");
+
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const zones = await tx.housekeepingZone.findMany({ where: { tenantId, propertyId } });
+      const created = [];
+      for (const z of zones) {
+        const existing = await tx.housekeepingTask.findUnique({
+          where: { tenantId_zoneId_scheduledDate: { tenantId, zoneId: z.id, scheduledDate } },
+        });
+        if (!existing) {
+          created.push(
+            await tx.housekeepingTask.create({
+              data: {
+                tenantId,
+                zoneId: z.id,
+                propertyId,
+                scheduledDate,
+                status: "SCHEDULED",
+              },
+            })
+          );
+        }
+      }
+      return { generatedCount: created.length, tasks: created };
+    });
+  }
+
+  async listTasks(ctx: ServerAuthContext, propertyId?: string) {
+    const tenantId = requireTenantId(ctx);
+    if (propertyId) assertPropertyAccess(ctx, propertyId);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.housekeepingTask.findMany({
+        where: {
+          tenantId,
+          ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)),
+        },
+        orderBy: [{ scheduledDate: "desc" }, { createdAt: "desc" }],
+        take: 100,
+      })
+    );
+  }
+
+  async submitTaskForInspection(
+    ctx: ServerAuthContext,
+    taskId: string,
+    checklistResults: Array<{ task: string; completed: boolean; notes?: string }>
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const task = await tx.housekeepingTask.findFirst({
+        where: { id: taskId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!task) throw new NotFoundException({ code: "HK_TASK_NOT_FOUND", message: "Housekeeping task not found" });
+      if (!["SCHEDULED", "IN_PROGRESS", "REWORK_REQUIRED", "REJECTED"].includes(task.status)) {
+        throw new ConflictException({
+          code: "HK_TASK_INVALID_STATE",
+          message: `Cannot submit task from status ${task.status}`,
+        });
+      }
+      return tx.housekeepingTask.update({
+        where: { id: taskId },
+        data: {
+          assignedToId: task.assignedToId ?? ctx.userId,
+          checklistResultsJson: checklistResults as unknown as Prisma.InputJsonValue,
+          status: "SUBMITTED_FOR_INSPECTION",
+        },
+      });
+    });
+  }
+
+  async inspectTask(
+    ctx: ServerAuthContext,
+    taskId: string,
+    input: { decision: "APPROVED" | "REJECTED" | "REWORK_REQUIRED"; qualityScore?: number; rejectionReason?: string }
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const task = await tx.housekeepingTask.findFirst({
+        where: { id: taskId, tenantId, ...propertyScopeWhere(ctx) },
+      });
+      if (!task) throw new NotFoundException({ code: "HK_TASK_NOT_FOUND", message: "Housekeeping task not found" });
+      if (task.status !== "SUBMITTED_FOR_INSPECTION") {
+        throw new ConflictException({
+          code: "HK_TASK_NOT_SUBMITTED",
+          message: `Only SUBMITTED_FOR_INSPECTION tasks can be inspected (current: ${task.status})`,
+        });
+      }
+      if (task.assignedToId === ctx.userId) {
+        throw new ForbiddenException({
+          code: "HK_SELF_INSPECTION_DENIED",
+          message: "Assigned staff cannot inspect their own housekeeping task",
+        });
+      }
+      if ((input.decision === "REJECTED" || input.decision === "REWORK_REQUIRED") && !input.rejectionReason?.trim()) {
+        throw new BadRequestException({
+          code: "REJECTION_REASON_REQUIRED",
+          message: "A rejection or rework reason is required",
+        });
+      }
+
+      return tx.housekeepingTask.update({
+        where: { id: taskId },
+        data: {
+          status: input.decision,
+          qualityScore: input.qualityScore ?? null,
+          rejectionReason: input.rejectionReason?.trim() ?? null,
+          inspectedById: ctx.userId,
+          inspectedAt: new Date(),
+        },
+      });
+    });
+  }
 }

@@ -40,6 +40,14 @@ export default function WorkforcePage() {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [modalPrompt, setModalPrompt] = useState<{
+    title: string;
+    label: string;
+    numLabel?: string;
+    onConfirm: (text: string, num: number) => void;
+  } | null>(null);
+  const [modalText, setModalText] = useState("");
+  const [modalNum, setModalNum] = useState("30");
 
   const [properties, setProperties] = useState<Array<{ id: string; name: string }>>([]);
   const [shifts, setShifts] = useState<Array<{ id: string; name: string; startTime: string; endTime: string }>>([]);
@@ -137,6 +145,31 @@ export default function WorkforcePage() {
     >
       {error && <div className="error-box">{error}</div>}
       {notice && <div className="success-box">{notice}</div>}
+      <div style={{ marginBottom: 12, display: "flex", justifyContent: "flex-end" }}>
+        <a href="/hrms" className="btn btn-sm">Open HRMS &amp; Self-Service Console →</a>
+      </div>
+      {modalPrompt && (
+        <div className="card" style={{ marginBottom: 14, border: "1px solid var(--accent)" }}>
+          <h4 style={{ marginTop: 0 }}>{modalPrompt.title}</h4>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {modalPrompt.numLabel && (
+              <input className="input" type="number" min={0} style={{ maxWidth: 140 }} value={modalNum} onChange={(e) => setModalNum(e.target.value)} placeholder={modalPrompt.numLabel} />
+            )}
+            <input className="input" style={{ flex: 1, minWidth: 220 }} value={modalText} onChange={(e) => setModalText(e.target.value)} placeholder={modalPrompt.label} />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                modalPrompt.onConfirm(modalText, Number.parseInt(modalNum, 10));
+                setModalPrompt(null);
+              }}
+            >
+              Confirm
+            </button>
+            <button type="button" className="btn" onClick={() => setModalPrompt(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {tab === "attendance" && (
         <>
@@ -259,20 +292,32 @@ export default function WorkforcePage() {
                       <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                       <MediaPicker auth={{ token, tenantId }} category="WORK_ORDER_EVIDENCE" entityType="work_orders" entityId={wo.id} maxFiles={3} />
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                        const minsRaw = window.prompt("Labour minutes spent:", "30");
-                        const labourMinutes = minsRaw ? Number.parseInt(minsRaw, 10) : NaN;
-                        if (!Number.isInteger(labourMinutes) || labourMinutes < 0) { setError("Enter labour minutes as a non-negative whole number."); return; }
-                        const notes = window.prompt("Completion notes (what was done):", "");
-                        if (!notes?.trim()) { setError("Completion notes are required."); return; }
-                        void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes, completionNotes: notes.trim() } }), "Submitted for supervisor verification.");
+                        setModalText("");
+                        setModalNum("30");
+                        setModalPrompt({
+                          title: `Submit Proof — ${wo.woNumber}`,
+                          label: "Completion notes (required):",
+                          numLabel: "Labour minutes",
+                          onConfirm: (notes, labourMinutes) => {
+                            if (!Number.isInteger(labourMinutes) || labourMinutes < 0) { setError("Enter labour minutes as a non-negative whole number."); return; }
+                            if (!notes.trim()) { setError("Completion notes are required."); return; }
+                            void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "PENDING_VERIFICATION", labourMinutes, completionNotes: notes.trim() } }), "Submitted for supervisor verification.");
+                          },
+                        });
                       }}>Submit Proof</button>
                       </span>
                     )}
                     {isSupervisor && wo.status === "PENDING_VERIFICATION" && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => {
-                        const notes = window.prompt("Verification notes (required):", "");
-                        if (!notes?.trim()) { setError("Verification notes are required."); return; }
-                        void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & completed.");
+                        setModalText("");
+                        setModalPrompt({
+                          title: `Verify Work Order ${wo.woNumber}`,
+                          label: "Verification notes (required):",
+                          onConfirm: (notes) => {
+                            if (!notes.trim()) { setError("Verification notes are required."); return; }
+                            void runAction(() => apiRequest(`/work-orders/${wo.id}`, { method: "PATCH", token, tenantId, body: { status: "COMPLETED", completionNotes: notes.trim() } }), "Work order verified & completed.");
+                          },
+                        });
                       }}>Verify &amp; Close</button>
                     )}
                   </span>
@@ -327,20 +372,26 @@ export default function WorkforcePage() {
                         type="button"
                         className="btn btn-sm"
                         onClick={() => {
-                          const raw = window.prompt("Quality score 1–100:", "90");
-                          const score = raw ? Number.parseInt(raw, 10) : NaN;
-                          if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
-                          const notes = window.prompt("Inspection notes:", "") ?? "";
-                          void runAction(
-                            () =>
-                              apiRequest(`/housekeeping/logs/${latestLog.id}/verify`, {
-                                method: "PATCH",
-                                token,
-                                tenantId,
-                                body: { qualityScore: score, notes: notes || undefined },
-                              }),
-                            `Zone QA verified (${score}/100).`
-                          );
+                          setModalText("");
+                          setModalNum("90");
+                          setModalPrompt({
+                            title: `Verify QA — ${z.name}`,
+                            label: "Inspection notes:",
+                            numLabel: "Score (1-100)",
+                            onConfirm: (notes, score) => {
+                              if (!Number.isInteger(score) || score < 1 || score > 100) { setError("Enter a quality score between 1 and 100."); return; }
+                              void runAction(
+                                () =>
+                                  apiRequest(`/housekeeping/logs/${latestLog.id}/verify`, {
+                                    method: "PATCH",
+                                    token,
+                                    tenantId,
+                                    body: { qualityScore: score, notes: notes || undefined },
+                                  }),
+                                `Zone QA verified (${score}/100).`
+                              );
+                            },
+                          });
                         }}
                       >
                         Verify QA
@@ -397,11 +448,17 @@ export default function WorkforcePage() {
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                const notes = window.prompt("Patrol observation notes:", "");
-                void runAction(
-                  () => apiRequest(`/operations-security/patrols/scan/${encodeURIComponent(patrolQr.trim())}`, { method: "POST", token, tenantId, body: { notes: notes?.trim() || undefined } }),
-                  "Patrol checkpoint verified!"
-                );
+                setModalText("");
+                setModalPrompt({
+                  title: "Verify Patrol Checkpoint",
+                  label: "Patrol observation notes (optional):",
+                  onConfirm: (notes) => {
+                    void runAction(
+                      () => apiRequest(`/operations-security/patrols/scan/${encodeURIComponent(patrolQr.trim())}`, { method: "POST", token, tenantId, body: { notes: notes.trim() || undefined } }),
+                      "Patrol checkpoint verified!"
+                    );
+                  },
+                });
               }}
             >
               Verify Patrol Checkpoint

@@ -709,6 +709,18 @@ export class StorageService {
         if (entityId !== ctx.userId) throw deny();
         return;
       }
+      case "assets": {
+        const asset = await tx.asset.findFirst({
+          where: { id: entityId, tenantId },
+          select: { propertyId: true },
+        });
+        if (!asset) throw new NotFoundException("Associated asset not found.");
+        if (!ctx.permissions.includes("ops:assets:manage")) throw deny();
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(asset.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
+        }
+        return;
+      }
       case "organisations":
       case "organisation_kyc_documents": {
         if (entityId !== tenantId) throw deny();
@@ -886,6 +898,19 @@ export class StorageService {
           !ctx.permissions.includes("org:profile:update")
         ) {
           throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to KYC documents." });
+        }
+        return;
+      }
+      case "assets": {
+        const asset = await this.prisma.withTenant(tenantId, (tx) =>
+          tx.asset.findFirst({ where: { id: attachment.entityId!, tenantId }, select: { propertyId: true } })
+        );
+        if (!asset) throw new NotFoundException("Associated asset not found.");
+        if (!ctx.permissions.includes("ops:assets:read")) {
+          throw new ForbiddenException({ code: "MEDIA_FORBIDDEN", message: "No access to asset documents." });
+        }
+        if (ctx.allowedPropertyIds && !ctx.allowedPropertyIds.includes(asset.propertyId)) {
+          throw new ForbiddenException({ code: "PROPERTY_SCOPE_DENIED", message: "No access to this property." });
         }
         return;
       }

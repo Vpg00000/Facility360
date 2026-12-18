@@ -1225,7 +1225,7 @@ export class OccupancyLifecycleService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const moveRequest = await tx.moveRequest.update({
         where: { id: moveRequestId, tenantId },
-        data: { status: MoveRequestStatus.COMPLETED, completedAt: new Date(), completedBy },
+        data: { status: MoveRequestStatus.COMPLETED, completedAt: new Date(), completedBy: completedBy || ctx.userId },
       });
 
       await this.auditService.record({

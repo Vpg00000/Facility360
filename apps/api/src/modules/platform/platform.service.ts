@@ -340,6 +340,40 @@ export class PlatformService {
     );
   }
 
+  async getSupportTicket(ticketId: string) {
+    return this.prisma.withPlatform(async (tx) => {
+      const ticket = await tx.supportTicket.findUnique({
+        where: { id: ticketId },
+        include: {
+          organisation: { select: { id: true, name: true, slug: true } },
+          comments: { orderBy: { createdAt: "asc" } },
+        },
+      });
+      if (!ticket) {
+        throw new NotFoundException("Support ticket not found");
+      }
+      return ticket;
+    });
+  }
+
+  async addSupportTicketComment(ticketId: string, message: string, actorId: string) {
+    return this.prisma.withPlatform(async (tx) => {
+      const ticket = await tx.supportTicket.findUnique({ where: { id: ticketId } });
+      if (!ticket) {
+        throw new NotFoundException("Support ticket not found");
+      }
+      return tx.supportTicketComment.create({
+        data: {
+          tenantId: ticket.tenantId,
+          ticketId: ticket.id,
+          authorId: actorId,
+          isStaffReply: true,
+          message: message.trim(),
+        },
+      });
+    });
+  }
+
   async updateSupportTicket(
     ticketId: string,
     input: UpdateSupportTicketInput,

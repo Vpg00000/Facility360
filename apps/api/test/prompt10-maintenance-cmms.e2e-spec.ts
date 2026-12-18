@@ -497,4 +497,38 @@ describe("Master Prompt 10 — CMMS: Work Orders, PM, Meters, Dispatch, Downtime
     const items = (cross.body.data?.items ?? cross.body.data) as Array<{ id: string }>;
     expect(items.some((w) => w.id === wo.id)).toBe(false);
   });
+
+  it("supports material issue/return, work schedule, and MTTR/MTBF reports", async () => {
+    const wo = await createWo("MATERIALS_REPORTS");
+
+    const matReq = await api("post", `/work-orders/${wo.id}/materials`, pmToken, pmTenant, {
+      itemName: "HVAC Belt V-22",
+      category: "SPARE_PART",
+      quantityRequired: 2,
+      unitOfMeasurement: "PCS",
+      requestedById: pmUserId,
+    }).expect(201);
+    const matId = matReq.body.data.id as string;
+
+    await api("patch", `/work-orders/materials/${matId}/approve`, pmToken, pmTenant, {
+      quantityApproved: 2,
+    }).expect(200);
+
+    const issued = await api("post", `/work-orders/materials/${matId}/issue`, pmToken, pmTenant, {
+      quantityIssued: 2,
+    }).expect(201);
+    expect(issued.body.data.status).toBe("ISSUED");
+
+    const returned = await api("post", `/work-orders/materials/${matId}/return`, pmToken, pmTenant, {
+      quantityReturned: 1,
+    }).expect(201);
+    expect(returned.body.data.status).toBe("RETURNED");
+
+    const sch = await api("get", `/work-orders/schedule?propertyId=${apexId}`, pmToken, pmTenant).expect(200);
+    expect(Array.isArray(sch.body.data)).toBe(true);
+
+    const rep = await api("get", `/work-orders/reports?propertyId=${apexId}`, pmToken, pmTenant).expect(200);
+    expect(rep.body.data.definitions).toBeDefined();
+    expect(typeof rep.body.data.totalDowntimeMinutes).toBe("number");
+  });
 });

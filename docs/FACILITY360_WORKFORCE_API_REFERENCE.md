@@ -1,0 +1,5 @@
+# FACILITY360 — Workforce API Reference
+
+- **HRMS (`/api/v1/hrms`)**: `GET /summary`, `GET/POST /positions`, `PATCH /employees/:id/lifecycle`, `POST /employees/:id/offboard`, `GET/POST /deployments`, `POST /deployments/:id/end`, `GET/POST /employees/:id/documents`, `PATCH /documents/:id/verify`, `GET/POST /employees/:id/skills`, `GET/POST /employees/:id/trainings`, `GET/POST /employees/:id/reviews`, `POST /reviews/:id/acknowledge`.
+- **Workforce Ops (`/api/v1/workforce-ops`)**: `GET /self-service`, `GET/POST /rosters`, `POST /rosters/publish`, `GET/POST /attendance/corrections`, `PATCH /attendance/corrections/:id/review`, `GET/POST /devices`, `POST /devices/events`, `GET/POST /holidays`, `GET /leave-balances/:employeeId`, `POST /leave-balances/credit`, `GET/POST /timesheets`, `PATCH /timesheets/:id/approve`, `GET/POST /payroll/periods`, `POST /payroll/periods/:id/prepare`, `POST /payroll/periods/:id/export`.
+- **Housekeeping (`/api/v1/housekeeping`)**: `GET/POST /zones`, `POST /logs`, `PATCH /logs/:id/verify`, `GET /tasks`, `POST /tasks/generate`, `POST /tasks/:id/submit`, `POST /tasks/:id/inspect`.
