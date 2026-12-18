@@ -58,6 +58,8 @@ export function WorkforceScreen({
   const [deliveryCompany, setDeliveryCompany] = useState("");
   const [handoverNotes, setHandoverNotes] = useState("");
   const [incidentDesc, setIncidentDesc] = useState("");
+  const [itemLookupCode, setItemLookupCode] = useState("");
+  const [itemLookupResult, setItemLookupResult] = useState<string | null>(null);
 
   const isSecurityExperience =
     experience === "GUARD_RECEPTION" || experience === "SUPERVISOR";
@@ -774,6 +776,42 @@ export function WorkforceScreen({
             <Text style={styles.noticeText}>
               {scannedAsset.assetCode ?? scannedAsset.id} · {scannedAsset.name} · {scannedAsset.locationLabel} ({scannedAsset.lifecycleStatus})
             </Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Storekeeper Inventory Lookup</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter SKU or Barcode"
+          placeholderTextColor="#64748b"
+          value={itemLookupCode}
+          onChangeText={setItemLookupCode}
+        />
+        <TouchableOpacity
+          style={styles.primaryBtn}
+          onPress={async () => {
+            if (!itemLookupCode.trim()) return;
+            try {
+              const item = await mobileRequest<{ sku: string; name: string; uom: string; balances?: Array<{ quantity: string; store?: { name: string } }> }>(
+                `/procurement/items/lookup?code=${encodeURIComponent(itemLookupCode.trim())}`,
+                { token, tenantId }
+              );
+              const balText = (item.balances ?? [])
+                .map((b) => `${b.store?.name ?? "Store"}: ${b.quantity} ${item.uom}`)
+                .join(", ");
+              setItemLookupResult(`${item.sku} — ${item.name} (${balText || "0 stock"})`);
+            } catch (err) {
+              setItemLookupResult(err instanceof Error ? err.message : "Item lookup failed");
+            }
+          }}
+        >
+          <Text style={styles.btnText}>Lookup Inventory Item</Text>
+        </TouchableOpacity>
+        {itemLookupResult && (
+          <View style={[styles.notice, { marginTop: 8 }]}>
+            <Text style={styles.noticeText}>{itemLookupResult}</Text>
           </View>
         )}
       </View>

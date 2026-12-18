@@ -208,6 +208,13 @@ export function PortalShell({
           <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 8px 10px" }}>
             {me?.roles.join(", ") || t("authenticated")}
           </div>
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("proc:orders:read") ||
+            me?.permissions?.includes("inv:stock:read")) && (
+            <Link href="/procurement" className="nav-item">
+              <span>Procurement &amp; Inventory</span>
+            </Link>
+          )}
           <Link href="/settings" className="nav-item">
             <Settings size={15} />
             <span>Settings &amp; Security</span>

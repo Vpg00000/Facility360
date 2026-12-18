@@ -69,6 +69,12 @@ import { WorkplaceController } from "./modules/workplace/workplace.controller";
 import { WorkplaceService } from "./modules/workplace/workplace.service";
 import { ProcurementController } from "./modules/procurement/procurement.controller";
 import { ProcurementService } from "./modules/procurement/procurement.service";
+import { VendorOperationsController } from "./modules/procurement/vendor-operations.controller";
+import { VendorOperationsService } from "./modules/procurement/vendor-operations.service";
+import { SourcingRfqController } from "./modules/procurement/sourcing-rfq.controller";
+import { SourcingRfqService } from "./modules/procurement/sourcing-rfq.service";
+import { WarehouseInventoryController } from "./modules/procurement/warehouse-inventory.controller";
+import { WarehouseInventoryService } from "./modules/procurement/warehouse-inventory.service";
 import { FinanceController } from "./modules/finance/finance.controller";
 import { FinanceService } from "./modules/finance/finance.service";
 import { EntitlementService } from "./modules/saas/entitlement.service";
@@ -136,6 +142,9 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     SecurityOperationsController,
     WorkplaceController,
     ProcurementController,
+    VendorOperationsController,
+    SourcingRfqController,
+    WarehouseInventoryController,
     FinanceController,
     SubscriptionsController,
     SupportController,
@@ -190,6 +199,9 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     IncidentEmergencyService,
     WorkplaceService,
     ProcurementService,
+    VendorOperationsService,
+    SourcingRfqService,
+    WarehouseInventoryService,
     FinanceService,
     SaasService,
     MobileService,

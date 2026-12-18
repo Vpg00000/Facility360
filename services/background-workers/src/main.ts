@@ -877,6 +877,34 @@ async function runOccupancyExpirySweep() {
     { connection: redisConnection }
   );
 
+  const procurementQueue = new Queue("facility360-procurement-alerts", { connection: redisConnection });
+  await procurementQueue.upsertJobScheduler(
+    "procurement-alerts-1h",
+    { every: 60 * 60 * 1000 },
+    { name: "procurement-expiry-and-reorder-sweep" }
+  );
+  const procurementWorker = new Worker(
+    "facility360-procurement-alerts",
+    async () => {
+      const tenants = await withPlatformContext((tx) =>
+        tx.organisation.findMany({ where: { status: "APPROVED" }, select: { id: true } })
+      );
+      let expiredBatches = 0;
+      for (const t of tenants) {
+        const res = await withTenantContext(t.id, (tx) =>
+          tx.inventoryBatch.updateMany({
+            where: { tenantId: t.id, status: "AVAILABLE", expiryDate: { lt: new Date() } },
+            data: { status: "EXPIRED" },
+          })
+        );
+        expiredBatches += res.count;
+      }
+      console.log(`[workers] Procurement sweep marked ${expiredBatches} expired batches`);
+    },
+    { connection: redisConnection }
+  );
+  void procurementWorker;
+
   const assetQueue = new Queue("facility360-asset-expiry", { connection: redisConnection });
   await assetQueue.upsertJobScheduler(
     "asset-expiry-6h",
