@@ -18,4 +18,19 @@ export class SearchController {
     const data = await this.searchService.search(user, q ?? "");
     return { success: true, data };
   }
+
+  @Get("recent")
+  async recent(@CurrentUser() user: ServerAuthContext) {
+    const data = await this.searchService.getRecentSearches(user);
+    return { success: true, data };
+  }
+
+  @Get("suggestions")
+  async suggestions(
+    @CurrentUser() user: ServerAuthContext,
+    @Query("q") q?: string
+  ) {
+    const data = await this.searchService.getSuggestions(user, q ?? "");
+    return { success: true, data };
+  }
 }

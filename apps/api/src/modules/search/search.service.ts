@@ -368,6 +368,100 @@ export class SearchService {
       }));
     });
 
+    await run("document", "Documents", PERMISSIONS.MEDIA_READ, async (tx) => {
+      const canSeeRestricted = has(PERMISSIONS.STORAGE_ADMIN);
+      const rows = await tx.documentRecord.findMany({
+        where: {
+          tenantId,
+          ...(canSeeRestricted ? {} : { securityClassification: { not: "RESTRICTED" } }),
+          OR: [{ title: contains }, { documentNumber: contains }, { fileName: contains }],
+        },
+        take: MAX_PER_GROUP,
+        orderBy: [{ updatedAt: "desc" }],
+      });
+      return rows.map((d) => ({
+        id: d.id,
+        title: `${d.documentNumber} — ${d.title}`,
+        subtitle: `${d.categoryCode} · v${d.currentVersion} · ${d.status}`,
+      }));
+    });
+
+    await run("contract", "Contracts", PERMISSIONS.ORG_CONTRACTS_READ, async (tx) => {
+      const rows = await tx.contractLifecycle.findMany({
+        where: {
+          tenantId,
+          OR: [{ title: contains }, { contractNumber: contains }, { counterpartyName: contains }],
+        },
+        take: MAX_PER_GROUP,
+        orderBy: [{ updatedAt: "desc" }],
+      });
+      return rows.map((c) => ({
+        id: c.id,
+        title: `${c.contractNumber} — ${c.title}`,
+        subtitle: `${c.counterpartyName} · ${c.status}`,
+      }));
+    });
+
+    await run("utility_meter", "Utility Meters", PERMISSIONS.PROPERTY_READ, async (tx) => {
+      const rows = await tx.utilityMeter.findMany({
+        where: {
+          tenantId,
+          ...propFilter,
+          OR: [{ meterCode: contains }, { utilityCategory: contains }],
+        },
+        take: MAX_PER_GROUP,
+        orderBy: [{ meterCode: "asc" }],
+      });
+      return rows.map((m) => ({
+        id: m.id,
+        title: `${m.meterCode} (${m.utilityCategory})`,
+        subtitle: `${m.meterType} · ${m.unitOfMeasure} · ${m.status}`,
+      }));
+    });
+
+    await run("report", "Saved Reports", PERMISSIONS.FINANCE_VIEW, async (tx) => {
+      const rows = await tx.reportDefinition.findMany({
+        where: {
+          tenantId,
+          OR: [{ name: contains }, { dataSource: contains }],
+        },
+        take: MAX_PER_GROUP,
+        orderBy: [{ updatedAt: "desc" }],
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        title: r.name,
+        subtitle: `${r.dataSource} · ${r.chartType}`,
+      }));
+    });
+
+    const totalCount = groups.reduce((acc, g) => acc + g.items.length, 0);
+    await this.prisma
+      .withTenant(tenantId, (tx) =>
+        tx.searchHistory.create({
+          data: { tenantId, userId: ctx.userId, queryText: q, resultCount: totalCount },
+        }),
+      )
+      .catch(() => undefined);
+
     return { groups };
+  }
+
+  async getRecentSearches(ctx: ServerAuthContext) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, (tx) =>
+      tx.searchHistory.findMany({
+        where: { tenantId, userId: ctx.userId },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
+    );
+  }
+
+  async getSuggestions(ctx: ServerAuthContext, rawQuery: string) {
+    const res = await this.search(ctx, rawQuery);
+    return res.groups.flatMap((g) =>
+      g.items.slice(0, 3).map((item) => ({ type: g.type, label: g.label, id: item.id, title: item.title })),
+    );
   }
 }

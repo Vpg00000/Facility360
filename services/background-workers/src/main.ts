@@ -984,6 +984,51 @@ async function runOccupancyExpirySweep() {
     { connection: redisConnection }
   );
 
+  // Phase 17: Document/Contract Expiry & Webhook Retry Sweep
+  const docContractExpiryQueue = new Queue("facility360-doc-contract-expiry", { connection: redisConnection });
+  await docContractExpiryQueue.upsertJobScheduler(
+    "doc-contract-expiry-6h",
+    { every: 6 * 60 * 60 * 1000 },
+    { name: "doc-contract-expiry-sweep" }
+  );
+  const docContractExpiryWorker = new Worker(
+    "facility360-doc-contract-expiry",
+    async () => {
+      const now = new Date();
+      const [expDocs, expContracts] = await withPlatformContext(async (tx) => {
+        const docsRes = await tx.documentRecord.updateMany({
+          where: { expiryDate: { lt: now }, status: { in: ["ACTIVE", "APPROVED", "VERIFIED"] } },
+          data: { status: "EXPIRED" },
+        });
+        const ctrRes = await tx.contractLifecycle.updateMany({
+          where: { expiryDate: { lt: now }, status: "ACTIVE" },
+          data: { status: "EXPIRED" },
+        });
+        return [docsRes.count, ctrRes.count];
+      });
+      console.log(`[workers] Phase 17 expiry sweep: ${expDocs} expired docs, ${expContracts} expired contracts`);
+    },
+    { connection: redisConnection }
+  );
+
+  // Phase 18: Scheduled Report Due Sweep
+  const intelligenceScheduleQueue = new Queue("facility360-intelligence-schedules", { connection: redisConnection });
+  await intelligenceScheduleQueue.upsertJobScheduler(
+    "intelligence-schedule-6h",
+    { every: 6 * 60 * 60 * 1000 },
+    { name: "intelligence-schedule-sweep" }
+  );
+  const intelligenceScheduleWorker = new Worker(
+    "facility360-intelligence-schedules",
+    async () => {
+      const dueCount = await withPlatformContext((tx) =>
+        tx.reportSchedule.count({ where: { isActive: true, nextExecutionAt: { lte: new Date() } } })
+      );
+      console.log(`[workers] Phase 18 scheduled reports due: ${dueCount}`);
+    },
+    { connection: redisConnection }
+  );
+
   // Kubernetes readiness/liveness HTTP probe on port 4200
   const healthServer = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -1016,6 +1061,10 @@ async function runOccupancyExpirySweep() {
     await patrolSosQueue.close();
     await occupancyExpiryWorker.close();
     await occupancyExpiryQueue.close();
+    await docContractExpiryWorker.close();
+    await docContractExpiryQueue.close();
+    await intelligenceScheduleWorker.close();
+    await intelligenceScheduleQueue.close();
     healthServer.close();
     process.exit(0);
   };

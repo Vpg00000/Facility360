@@ -1046,10 +1046,21 @@ export default function OccupantPortalPage() {
                   {bk.paymentStatus === "PAID" && <> &bull; Paid</>}
                   {bk.paymentStatus === "PENDING" && bk.status !== "CANCELLED" && (
                     <button type="button" className="btn btn-sm" style={{ marginLeft: 8 }} onClick={() => {
-                      const ref = window.prompt(`Payment reference for ₹${Number(bk.feeInr).toLocaleString("en-IN")} (UPI/bank transaction ID):`, "");
-                      if (!ref?.trim()) return;
-                      void runAction(() => apiRequest(`/amenities/bookings/${bk.id}/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } }), "Amenity payment recorded.");
-                    }}>Pay</button>
+                      void runAction(
+                        () => apiRequest("/finance/payments/manual-declare", {
+                          method: "POST",
+                          token,
+                          tenantId,
+                          body: {
+                            payerName: me.user.fullName,
+                            paymentMethod: "UPI_MANUAL",
+                            amountInr: Number(bk.feeInr),
+                            manualReference: `AMENITY-${bk.qrToken}`,
+                          },
+                        }),
+                        "Payment declaration submitted for finance verification."
+                      );
+                    }}>Submit Payment Declaration</button>
                   )}
                 </div>
               ))}
@@ -1077,21 +1088,26 @@ export default function OccupantPortalPage() {
                   ) : null}
                   {myReg?.paymentStatus === "PENDING" ? (
                     <button type="button" className="btn btn-sm btn-primary" style={{ marginTop: 6 }} onClick={() => {
-                      const ref = window.prompt(`Payment reference for ₹${Number(myReg.feeInr).toLocaleString("en-IN")} (UPI/bank transaction ID):`, "");
-                      if (!ref?.trim()) return;
-                      void runAction(() => apiRequest(`/community/events/${ev.id}/register/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } }), "Payment recorded — registration confirmed.");
-                    }}>Submit Payment Reference</button>
+                      void runAction(
+                        () => apiRequest("/finance/payments/manual-declare", {
+                          method: "POST",
+                          token,
+                          tenantId,
+                          body: {
+                            payerName: me.user.fullName,
+                            paymentMethod: "UPI_MANUAL",
+                            amountInr: Number(myReg.feeInr),
+                            manualReference: `EVENT-${myReg.qrTicketToken}`,
+                          },
+                        }),
+                        "Payment declaration submitted for finance verification."
+                      );
+                    }}>Submit Payment Declaration</button>
                   ) : null}
                   {!myReg && ev.status === "PUBLISHED" ? (
                     <button type="button" className="btn btn-sm btn-primary" onClick={() => void runAction(async () => {
-                      const res = await apiRequest<{ paymentStatus?: string }>(`/community/events/${ev.id}/register`, { method: "POST", token, tenantId, body: { guestCount: 0 } });
-                      if (res?.paymentStatus === "PENDING") {
-                        const ref = window.prompt("Registration fee is due. Enter UPI/bank payment reference:", "");
-                        if (ref?.trim()) {
-                          await apiRequest(`/community/events/${ev.id}/register/payment`, { method: "POST", token, tenantId, body: { reference: ref.trim() } });
-                        }
-                      }
-                    }, "Registered for event!")}>Register{Number(ev.registrationFeeInr) > 0 ? ` (₹${Number(ev.registrationFeeInr).toLocaleString("en-IN")})` : ""}</button>
+                      await apiRequest<{ paymentStatus?: string }>(`/community/events/${ev.id}/register`, { method: "POST", token, tenantId, body: { guestCount: 0 } });
+                    }, "Registered for event! Complete payment verification if a fee applies.")}>Register{Number(ev.registrationFeeInr) > 0 ? ` (₹${Number(ev.registrationFeeInr).toLocaleString("en-IN")})` : ""}</button>
                   ) : null}
                 </div>
               );

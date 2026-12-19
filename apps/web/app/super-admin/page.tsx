@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { PlatformReviewPanel } from "../../components/PlatformReviewPanel";
+import { PlatformGovernancePanel } from "../../components/PlatformGovernancePanel";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
@@ -83,6 +84,7 @@ const NAV: NavItem[] = [
   { id: "plans", label: "Plans & Entitlements", icon: <CreditCard size={16} /> },
   { id: "support", label: "Support Desk", icon: <LifeBuoy size={16} /> },
   { id: "audit", label: "Audit & Security", icon: <ScrollText size={16} /> },
+  { id: "governance", label: "Governance, Revenue & Support", icon: <ShieldCheck size={16} /> },
 ];
 
 export default function SuperAdminPage() {
@@ -656,6 +658,7 @@ export default function SuperAdminPage() {
           </div>
         </div>
       )}
+      {tab === "governance" && <PlatformGovernancePanel />}
     </PortalShell>
   );
 }

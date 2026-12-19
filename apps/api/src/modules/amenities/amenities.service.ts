@@ -108,6 +108,12 @@ export class AmenitiesService {
       if (!amenity) {
         throw new NotFoundException({ code: "AMENITY_NOT_FOUND", message: "Amenity not found" });
       }
+      if (amenity.operationalStatus !== "ACTIVE") {
+        throw new BadRequestException({
+          code: "AMENITY_UNAVAILABLE",
+          message: `Amenity is currently ${amenity.operationalStatus}${amenity.maintenanceReason ? `: ${amenity.maintenanceReason}` : ""}`,
+        });
+      }
       assertPropertyAccess(ctx, amenity.propertyId);
 
       const overlapping = await tx.amenityBooking.findFirst({
@@ -221,6 +227,62 @@ export class AmenitiesService {
           paymentReference: reference.trim(),
           paidAt: new Date(),
         },
+      });
+    });
+  }
+
+  async updateOperationalStatus(
+    ctx: ServerAuthContext,
+    amenityId: string,
+    operationalStatus: string,
+    maintenanceReason?: string
+  ) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const amenity = await tx.amenity.findFirst({ where: { id: amenityId, tenantId } });
+      if (!amenity) throw new NotFoundException({ code: "AMENITY_NOT_FOUND", message: "Amenity not found" });
+      assertPropertyAccess(ctx, amenity.propertyId);
+      return tx.amenity.update({
+        where: { id: amenityId },
+        data: { operationalStatus, maintenanceReason: maintenanceReason ?? null },
+      });
+    });
+  }
+
+  async approveBooking(ctx: ServerAuthContext, bookingId: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const booking = await tx.amenityBooking.findFirst({ where: { id: bookingId, tenantId } });
+      if (!booking) throw new NotFoundException({ code: "BOOKING_NOT_FOUND", message: "Booking not found" });
+      assertPropertyAccess(ctx, booking.propertyId);
+      if (booking.status !== AmenityBookingStatus.PENDING_APPROVAL) {
+        throw new BadRequestException({ code: "INVALID_STATUS", message: "Booking is not awaiting approval" });
+      }
+      return tx.amenityBooking.update({
+        where: { id: bookingId },
+        data: { status: AmenityBookingStatus.CONFIRMED, approvedById: ctx.userId },
+      });
+    });
+  }
+
+  async checkInBooking(ctx: ServerAuthContext, qrToken: string) {
+    const tenantId = requireTenantId(ctx);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const booking = await tx.amenityBooking.findFirst({ where: { tenantId, qrToken } });
+      if (!booking) throw new NotFoundException({ code: "BOOKING_NOT_FOUND", message: "Amenity booking QR not found" });
+      assertPropertyAccess(ctx, booking.propertyId);
+      if (booking.checkedInAt) {
+        throw new BadRequestException({ code: "ALREADY_CHECKED_IN", message: "Booking already checked in" });
+      }
+      if (booking.status !== AmenityBookingStatus.CONFIRMED) {
+        throw new BadRequestException({ code: "BOOKING_NOT_CONFIRMED", message: `Cannot check in from ${booking.status}` });
+      }
+      if (booking.paymentStatus === "PENDING") {
+        throw new BadRequestException({ code: "PAYMENT_PENDING", message: "Booking payment is still pending verification" });
+      }
+      return tx.amenityBooking.update({
+        where: { id: booking.id },
+        data: { checkedInAt: new Date() },
       });
     });
   }

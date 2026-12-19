@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
 import {
@@ -78,6 +78,42 @@ export class AmenitiesController {
     @CurrentUser() user: ServerAuthContext
   ) {
     const data = await this.amenitiesService.cancelBooking(user, id);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.AMENITY_MANAGE)
+  @Patch(":id/status")
+  async updateOperationalStatus(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: { operationalStatus: string; maintenanceReason?: string },
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.amenitiesService.updateOperationalStatus(
+      user,
+      id,
+      body.operationalStatus,
+      body.maintenanceReason
+    );
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.AMENITY_MANAGE)
+  @Post("bookings/:id/approve")
+  async approveBooking(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.amenitiesService.approveBooking(user, id);
+    return { success: true, data };
+  }
+
+  @RequirePermissions(PERMISSIONS.AMENITY_MANAGE)
+  @Post("bookings/check-in/:qrToken")
+  async checkInBooking(
+    @Param("qrToken") qrToken: string,
+    @CurrentUser() user: ServerAuthContext
+  ) {
+    const data = await this.amenitiesService.checkInBooking(user, qrToken);
     return { success: true, data };
   }
 }

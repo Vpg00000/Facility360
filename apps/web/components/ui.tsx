@@ -123,12 +123,12 @@ export function KpiCard({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="card" style={{ padding: "16px 18px" }}>
+    <div className="card" style={{ padding: "16px 18px" }} role="region" aria-label={label}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div className="kpi-label">{label}</div>
-        {icon && <span style={{ color: "var(--accent)", opacity: 0.8 }}>{icon}</span>}
+        {icon && <span style={{ color: "var(--accent)", opacity: 0.8 }} aria-hidden="true">{icon}</span>}
       </div>
-      <div className="kpi-value">{value}</div>
+      <div className="kpi-value tabular-nums">{value}</div>
       {hint && <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{hint}</div>}
     </div>
   );
@@ -287,5 +287,43 @@ export function PageHeader({
       </div>
       {actions && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{actions}</div>}
     </div>
+  );
+}
+
+
+/** Color-independent status label (always renders readable text). */
+export function StatusLabel({
+  status,
+  tone = "neutral",
+}: {
+  status: string;
+  tone?: "neutral" | "success" | "warning" | "danger" | "info";
+}) {
+  const bg =
+    tone === "success"
+      ? "rgba(5, 150, 105, 0.14)"
+      : tone === "warning"
+      ? "rgba(217, 119, 6, 0.14)"
+      : tone === "danger"
+      ? "rgba(220, 38, 38, 0.14)"
+      : tone === "info"
+      ? "rgba(37, 99, 235, 0.14)"
+      : "var(--bg)";
+  const color =
+    tone === "success"
+      ? "var(--success)"
+      : tone === "warning"
+      ? "var(--warning)"
+      : tone === "danger"
+      ? "var(--danger)"
+      : "var(--text)";
+
+  return (
+    <span
+      className="badge"
+      style={{ background: bg, color, border: "1px solid var(--border)", fontWeight: 600 }}
+    >
+      {status.replace(/_/g, " ")}
+    </span>
   );
 }

@@ -154,12 +154,16 @@ export function PortalShell({
 
   return (
     <div className="app-layout" onKeyDown={(e) => { if (e.key === "Escape") setDrawerOpen(false); }}>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <div
         className={`sidebar-backdrop ${drawerOpen ? "open" : ""}`}
         onClick={() => setDrawerOpen(false)}
         aria-hidden="true"
       />
       <aside
+        aria-label="Primary navigation"
         className={`sidebar ${drawerOpen ? "open" : ""}`}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a, button.nav-item")) setDrawerOpen(false);
@@ -208,6 +212,44 @@ export function PortalShell({
           <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 8px 10px" }}>
             {me?.roles.join(", ") || t("authenticated")}
           </div>
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("property:properties:read")) && (
+            <Link href="/enterprise" className="nav-item">
+              <span>Enterprise IFM</span>
+            </Link>
+          )}
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("media:uploads:read") ||
+            me?.permissions?.includes("docs:documents:read")) && (
+            <Link href="/documents" className="nav-item">
+              <span>Documents &amp; Contracts</span>
+            </Link>
+          )}
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("property:properties:read") ||
+            me?.permissions?.includes("utilities:operations:read")) && (
+            <Link href="/utilities" className="nav-item">
+              <span>Utilities &amp; Integrations</span>
+            </Link>
+          )}
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("property:properties:read")) && (
+            <Link href="/intelligence" className="nav-item">
+              <span>BI, Search &amp; Automation</span>
+            </Link>
+          )}
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("comm:notices:read")) && (
+            <Link href="/community" className="nav-item">
+              <span>Community Hub</span>
+            </Link>
+          )}
+          {(me?.user.isPlatformUser ||
+            me?.permissions?.includes("fin:ledger:view_financial")) && (
+            <Link href="/finance" className="nav-item">
+              <span>Finance &amp; Accounting</span>
+            </Link>
+          )}
           {(me?.user.isPlatformUser ||
             me?.permissions?.includes("proc:orders:read") ||
             me?.permissions?.includes("inv:stock:read")) && (
@@ -366,7 +408,7 @@ export function PortalShell({
           </div>
         </header>
 
-        <main className="content">
+        <main id="main-content" tabIndex={-1} className="content">
           {activeOrg &&
             ["PENDING_VERIFICATION", "UNDER_REVIEW", "ACTION_REQUIRED", "SUSPENDED", "CLOSURE_REQUESTED", "EXPIRED"].includes(
               activeOrg.status

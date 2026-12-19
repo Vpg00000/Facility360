@@ -37,6 +37,8 @@ export function CustomerScreen({
   } | null>(null);
   const [desks, setDesks] = useState<Array<{ id: string; deskCode: string }>>([]);
   const [rooms, setRooms] = useState<Array<{ id: string; name: string; capacity: number }>>([]);
+  const [receipts, setReceipts] = useState<Array<{ id: string; receiptNumber: string; amountInr: string; issuedAt: string }>>([]);
+  const [alerts, setAlerts] = useState<Array<{ id: string; severity: string; title: string; message: string; isActive: boolean }>>([]);
 
   const loadData = async () => {
     const [vRes, spRes, wRes, dRes, cRes, tRes, kbRes] = await Promise.all([
@@ -81,6 +83,17 @@ export function CustomerScreen({
       households: Array<{ id: string; name?: string | null; members: Array<{ id: string }> }>;
     } | null>("/occupancy/my-summary", { token, tenantId }).catch(() => null);
     setOccSummary(occRes);
+
+    const rcptRes = await mobileRequest<Array<{ id: string; receiptNumber: string; amountInr: string; issuedAt: string }>>(
+      "/finance/receipts",
+      { token, tenantId }
+    ).catch(() => []);
+    setReceipts(rcptRes);
+    const alertRes = await mobileRequest<Array<{ id: string; severity: string; title: string; message: string; isActive: boolean }>>(
+      `/community/alerts?propertyId=${property.id}`,
+      { token, tenantId }
+    ).catch(() => []);
+    setAlerts(alertRes.filter((a) => a.isActive));
 
     if (isOfficeUser) {
       const [dRes, rRes] = await Promise.all([
@@ -346,6 +359,26 @@ export function CustomerScreen({
           ))}
           {occSummary.households.map((h) => (
             <Text key={h.id} style={styles.rowText}>• {h.name ?? "Household"} ({h.members.length} members)</Text>
+          ))}
+        </View>
+      )}
+
+      {alerts.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.title}>Community Alerts</Text>
+          {alerts.slice(0, 3).map((a) => (
+            <Text key={a.id} style={styles.rowText}>• [{a.severity}] {a.title}: {a.message}</Text>
+          ))}
+        </View>
+      )}
+
+      {receipts.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.title}>My Payment Receipts</Text>
+          {receipts.slice(0, 5).map((r) => (
+            <Text key={r.id} style={styles.rowText}>
+              • {r.receiptNumber} — ₹{Number(r.amountInr).toLocaleString("en-IN")} ({new Date(r.issuedAt).toLocaleDateString("en-IN")})
+            </Text>
           ))}
         </View>
       )}

@@ -24,6 +24,8 @@ import { SessionSecurityService } from "./modules/auth/session-security.service"
 import { TokenVerificationService } from "./modules/auth/token-verification.service";
 import { CommunityController } from "./modules/community/community.controller";
 import { CommunityService } from "./modules/community/community.service";
+import { CommunityOperationsController } from "./modules/community/community-operations.controller";
+import { CommunityOperationsService } from "./modules/community/community-operations.service";
 import { ComplaintsController } from "./modules/complaints/complaints.controller";
 import { ComplaintsService } from "./modules/complaints/complaints.service";
 import { TicketsController } from "./modules/tickets/tickets.controller";
@@ -48,6 +50,9 @@ import { RbacService } from "./modules/organisations/rbac.service";
 import { TenantDomainService } from "./modules/organisations/tenant-domain.service";
 import { PlatformController } from "./modules/platform/platform.controller";
 import { PlatformService } from "./modules/platform/platform.service";
+import { PlatformGovernanceController } from "./modules/platform/platform-governance.controller";
+import { PlatformGovernanceService } from "./modules/platform/platform-governance.service";
+import { TenantSaasController } from "./modules/platform/tenant-saas.controller";
 import { PropertiesController } from "./modules/properties/properties.controller";
 import { PropertiesService } from "./modules/properties/properties.service";
 import { PropertyUniversalController } from "./modules/properties/property-universal.controller";
@@ -77,6 +82,12 @@ import { WarehouseInventoryController } from "./modules/procurement/warehouse-in
 import { WarehouseInventoryService } from "./modules/procurement/warehouse-inventory.service";
 import { FinanceController } from "./modules/finance/finance.controller";
 import { FinanceService } from "./modules/finance/finance.service";
+import { AccountingController } from "./modules/finance/accounting.controller";
+import { AccountingService } from "./modules/finance/accounting.service";
+import { PaymentsReceivablesController } from "./modules/finance/payments-receivables.controller";
+import { PaymentsReceivablesService } from "./modules/finance/payments-receivables.service";
+import { PayablesBankingController } from "./modules/finance/payables-banking.controller";
+import { PayablesBankingService } from "./modules/finance/payables-banking.service";
 import { EntitlementService } from "./modules/saas/entitlement.service";
 import { SaasService } from "./modules/saas/saas.service";
 import { SubscriptionsController } from "./modules/saas/subscriptions.controller";
@@ -85,6 +96,10 @@ import { MobileController } from "./modules/mobile/mobile.controller";
 import { MobileService } from "./modules/mobile/mobile.service";
 import { EnterpriseController } from "./modules/enterprise/enterprise.controller";
 import { EnterpriseService } from "./modules/enterprise/enterprise.service";
+import { IfmOperationsController } from "./modules/enterprise/ifm-operations.controller";
+import { IfmOperationsService } from "./modules/enterprise/ifm-operations.service";
+import { IndustryOperationsController } from "./modules/enterprise/industry-operations.controller";
+import { IndustryOperationsService } from "./modules/enterprise/industry-operations.service";
 import { NotificationsController } from "./modules/notifications/notifications.controller";
 import { NotificationsService } from "./modules/notifications/notifications.service";
 import { FeedController } from "./modules/community/feed.controller";
@@ -101,6 +116,21 @@ import { VisitorPassService } from "./modules/security-operations/visitor-pass.s
 import { GuardPatrolService } from "./modules/security-operations/guard-patrol.service";
 import { IncidentEmergencyService } from "./modules/security-operations/incident-emergency.service";
 import { SecurityOperationsController } from "./modules/security-operations/security-operations.controller";
+import { DocumentsController } from "./modules/documents/documents.controller";
+import { DocumentsService } from "./modules/documents/documents.service";
+import { ContractsController } from "./modules/contracts/contracts.controller";
+import { ContractsService } from "./modules/contracts/contracts.service";
+import { SignaturesService } from "./modules/contracts/signatures.service";
+import { UtilitiesController } from "./modules/utilities/utilities.controller";
+import { UtilitiesService } from "./modules/utilities/utilities.service";
+import { IntegrationsController } from "./modules/integrations/integrations.controller";
+import { IntegrationsService } from "./modules/integrations/integrations.service";
+import { CommunicationController } from "./modules/intelligence/communication.controller";
+import { CommunicationService } from "./modules/intelligence/communication.service";
+import { AnalyticsController } from "./modules/intelligence/analytics.controller";
+import { AnalyticsService } from "./modules/intelligence/analytics.service";
+import { AutomationController } from "./modules/intelligence/automation.controller";
+import { AutomationService } from "./modules/intelligence/automation.service";
 
 @Module({
   imports: [
@@ -130,6 +160,7 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     KnowledgeCsatController,
     TicketsController,
     CommunityController,
+    CommunityOperationsController,
     AmenitiesController,
     SocietyBillingController,
     AssetsController,
@@ -146,16 +177,30 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     SourcingRfqController,
     WarehouseInventoryController,
     FinanceController,
+    AccountingController,
+    PaymentsReceivablesController,
+    PayablesBankingController,
     SubscriptionsController,
     SupportController,
     MobileController,
     EnterpriseController,
+    IfmOperationsController,
+    IndustryOperationsController,
     NotificationsController,
     FeedController,
     StorageController,
     SearchController,
     TasksController,
     RealtimeController,
+    DocumentsController,
+    ContractsController,
+    UtilitiesController,
+    IntegrationsController,
+    CommunicationController,
+    AnalyticsController,
+    AutomationController,
+    PlatformGovernanceController,
+    TenantSaasController,
   ],
   providers: [
     PrismaService,
@@ -182,6 +227,7 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     KnowledgeCsatService,
     TicketsService,
     CommunityService,
+    CommunityOperationsService,
     AmenitiesService,
     SocietyBillingService,
     AssetsService,
@@ -203,14 +249,28 @@ import { SecurityOperationsController } from "./modules/security-operations/secu
     SourcingRfqService,
     WarehouseInventoryService,
     FinanceService,
+    AccountingService,
+    PaymentsReceivablesService,
+    PayablesBankingService,
     SaasService,
     MobileService,
     EnterpriseService,
+    IfmOperationsService,
+    IndustryOperationsService,
     NotificationsService,
     FeedService,
     StorageService,
     SearchService,
     TasksService,
+    DocumentsService,
+    ContractsService,
+    SignaturesService,
+    UtilitiesService,
+    IntegrationsService,
+    CommunicationService,
+    AnalyticsService,
+    AutomationService,
+    PlatformGovernanceService,
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

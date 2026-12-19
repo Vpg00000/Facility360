@@ -38,6 +38,8 @@ export function WorkforceScreen({
   const [zones, setZones] = useState<Array<{ id: string; name: string; floorLabel: string }>>([]);
   const [hkTasks, setHkTasks] = useState<Array<{ id: string; zoneId: string; status: string; rejectionReason?: string | null }>>([]);
   const [rosterCount, setRosterCount] = useState<number>(0);
+  const [docUtilSummary, setDocUtilSummary] = useState<{ docsPending: number; metersActive: number }>({ docsPending: 0, metersActive: 0 });
+  const [unreadAlerts, setUnreadAlerts] = useState<number>(0);
 
   // Maintenance (technician) state
   const [checklistItems, setChecklistItems] = useState<Array<{ step: string; done: boolean }>>([]);
@@ -60,6 +62,7 @@ export function WorkforceScreen({
   const [incidentDesc, setIncidentDesc] = useState("");
   const [itemLookupCode, setItemLookupCode] = useState("");
   const [itemLookupResult, setItemLookupResult] = useState<string | null>(null);
+  const [activePermits, setActivePermits] = useState<Array<{ id: string; permitNumber: string; permitType: string; status: string }>>([]);
 
   const isSecurityExperience =
     experience === "GUARD_RECEPTION" || experience === "SUPERVISOR";
@@ -101,6 +104,18 @@ export function WorkforceScreen({
     setRosterCount(ssRes?.upcomingRoster?.length ?? 0);
     setGates(gRes);
     setShifts(sRes);
+    const ptwRes = await mobileRequest<Array<{ id: string; permitNumber: string; permitType: string; status: string }>>(
+      `/enterprise/permits?propertyId=${property.id}`,
+      { token, tenantId }
+    ).catch(() => []);
+    setActivePermits(ptwRes);
+    const [docSum, utilSum] = await Promise.all([
+      mobileRequest<{ pendingReview?: number }>("/documents/summary", { token, tenantId }).catch(() => null),
+      mobileRequest<{ meters?: number }>(`/utilities/summary?propertyId=${property.id}`, { token, tenantId }).catch(() => null),
+    ]);
+    setDocUtilSummary({ docsPending: docSum?.pendingReview ?? 0, metersActive: utilSum?.meters ?? 0 });
+    const unreadRes = await mobileRequest<{ unread?: number }>("/communication/unread-count", { token, tenantId }).catch(() => null);
+    setUnreadAlerts(unreadRes?.unread ?? 0);
     const [hRes, spRes] = await Promise.all([
       mobileRequest<{ nodes?: Array<{ id: string }>; structureNodes?: Array<{ id: string }> } | Array<{ id: string }>>(
         `/properties/universal/${property.id}/hierarchy`,
@@ -818,12 +833,20 @@ export function WorkforceScreen({
 
       <View style={styles.card}>
         <Text style={styles.title}>HR Self-Service &amp; Housekeeping Tasks</Text>
-        <Text style={styles.subtitle}>Upcoming Rostered Shifts: {rosterCount} · Assigned HK Tasks: {hkTasks.length}</Text>
+        <Text style={styles.subtitle}>Upcoming Rostered Shifts: {rosterCount} · Assigned HK Tasks: {hkTasks.length} · Permits: {activePermits.length}</Text>
+        {activePermits.slice(0, 3).map((p) => (
+          <View key={p.id} style={styles.woRow}>
+            <Text style={styles.rowText}>PTW {p.permitNumber} ({p.permitType}) — {p.status}</Text>
+          </View>
+        ))}
         {hkTasks.slice(0, 5).map((t) => (
           <View key={t.id} style={styles.woRow}>
             <Text style={styles.rowText}>{t.status}{t.rejectionReason ? ` — Rework: ${t.rejectionReason}` : ""}</Text>
           </View>
         ))}
+        <View style={styles.woRow}>
+          <Text style={styles.rowText}>Docs Pending Review: {docUtilSummary.docsPending} · Active Utility Meters: {docUtilSummary.metersActive} · Unread Alerts: {unreadAlerts}</Text>
+        </View>
       </View>
     </ScrollView>
   );

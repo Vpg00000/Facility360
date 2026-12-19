@@ -85,8 +85,12 @@ export const PERMISSIONS = {
   FINANCE_INVOICE_CREATE: "fin:invoices:create",
   FINANCE_INVOICE_APPROVE: "fin:invoices:approve",
   FINANCE_PAYMENT_RECORD: "fin:payments:create",
+  FINANCE_PAYMENT_VERIFY: "fin:payments:verify",
   FINANCE_REFUND: "fin:payments:refund",
   FINANCE_EXPORT: "fin:reports:export",
+  FINANCE_ACCOUNTS_MANAGE: "fin:accounts:manage",
+  FINANCE_JOURNAL_POST: "fin:journals:post",
+  FINANCE_BANK_MANAGE: "fin:banking:manage",
 
   // Events, Notices & Amenities
   EVENT_READ: "comm:events:read",
@@ -152,6 +156,22 @@ export const PERMISSIONS = {
   ORG_PRIVACY_MANAGE: "org:privacy:manage",
   ORG_PRIVACY_APPROVE: "org:privacy:approve",
   PLATFORM_PRIVACY_MANAGE: "platform:privacy:manage",
+
+  // Phase 17: Documents, Contracts, Signatures, Utilities & Integration Hub
+  DOCUMENTS_VIEW: "docs:documents:read",
+  DOCUMENTS_MANAGE: "docs:documents:manage",
+  DOCUMENTS_APPROVE: "docs:documents:approve",
+  DOCUMENTS_LEGAL_HOLD: "docs:legal_hold:manage",
+  CONTRACTS_VIEW: "contracts:lifecycle:read",
+  CONTRACTS_MANAGE: "contracts:lifecycle:manage",
+  CONTRACTS_APPROVE: "contracts:lifecycle:approve",
+  SIGNATURES_MANAGE: "contracts:signatures:manage",
+  UTILITIES_VIEW: "utilities:operations:read",
+  UTILITIES_MANAGE: "utilities:operations:manage",
+  UTILITIES_APPROVE: "utilities:bills:approve",
+  INTEGRATIONS_VIEW: "integrations:hub:read",
+  INTEGRATIONS_MANAGE: "integrations:hub:manage",
+  DEVELOPER_API_MANAGE: "integrations:api:manage",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -185,6 +205,10 @@ const DOMAIN_MODULE_LABELS: Record<string, string> = {
   proc: "Vendors & Procurement",
   inv: "Inventory & Stores",
   media: "Documents & Media",
+  docs: "Enterprise Document Control",
+  contracts: "Contracts & Digital Signatures",
+  utilities: "Utilities & Energy Management",
+  integrations: "Integration Hub & Developer APIs",
   notifications: "Communications & Alerts",
 };
 
@@ -204,10 +228,16 @@ const CRITICAL_CODES = new Set<string>([
   PERMISSIONS.ORG_PRIVACY_APPROVE,
   PERMISSIONS.APPROVAL_RULES_MANAGE,
   PERMISSIONS.FINANCE_INVOICE_APPROVE,
+  PERMISSIONS.FINANCE_PAYMENT_VERIFY,
   PERMISSIONS.FINANCE_REFUND,
   PERMISSIONS.FINANCE_EXPORT,
+  PERMISSIONS.FINANCE_ACCOUNTS_MANAGE,
+  PERMISSIONS.FINANCE_JOURNAL_POST,
+  PERMISSIONS.FINANCE_BANK_MANAGE,
   PERMISSIONS.EMPLOYEE_SALARY_READ,
   PERMISSIONS.PROPERTY_DELETE,
+  PERMISSIONS.DOCUMENTS_LEGAL_HOLD,
+  PERMISSIONS.DEVELOPER_API_MANAGE,
 ]);
 
 const SENSITIVE_CODES = new Set<string>([
@@ -240,6 +270,11 @@ const SENSITIVE_CODES = new Set<string>([
   PERMISSIONS.INCIDENT_CLOSE,
   PERMISSIONS.SOS_MANAGE,
   PERMISSIONS.STORAGE_ADMIN,
+  PERMISSIONS.DOCUMENTS_APPROVE,
+  PERMISSIONS.CONTRACTS_APPROVE,
+  PERMISSIONS.SIGNATURES_MANAGE,
+  PERMISSIONS.UTILITIES_APPROVE,
+  PERMISSIONS.INTEGRATIONS_MANAGE,
 ]);
 
 function formatSegment(value: string): string {
@@ -574,8 +609,12 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       PERMISSIONS.FINANCE_INVOICE_CREATE,
       PERMISSIONS.FINANCE_INVOICE_APPROVE,
       PERMISSIONS.FINANCE_PAYMENT_RECORD,
+      PERMISSIONS.FINANCE_PAYMENT_VERIFY,
       PERMISSIONS.FINANCE_REFUND,
       PERMISSIONS.FINANCE_EXPORT,
+      PERMISSIONS.FINANCE_ACCOUNTS_MANAGE,
+      PERMISSIONS.FINANCE_JOURNAL_POST,
+      PERMISSIONS.FINANCE_BANK_MANAGE,
       PERMISSIONS.PROCUREMENT_READ,
       PERMISSIONS.PROCUREMENT_APPROVE,
       PERMISSIONS.VENDOR_BANK_READ,

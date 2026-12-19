@@ -17,6 +17,7 @@ import {
 } from "./src/lib/mobile-api";
 import { CustomerScreen } from "./src/screens/CustomerScreen";
 import { WorkforceScreen } from "./src/screens/WorkforceScreen";
+import { MOBILE_THEME } from "./src/lib/theme";
 
 interface OrgSummary {
   id: string;
@@ -503,23 +504,23 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#020617" },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 14, borderBottomWidth: 1, borderBottomColor: "#1e293b" },
-  loginCard: { margin: 20, padding: 20, backgroundColor: "#0f172a", borderRadius: 14, borderWidth: 1, borderColor: "#1e293b" },
-  orgRow: { backgroundColor: "#1e293b", padding: 12, borderRadius: 8, marginBottom: 8 },
-  brand: { color: "#14b8a6", fontSize: 16, fontWeight: "800" },
-  subtitle: { color: "#94a3b8", fontSize: 12, marginTop: 2, marginBottom: 10 },
-  input: { backgroundColor: "#020617", color: "#f8fafc", borderWidth: 1, borderColor: "#334155", borderRadius: 8, padding: 12, marginBottom: 10 },
-  primaryBtn: { backgroundColor: "#0f766e", borderRadius: 8, padding: 13, alignItems: "center", marginTop: 4 },
-  logoutBtn: { backgroundColor: "#334155", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center" },
-  linkBtn: { paddingVertical: 6 },
-  linkText: { color: "#38bdf8", fontSize: 12, fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: MOBILE_THEME.colors.bg },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 14, borderBottomWidth: 1, borderBottomColor: MOBILE_THEME.colors.border },
+  loginCard: { margin: 20, padding: 20, backgroundColor: MOBILE_THEME.colors.card, borderRadius: MOBILE_THEME.radius.lg, borderWidth: 1, borderColor: MOBILE_THEME.colors.border, maxWidth: 520, alignSelf: "center", width: "92%" },
+  orgRow: { backgroundColor: MOBILE_THEME.colors.bgElevated, padding: 12, borderRadius: MOBILE_THEME.radius.sm, marginBottom: 8, minHeight: MOBILE_THEME.touchMinHeight, justifyContent: "center" },
+  brand: { color: MOBILE_THEME.colors.accent, fontSize: 16, fontWeight: "800", letterSpacing: 1.2 },
+  subtitle: { color: MOBILE_THEME.colors.textMuted, fontSize: 12, marginTop: 2, marginBottom: 10 },
+  input: { backgroundColor: MOBILE_THEME.colors.bg, color: MOBILE_THEME.colors.text, borderWidth: 1, borderColor: MOBILE_THEME.colors.border, borderRadius: MOBILE_THEME.radius.sm, padding: 12, marginBottom: 10, minHeight: MOBILE_THEME.touchMinHeight },
+  primaryBtn: { backgroundColor: MOBILE_THEME.colors.primary, borderRadius: MOBILE_THEME.radius.sm, padding: 13, alignItems: "center", justifyContent: "center", marginTop: 4, minHeight: MOBILE_THEME.touchMinHeight },
+  logoutBtn: { backgroundColor: MOBILE_THEME.colors.bgElevated, borderRadius: MOBILE_THEME.radius.sm, paddingHorizontal: 12, paddingVertical: 8, alignItems: "center", justifyContent: "center", minHeight: 38, borderWidth: 1, borderColor: MOBILE_THEME.colors.border },
+  linkBtn: { paddingVertical: 8, minHeight: 36, justifyContent: "center" },
+  linkText: { color: MOBILE_THEME.colors.accent, fontSize: 12, fontWeight: "600" },
   btnText: { color: "#ffffff", fontWeight: "700", fontSize: 13 },
   quickRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, paddingHorizontal: 4, marginTop: 10 },
-  presetChip: { backgroundColor: "#1e293b", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
-  activeChip: { backgroundColor: "#0f766e" },
-  chipText: { color: "#e2e8f0", fontSize: 12 },
-  deepLinkBanner: { backgroundColor: "#1e3a8a", padding: 8, marginHorizontal: 14, borderRadius: 8, marginTop: 8 },
+  presetChip: { backgroundColor: MOBILE_THEME.colors.bgElevated, paddingHorizontal: 12, paddingVertical: 8, borderRadius: MOBILE_THEME.radius.pill },
+  activeChip: { backgroundColor: MOBILE_THEME.colors.primary },
+  chipText: { color: MOBILE_THEME.colors.text, fontSize: 12 },
+  deepLinkBanner: { backgroundColor: MOBILE_THEME.colors.secondary, padding: 10, marginHorizontal: 14, borderRadius: MOBILE_THEME.radius.sm, marginTop: 8 },
   errorText: { color: "#fca5a5", marginBottom: 8, fontSize: 13 },
   noticeText: { color: "#6ee7b7", marginBottom: 8, fontSize: 13 },
 });

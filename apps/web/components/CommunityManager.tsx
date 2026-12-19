@@ -71,6 +71,8 @@ export function CommunityManager({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reasonModal, setReasonModal] = useState<{ eventId: string; status: string; label: string } | null>(null);
+  const [reasonInput, setReasonInput] = useState("");
 
   const [eventForm, setEventForm] = useState({
     title: "", description: "", category: "COMMUNITY", location: "",
@@ -247,8 +249,8 @@ export function CommunityManager({
                   <>
                     <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setEventStatus(ev.id, "APPROVED", "")}>Approve</button>
                     <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
-                      const reason = window.prompt("Rejection reason (shown to the organiser):") ?? "";
-                      setEventStatus(ev.id, "REJECTED", reason);
+                      setReasonInput("");
+                      setReasonModal({ eventId: ev.id, status: "REJECTED", label: "Rejection reason (shown to the organiser)" });
                     }}>Reject</button>
                   </>
                 )}
@@ -259,21 +261,44 @@ export function CommunityManager({
                   <>
                     <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEventStatus(ev.id, "COMPLETED", "")}>Mark Completed</button>
                     <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
-                      const reason = window.prompt("Cancellation reason:") ?? "";
-                      setEventStatus(ev.id, "CANCELLED", reason);
+                      setReasonInput("");
+                      setReasonModal({ eventId: ev.id, status: "CANCELLED", label: "Cancellation reason" });
                     }}>Cancel Event</button>
                   </>
                 )}
                 {ev.status === "DRAFT" && (
                   <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => {
-                    const reason = window.prompt("Cancellation reason:") ?? "";
-                    setEventStatus(ev.id, "CANCELLED", reason);
+                    setReasonInput("");
+                    setReasonModal({ eventId: ev.id, status: "CANCELLED", label: "Cancellation reason" });
                   }}>Cancel Draft</button>
                 )}
               </div>
             </div>
           ))}
         </div>
+        {reasonModal && (
+          <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)" }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{reasonModal.label}</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="input" value={reasonInput} onChange={(e) => setReasonInput(e.target.value)} placeholder="Enter reason..." />
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                disabled={busy}
+                onClick={() => {
+                  const target = reasonModal;
+                  setReasonModal(null);
+                  void setEventStatus(target.eventId, target.status, reasonInput);
+                }}
+              >
+                Confirm
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setReasonModal(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ---------- POLLS ---------- */}

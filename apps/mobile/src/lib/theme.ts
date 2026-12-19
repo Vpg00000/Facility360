@@ -1,0 +1,25 @@
+export const MOBILE_THEME = {
+  brand: {
+    name: "FACILITY360",
+    company: "Facility360 Technologies Private Limited",
+    tagline: "One Platform. Every Property. Complete Facility Management.",
+  },
+  colors: {
+    bg: "#0b1220",
+    bgElevated: "#111b2e",
+    card: "#162238",
+    border: "#25354f",
+    text: "#eef3fb",
+    textMuted: "#9bb0ca",
+    accent: "#2dd4bf",
+    accentInk: "#042f2e",
+    primary: "#0d9488",
+    secondary: "#1d4ed8",
+    danger: "#dc2626",
+    warning: "#d97706",
+    success: "#059669",
+  },
+  spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
+  radius: { sm: 6, md: 10, lg: 14, pill: 999 },
+  touchMinHeight: 44,
+} as const;
