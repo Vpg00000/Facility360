@@ -1,3 +1,5 @@
+> **RECONCILIATION & SUPERSESSION NOTE (2026-12-19):** Earlier sections of this historical report state `Frontend & Mobile (0%), Tests (0%)` while later updates claim completion. **Authoritative Reconciled Status: PARTIAL** (Database, API, Web UI `OccupancyLifecycleWorkspace.tsx`, and `prompt07-occupancy-lifecycle.e2e-spec.ts` [2/2 passed on 2026-12-19] are verified; dedicated mobile occupancy lifecycle screens and background jobs remain absent). See [`docs/audit/FACILITY360_PHASE_01_21_RECONCILIATION.md`](./audit/FACILITY360_PHASE_01_21_RECONCILIATION.md).
+
 # FACILITY360 — PROMPT 07 IMPLEMENTATION REPORT
 ## Complete Resident, Occupant, Property Owner, Tenant, Household, Family Member, Ownership, Tenancy & Occupancy Lifecycle Management
 

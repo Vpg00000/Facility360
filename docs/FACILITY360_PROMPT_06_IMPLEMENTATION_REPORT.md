@@ -1,3 +1,5 @@
+> **RECONCILIATION & SUPERSESSION NOTE (2026-12-19):** Earlier sections of this historical report state `Frontend & Mobile (0%), Tests (0%)` while Section E records the later Web UI (`PropertyUniversalWorkspace.tsx`) and `prompt06-property-universal.e2e-spec.ts` additions. **Authoritative Reconciled Status: PARTIAL** (Database, API, Web UI, and 3/3 API E2E tests pass; dedicated mobile UI and polygon geofence validation remain incomplete). See [`docs/audit/FACILITY360_PHASE_01_21_RECONCILIATION.md`](./audit/FACILITY360_PHASE_01_21_RECONCILIATION.md).
+
 # FACILITY360 — PROMPT 06 IMPLEMENTATION REPORT
 ## Universal Property Types, Property Hierarchy, Buildings, Towers, Blocks, Floors, Units, Sites, Portfolios & Complete Property Management Architecture
 

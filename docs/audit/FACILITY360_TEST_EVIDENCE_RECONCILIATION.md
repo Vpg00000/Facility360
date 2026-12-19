@@ -10,8 +10,8 @@
 
 | Workspace | Test Runner | Test Files on Disk | Total Test Cases (`it`/`test`) | Status Distinction |
 |---|---|---|---|---|
-| `apps/api/test/` | Jest (`--runInBand`) | **39** suites (5 unit `.spec.ts`, 34 `.e2e-spec.ts`) | **133** | 36 passed in prior run, 1 fixed after (`prompt05`), **2 failing** (`prompt07`, `phaseA`) |
-| `apps/web/` | Vitest (`vitest run`) | **5** test files | **29** | **Executed & Passed (29/29)** on 2026-12-19 |
+| `apps/api/test/` | Jest (`--runInBand --forceExit`) | **39** suites (5 unit `.spec.ts`, 34 `.e2e-spec.ts`) | **136** | **Executed & Passed (39/39 suites, 136/136 tests)** on 2026-12-19 |
+| `apps/web/` | Vitest (`vitest run`) | **6** test files | **33** | **Executed & Passed (6/6 files, 33/33 tests)** on 2026-12-19 |
 | `apps/mobile/` | None configured | **0** | **0** | `tsc --noEmit` only; no automated tests or EAS/simulator run |
 | `services/background-workers/` | None configured | **0** | **0** | Build & typecheck only; no automated worker test suite |
 | `services/realtime-gateway/` | None configured | **0** | **0** | Build & typecheck only; no automated WebSocket test suite |

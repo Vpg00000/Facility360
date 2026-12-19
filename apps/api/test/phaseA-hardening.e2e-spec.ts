@@ -268,9 +268,12 @@ describe("Phase A Security Hardening & Onboarding (e2e)", () => {
       .set("Authorization", `Bearer ${resident.accessToken}`)
       .set("X-Tenant-Id", tenantId)
       .expect(200);
-    const amenityId = amenitiesRes.body.data[0].id as string;
+    const activeAmenity = (amenitiesRes.body.data as Array<{ id: string; operationalStatus?: string }>).find(
+      (a) => !a.operationalStatus || a.operationalStatus === "ACTIVE"
+    );
+    const amenityId = (activeAmenity ?? amenitiesRes.body.data[0]).id as string;
 
-    const dayOffset = Math.floor(Math.random() * 60) + 30;
+    const dayOffset = 400 + Math.floor(Math.random() * 300);
     const startsAt = new Date(Date.now() + dayOffset * 86400000);
     startsAt.setUTCHours(10, 0, 0, 0);
     const endsAt = new Date(startsAt.getTime() + 2 * 3600000);

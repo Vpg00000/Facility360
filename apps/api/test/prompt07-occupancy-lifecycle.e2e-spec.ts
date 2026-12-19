@@ -45,15 +45,29 @@ describe("Master Prompt 07 - People, Ownership, Tenancy, Household & Occupancy L
       .expect(200);
     propertyId = (properties.body.data as Array<{ id: string }>)[0].id;
 
-    const firstUnit = await prisma.withTenant(tenantId, (tx) =>
+    let firstUnit = await prisma.withTenant(tenantId, (tx) =>
       tx.unit.findFirst({
         where: {
           floor: { building: { propertyId } },
           tenancies: { none: { status: { in: ["ACTIVE", "SCHEDULED", "APPROVED"] } } },
+          ownerships: { none: { isCurrent: true } },
         },
         select: { id: true },
       })
     );
+    if (!firstUnit) {
+      const floor = await prisma.withTenant(tenantId, (tx) =>
+        tx.floor.findFirst({ where: { building: { propertyId } }, select: { id: true } })
+      );
+      if (floor) {
+        firstUnit = await prisma.withTenant(tenantId, (tx) =>
+          tx.unit.create({
+            data: { tenantId, floorId: floor.id, unitNumber: `P07-${runId}`, unitType: "APARTMENT" },
+            select: { id: true },
+          })
+        );
+      }
+    }
     unitId = firstUnit?.id ?? "";
   });
 
