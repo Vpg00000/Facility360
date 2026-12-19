@@ -189,6 +189,7 @@ export function ResponsiveTable<T>({
   /** When set, the row whose rowKey matches is highlighted and given id `rec-<key>`. */
   highlightId?: string | null;
 }) {
+  const safeRows = Array.isArray(rows) ? rows : [];
   const hit = (row: T) => (highlightId && rowKey(row) === highlightId ? `rec-${highlightId}` : undefined);
   const hitClass = (row: T) => (highlightId && rowKey(row) === highlightId ? " record-hit" : "");
   return (
@@ -204,7 +205,7 @@ export function ResponsiveTable<T>({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {safeRows.map((row) => (
                 <tr key={rowKey(row)} id={hit(row)} className={hitClass(row).trim() || undefined} style={rowStyle?.(row)}>
                   {columns.map((c) => (
                     <td key={c.key}>{c.render(row)}</td>
@@ -213,7 +214,7 @@ export function ResponsiveTable<T>({
               ))}
             </tbody>
           </table>
-          {rows.length === 0 && (
+          {safeRows.length === 0 && (
             <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
               {emptyMessage}
             </div>
@@ -222,12 +223,12 @@ export function ResponsiveTable<T>({
       </div>
 
       <div className="dt-mobile">
-        {rows.length === 0 ? (
+        {safeRows.length === 0 ? (
           <div className="card" style={{ textAlign: "center", color: "var(--text-muted)", fontSize: 13, padding: 24 }}>
             {emptyMessage}
           </div>
         ) : (
-          rows.map((row) => {
+          safeRows.map((row) => {
             const primary = columns.find((c) => c.primary) ?? columns[0];
             const rest = columns.filter((c) => c.key !== primary.key);
             return (

@@ -8,9 +8,9 @@
 - Extended `packages/database/prisma/schema.prisma` with 9 new tenant-scoped models (`CommunityProfile`, `AnnouncementAcknowledgement`, `CommunityGroup`, `CommunityGroupMember`, `CommunityCommitteeMember`, `CommunityMeeting`, `CommunityLostFound`, `CommunityDocument`, `CommunityAlert`) and applied `20261219110000_phase15_community_rls` with `ENABLE` + `FORCE ROW LEVEL SECURITY`.
 
 ## B. Backend, Web & Mobile Implementation
-- **Backend:** Added [community-operations.service.ts](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/community/community-operations.service.ts) & [community-operations.controller.ts](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/community/community-operations.controller.ts); enhanced `AmenitiesService`/`AmenitiesController` with maintenance closures, booking approvals, and QR check-in.
-- **Web:** Added `/community` ([community/page.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/community/page.tsx)), [CommunityWorkspace.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/CommunityWorkspace.tsx), `PortalShell.tsx` nav link, and removed all `window.prompt()` calls from [CommunityManager.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/CommunityManager.tsx).
-- **Mobile:** Added **Community Alerts** feed to [CustomerScreen.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/mobile/src/screens/CustomerScreen.tsx).
+- **Backend:** Added [community-operations.service.ts](../apps/api/src/modules/community/community-operations.service.ts) & [community-operations.controller.ts](../apps/api/src/modules/community/community-operations.controller.ts); enhanced `AmenitiesService`/`AmenitiesController` with maintenance closures, booking approvals, and QR check-in.
+- **Web:** Added `/community` ([community/page.tsx](../apps/web/app/community/page.tsx)), [CommunityWorkspace.tsx](../apps/web/components/CommunityWorkspace.tsx), `PortalShell.tsx` nav link, and removed all `window.prompt()` calls from [CommunityManager.tsx](../apps/web/components/CommunityManager.tsx).
+- **Mobile:** Added **Community Alerts** feed to [CustomerScreen.tsx](../apps/mobile/src/screens/CustomerScreen.tsx).
 
 ## C. Verification Results
 | Check | Scope | Outcome |

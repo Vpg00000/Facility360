@@ -1,0 +1,42 @@
+# FACILITY360 — Master Capability and Readiness Matrix
+
+**Product:** FACILITY360 (*One Platform. Every Property. Complete Facility Management.*)  
+**Company:** Facility360 Technologies Private Limited  
+**First Operational Customer Tenant:** Universal Venguard Group (UVG) — independent customer organisation, never hardcoded as platform owner.  
+**Audit Baseline:** `main` (`63d86128adec60ad075a278bced34d755f633a8b`)
+
+---
+
+## 1. Scope Separation
+
+- **Platform Level (Facility360 Technologies Pvt. Ltd.):** SaaS plans, entitlements, tenant onboarding/KYC, coupons, feature flags, platform support, backup/DR governance (`platform`, `saas`, `audit` modules; `/super-admin`).
+- **Customer Organisation Level (e.g., UVG or any independent SaaS customer):** Multi-property portfolio, business units, branches, departments, RBAC/ABAC, procurement, finance ledger, HRMS, IFM client contracts (`/org-admin`, `/finance`, `/procurement`, `/hrms`, `/enterprise`).
+- **Property / Site Level:** Buildings, towers, floors, units/spaces, occupants, visitors/gate, helpdesk, CMMS work orders, assets, utilities, community (`/property-admin`, `/portal`, `/workforce`, `/assets`, `/community`, `/utilities`, `/documents`).
+
+---
+
+## 2. Unified Module Capability Matrix
+
+| Module | Database & Migrations | API Module(s) | Web UI | Mobile UI | Workers / Realtime | Tests | External Services | Limitations | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| **Organisation & SaaS Tenancy** | `Organisation`, `TenantDomain`, `20261218000000_prompt02_*` | `organisations` | `/register`, `/org-admin`, `/onboarding-status`, `OrgSettingsHierarchyPanel` | SDK tenant context | N/A | `prompt02-multitenancy.e2e-spec.ts` (5), `tenancy.test.ts` (2) | SMTP, DNS/TLS | Local SMTP & custom domain TLS unconfigured | **IMPLEMENTED AND TESTED** |
+| **Authentication & Security** | `User`, `UserSession`, `OtpChallenge`, `20261219000000_prompt03_*` | `auth` | `/login`, `/activate-account`, `/forgot-password`, `/reset-password`, `/verify-*`, `/settings` | `mobile-sdk` auth | Redis `rt:revoked:*` | `prompt03-authentication.e2e-spec.ts` (4), `auth-routing.test.ts` (2) | SMTP / SMS OTP | Live OTP delivery requires provider creds | **IMPLEMENTED AND TESTED** |
+| **Roles & Permissions** | `Role`, `Permission`, `Delegation`, `20261220000000_prompt04_*` | `auth/authorization`, `packages/permissions` | `RbacManagementPanel` | Role routing | N/A | `prompt04-rbac-abac.e2e-spec.ts` (3) | N/A | 38 roles / 105 permissions seeded | **IMPLEMENTED AND TESTED** |
+| **Database Security & RLS** | 358/360 tables `ENABLE`+`FORCE RLS`, `20261221000000_prompt05_*`, `20261219133000_phase21_*` | `withTenantContext`, `withPlatformContext` | N/A | N/A | `facility360_worker` | `prompt05-database-security.e2e-spec.ts` (7), `db:verify-rls` | PostgreSQL 17 | 2 intentional exceptions (`users`, `_TicketAgentMessages`) | **VERIFIED** |
+| **Property Hierarchy** | `Property`, `PropertyStructureNode`, `PropertySpace`, `20261222000000_prompt06_*` | `properties` | `PropertyUniversalWorkspace`, `/property-admin` | Absent | N/A | `prompt06-property-universal.e2e-spec.ts` (3) | N/A | Mobile screens & polygon geofence validation absent | **PARTIAL** |
+| **Residents & Occupancy** | `Person`, `Ownership`, `Tenancy`, `Household`, `20261223000000_prompt07_*` | `occupancy`, `occupants` | `OccupancyLifecycleWorkspace`, `/portal` | `CustomerScreen` (basic) | Absent | `prompt07-occupancy-lifecycle.e2e-spec.ts` (2 — **FAILED**) | N/A | `prompt07` E2E failing; mobile lifecycle absent | **PARTIAL** |
+| **Visitor & Security Ops** | `Visitor`, `GuardShift`, `PatrolRoute`, `20261224000000_prompt08_*` | `visitors`, `security-operations`, `operations-security` | `SecurityControlRoomPanel`, `/workforce` | `CustomerScreen`, `WorkforceScreen` | Redis SOS/gate fan-out | `prompt08-security-operations.e2e-spec.ts` (5) | SMS/Push | Live ANPR/hardware & push creds unconfigured | **IMPLEMENTED AND TESTED** |
+| **Helpdesk & SLA** | `Ticket`, `SlaPolicy`, `KnowledgeArticle`, `20261218000000_prompt09_*` | `tickets`, `complaints` | `HelpdeskWorkspace` | Basic support | Outbox hooks | `prompt09-tickets.e2e-spec.ts` (3) | Email/SMS/WhatsApp | External alert delivery `CONFIGURATION REQUIRED` | **IMPLEMENTED AND TESTED** |
+| **CMMS & Maintenance** | `WorkOrder`, `MaintenancePlan`, `20261225000000_prompt10_*` | `work-orders`, `housekeeping` | `MaintenanceWorkspace`, `/property-admin` | `WorkforceScreen` | PM sweep in `background-workers` | `prompt10-maintenance-cmms.e2e-spec.ts` (10) | BMS/IoT | No live sensor/BMS feed | **IMPLEMENTED AND TESTED** |
+| **Assets** | `Asset`, `AssetWarranty`, `AssetAmc`, `20261226000000_prompt11_*` | `assets` | `/assets` | QR scan hook | N/A | `prompt11-assets.e2e-spec.ts` (1) | N/A | Physical QR/RFID hardware untested | **IMPLEMENTED AND TESTED** |
+| **Workforce & HRMS** | `Employee`, `Shift`, `LeaveRequest`, `20261227000000_*`, `20261228000000_*` | `workforce` | `/hrms`, `/workforce` | `WorkforceScreen` | N/A | `prompt12-workforce-hrms.e2e-spec.ts` (1) | Biometric, Payroll | Biometric & external payroll `CONFIGURATION REQUIRED` | **IMPLEMENTED AND TESTED** |
+| **Procurement & Inventory** | `Vendor`, `PurchaseOrder`, `Warehouse`, `20261219033000_prompt13_*` | `procurement` | `/procurement`, `ProcurementWorkspace` | Absent | N/A | `prompt13-procurement.e2e-spec.ts` (1) | N/A | Mobile procurement UI absent | **IMPLEMENTED AND TESTED** |
+| **Finance & Accounting** | `LedgerAccount`, `JournalEntry`, `Invoice`, `20261219103000_phase14_*` | `finance`, `society-billing`, `packages/billing` | `/finance`, `FinanceWorkspace`, `OrgErpTabs` | Payment summary | Billing/dunning jobs | `prompt14-finance.e2e-spec.ts` (1), `billing-gst.spec.ts` (3) | Razorpay | Live Razorpay keys `CONFIGURATION REQUIRED` | **PARTIAL** |
+| **Community** | `FeedPost`, `CommunityEvent`, `Poll`, `Amenity`, `20261219110000_phase15_*` | `community`, `amenities` | `/community`, `Community*` | `CustomerScreen` | N/A | `prompt15-*` (1), `community-feed` (14) | Razorpay (paid events) | Paid bookings depend on live Razorpay | **IMPLEMENTED AND TESTED** |
+| **Enterprise IFM** | `IfmContract`, `WorkplaceSpace`, `20261219113000_phase16_*` | `enterprise`, `workplace` | `/enterprise`, `EnterpriseWorkspace` | `WorkforceScreen` (permits) | N/A | `prompt16-enterprise.e2e-spec.ts` (1) | N/A | Specialized industry feeds not connected | **IMPLEMENTED AND TESTED** |
+| **Documents & Contracts** | `Document`, `Contract`, `SignatureRequest`, `20261219120000_phase17_*` | `documents`, `contracts`, `storage` | `/documents`, `DocumentsContractsWorkspace` | Absent | N/A | `prompt17-*` (1), `storage.e2e-spec.ts` (4) | S3/R2, eSign, OCR | Prod S3, eSign & OCR `CONFIGURATION REQUIRED` | **PARTIAL** |
+| **Utilities & Integrations** | `UtilityMeter`, `UtilityBill`, `WebhookEndpoint`, `20261219120000_phase17_*` | `utilities`, `integrations` | `/utilities`, `UtilitiesIntegrationsWorkspace` | Absent | Outbox delivery | `prompt17-*` (1) | Utility/ERP webhooks | External webhook targets `CONFIGURATION REQUIRED` | **PARTIAL** |
+| **Notifications, Search, BI & Automation** | `Notification`, `ReportDefinition`, `WorkflowRule`, `20261219123000_phase18_*` | `notifications`, `realtime`, `search`, `intelligence`, `tasks` | `/intelligence`, `IntelligenceWorkspace`, `SearchDialog`, `TaskCentre` | Push hook | `realtime-gateway`, `background-workers` | `prompt18-*` (1), `search-security` (10), `workflow-rules` (11), `SearchDialog.test.ts` (7) | SMTP, SMS, WhatsApp, FCM | Provider credentials `CONFIGURATION REQUIRED`; no worker/WS unit tests | **PARTIAL** |
+| **Platform Super Admin** | `SubscriptionPlan`, `FeatureFlag`, `20261219130000_phase19_*` | `platform`, `saas`, `audit` | `/super-admin`, `PlatformGovernancePanel`, `PlatformReviewPanel`, `DpdpAdminPanel` | N/A | Usage metering | `prompt19-*` (1), `entitlement-engine.spec.ts` (3) | Payment gateway | Live SaaS billing gateway `CONFIGURATION REQUIRED` | **IMPLEMENTED AND TESTED** |
+| **Mobile App** | Offline sync tables | `mobile`, `packages/mobile-sdk` | N/A | `CustomerScreen.tsx`, `WorkforceScreen.tsx` | Expo push hooks | `mobile-sdk.spec.ts` (4); 0 app tests | Expo / FCM / APNs | Only `tsc --noEmit` run; no EAS/simulator/device test | **PARTIAL** |
+| **Cloud & CI/CD Ops** | N/A | N/A | N/A | N/A | Dockerfiles, K8s, Terraform, CI | CI failed on `s3mock` | AWS / S3 / RDS / Redis | Infra unprovisioned; backup restore & load untested | **BLOCKED / UNTESTED** |

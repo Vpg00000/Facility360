@@ -1,7 +1,7 @@
 # FACILITY360 — Multi-Factor Authentication (MFA) Implementation
 
 **Product:** FACILITY360  
-**Modules:** [`apps/api/src/modules/auth/totp.util.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/totp.util.ts), [`apps/api/src/modules/auth/auth.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/auth.service.ts), [`apps/web/app/settings/page.tsx`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/settings/page.tsx)
+**Modules:** [`apps/api/src/modules/auth/totp.util.ts`](../apps/api/src/modules/auth/totp.util.ts), [`apps/api/src/modules/auth/auth.service.ts`](../apps/api/src/modules/auth/auth.service.ts), [`apps/web/app/settings/page.tsx`](../apps/web/app/settings/page.tsx)
 
 ---
 

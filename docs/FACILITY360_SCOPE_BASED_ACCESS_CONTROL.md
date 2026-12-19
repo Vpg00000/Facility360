@@ -1,6 +1,6 @@
 # FACILITY360 — Scope-Based Access Control (SBAC)
 
-**Modules:** `AuthorizationService` ([`authorization.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/authorization.service.ts)), [`scope.helper.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/scope.helper.ts)
+**Modules:** `AuthorizationService` ([`authorization.service.ts`](../apps/api/src/modules/auth/authorization.service.ts)), [`scope.helper.ts`](../apps/api/src/common/scope.helper.ts)
 
 ---
 

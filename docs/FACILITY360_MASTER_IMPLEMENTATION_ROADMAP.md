@@ -1,3 +1,9 @@
+> **HISTORICAL / SUPERSEDED NOTICE (2026-12-19):** This document was created after Prompt 01 (baseline commit `294df6d3`) as an initial remediation plan. Actual Phases 02–21 were executed under a different phase numbering (for example, Phase 14 in this file planned Lease/Committee/House Pack, whereas actual Phase 14 implemented Finance & Accounting).  
+> **Use the canonical roadmap instead:** [`docs/FACILITY360_MASTER_PRODUCT_AND_IMPLEMENTATION_ROADMAP.md`](./FACILITY360_MASTER_PRODUCT_AND_IMPLEMENTATION_ROADMAP.md).  
+> *Original text below is preserved strictly for historical traceability.*
+
+---
+
 # FACILITY360 — Master Implementation Roadmap (21 Sequential Prompts)
 
 **Audit Baseline:** Branch `main` (`origin/main`), Commit `294df6d3ab69b4a0fb5d9b6f5692537d5d744bba`  

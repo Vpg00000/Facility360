@@ -26,40 +26,40 @@
 
 ## C. Database Changes
 
-- **Schema ([`packages/database/prisma/schema.prisma`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/prisma/schema.prisma)):**
+- **Schema ([`packages/database/prisma/schema.prisma`](../packages/database/prisma/schema.prisma)):**
   - Expanded `ScopeType` (`BRANCH`, `PORTFOLIO`, `SITE`, `BUILDING`, `BLOCK`, `FLOOR`, `TEAM`, `ASSIGNED_RESOURCE`).
   - Added `PermissionSensitivity` enum (`NORMAL`, `SENSITIVE`, `CRITICAL`).
   - Extended `Role`, `Permission`, and `UserRoleAssignment` (`validFrom`, `validUntil`, `revokedAt`, `revokedBy`, `revocationReason`, `isActive`, `approvalLimitInr`).
   - Added `PermissionDelegation` (`permission_delegations`) and `ApprovalAuthorityRule` (`approval_authority_rules`).
-- **Migration ([`20261220000000_prompt04_rbac_abac_delegations_approvals/migration.sql`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/prisma/migrations/20261220000000_prompt04_rbac_abac_delegations_approvals/migration.sql)):** Applied cleanly (`24` migrations total), with `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` + `tenant_isolation_policy` on both new tables and `facility360_app` grants re-applied via `scripts/rls-role.sql`.
-- **Seed ([`packages/database/prisma/seed.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/prisma/seed.ts)):** Idempotently upserted all **105** metadata-enriched permissions across **14** modules and all **38** `SYSTEM_ROLE_DEFINITIONS`.
+- **Migration ([`20261220000000_prompt04_rbac_abac_delegations_approvals/migration.sql`](../packages/database/prisma/migrations/20261220000000_prompt04_rbac_abac_delegations_approvals/migration.sql)):** Applied cleanly (`24` migrations total), with `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` + `tenant_isolation_policy` on both new tables and `facility360_app` grants re-applied via `scripts/rls-role.sql`.
+- **Seed ([`packages/database/prisma/seed.ts`](../packages/database/prisma/seed.ts)):** Idempotently upserted all **105** metadata-enriched permissions across **14** modules and all **38** `SYSTEM_ROLE_DEFINITIONS`.
 
 ---
 
 ## D. Backend Implementation
 
-- [`AuthorizationService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/authorization.service.ts): Hierarchical scope resolver, Redis epoch snapshot cache (`permctx` + `permver`), ABAC `evaluateAccess`, SoD + amount-tier `checkApprovalAuthority`, `getUserAccessOverview`, and anti-escalation validator `assertCallerCanDelegateRoleOrPermissions`.
-- [`JwtAuthGuard`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/guards/jwt-auth.guard.ts) & [`scope.helper.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/scope.helper.ts): Integrated `AuthorizationService` cleanly and added `assertUnitAccess`, `assertDepartmentAccess`, and `buildingScopeWhere`.
-- [`RbacController`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/organisations/rbac.controller.ts), [`RbacService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/organisations/rbac.service.ts) & [`OrganisationsService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/organisations/organisations.service.ts): Custom role edit/clone/deactivate, immutable system role protection, member scope update/revoke, User Access Overview, time-bound delegations CRUD, approval rules CRUD, and live policy evaluator.
+- [`AuthorizationService`](../apps/api/src/modules/auth/authorization.service.ts): Hierarchical scope resolver, Redis epoch snapshot cache (`permctx` + `permver`), ABAC `evaluateAccess`, SoD + amount-tier `checkApprovalAuthority`, `getUserAccessOverview`, and anti-escalation validator `assertCallerCanDelegateRoleOrPermissions`.
+- [`JwtAuthGuard`](../apps/api/src/common/guards/jwt-auth.guard.ts) & [`scope.helper.ts`](../apps/api/src/common/scope.helper.ts): Integrated `AuthorizationService` cleanly and added `assertUnitAccess`, `assertDepartmentAccess`, and `buildingScopeWhere`.
+- [`RbacController`](../apps/api/src/modules/organisations/rbac.controller.ts), [`RbacService`](../apps/api/src/modules/organisations/rbac.service.ts) & [`OrganisationsService`](../apps/api/src/modules/organisations/organisations.service.ts): Custom role edit/clone/deactivate, immutable system role protection, member scope update/revoke, User Access Overview, time-bound delegations CRUD, approval rules CRUD, and live policy evaluator.
 - **Module Scope & Approval Hardening:** Remediated `OccupantsService`, `WorkforceService`, `WorkOrdersService`, `SearchService`, `AmenitiesService`, `OperationsSecurityService`, `WorkplaceService`, `ProcurementService`, `FinanceService`, `PlatformService`/`PlatformController` (`GET /platform/roles` + cache invalidation), and `RealtimeController`.
 
 ---
 
 ## E. Frontend Implementation
 
-- [`RbacManagementPanel.tsx`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/RbacManagementPanel.tsx) mounted in [`apps/web/app/org-admin/page.tsx`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/org-admin/page.tsx):
+- [`RbacManagementPanel.tsx`](../apps/web/components/RbacManagementPanel.tsx) mounted in [`apps/web/app/org-admin/page.tsx`](../apps/web/app/org-admin/page.tsx):
   - Searchable/filterable Role Catalogue (System & Custom roles, user counts, permission counts).
   - Custom Role Builder / Editor & Clone workflow with 13-module Permission Matrix (`CRITICAL` / `SENSITIVE` classification badges).
   - Member Role & Hierarchical Scope Assignment + User Access Overview + Revocation.
   - Time-Bound Permission Delegations Console & Configurable Approval Authority + ABAC Decision Evaluator.
-- [`auth-routing.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/lib/auth-routing.ts): Updated role-to-portal routing coverage cleanly.
+- [`auth-routing.ts`](../apps/web/lib/auth-routing.ts): Updated role-to-portal routing coverage cleanly.
 
 ---
 
 ## F. Mobile Implementation
 
-- [`packages/mobile-sdk/src/index.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/mobile-sdk/src/index.ts): Expanded `resolveMobileExperience` for `SECURITY_SUPERVISOR`, `CONTRACTOR`, `DRIVER`, and specialist roles.
-- [`apps/api/src/modules/mobile/mobile.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/mobile/mobile.service.ts): Exposed live `permissions`, `allowedPropertyIds`, and `isAssignedResourceOnly` in `/mobile/bootstrap`; offline batch processing (`processSyncBatch`) enforces server-side permission and tenant scope revalidation per action.
+- [`packages/mobile-sdk/src/index.ts`](../packages/mobile-sdk/src/index.ts): Expanded `resolveMobileExperience` for `SECURITY_SUPERVISOR`, `CONTRACTOR`, `DRIVER`, and specialist roles.
+- [`apps/api/src/modules/mobile/mobile.service.ts`](../apps/api/src/modules/mobile/mobile.service.ts): Exposed live `permissions`, `allowedPropertyIds`, and `isAssignedResourceOnly` in `/mobile/bootstrap`; offline batch processing (`processSyncBatch`) enforces server-side permission and tenant scope revalidation per action.
 
 ---
 
@@ -77,7 +77,7 @@
 
 ## H. Security Attack Scenarios Verified
 
-Documented in detail in [`FACILITY360_AUTHORIZATION_SECURITY_TESTS.md`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/docs/FACILITY360_AUTHORIZATION_SECURITY_TESTS.md): platform vs tenant boundary rejection, auditor mutation denial, immutable system role protection, `ORG_OWNER` escalation block, non-owner granting unheld permission block, resident unit isolation (`UNIT` scope + zero neighbour search leaks), department isolation (`DEPT_HEAD`), technician WO reassignment lock, time-bound delegation expiry/revocation Redis invalidation, Segregation of Duties (`SEGREGATION_OF_DUTIES_VIOLATION`), and INR approval ceiling enforcement (`APPROVAL_AUTHORITY_DENIED`).
+Documented in detail in [`FACILITY360_AUTHORIZATION_SECURITY_TESTS.md`](FACILITY360_AUTHORIZATION_SECURITY_TESTS.md): platform vs tenant boundary rejection, auditor mutation denial, immutable system role protection, `ORG_OWNER` escalation block, non-owner granting unheld permission block, resident unit isolation (`UNIT` scope + zero neighbour search leaks), department isolation (`DEPT_HEAD`), technician WO reassignment lock, time-bound delegation expiry/revocation Redis invalidation, Segregation of Duties (`SEGREGATION_OF_DUTIES_VIOLATION`), and INR approval ceiling enforcement (`APPROVAL_AUTHORITY_DENIED`).
 
 ---
 

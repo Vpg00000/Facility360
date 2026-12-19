@@ -29,7 +29,7 @@
   `notification_templates`, `notification_outbox_events`, `notification_devices`, `notification_consents`, `search_history`, `report_definitions`, `report_schedules`, `report_executions`, `dashboard_configs`, `workflow_automations`, `workflow_automation_executions`, `workflow_automation_approvals`.
 
 ## 4. Web, Mobile & Background Workers
-- **Web:** [/intelligence](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/intelligence/page.tsx) ([IntelligenceWorkspace.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/IntelligenceWorkspace.tsx)), nav link in `PortalShell.tsx`.
+- **Web:** [/intelligence](../apps/web/app/intelligence/page.tsx) ([IntelligenceWorkspace.tsx](../apps/web/components/IntelligenceWorkspace.tsx)), nav link in `PortalShell.tsx`.
 - **Mobile:** `apps/mobile/src/screens/WorkforceScreen.tsx` displays unread alert counts from `/communication/unread-count`.
 - **Background Workers:** `services/background-workers/src/main.ts` includes `intelligenceScheduleQueue` / `intelligenceScheduleWorker`.
 

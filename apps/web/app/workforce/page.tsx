@@ -89,7 +89,7 @@ export default function WorkforcePage() {
       const [sh, att, wos, zn, sos, gRes, secShRes, rtRes, emRes, delRes, hoRes] = await Promise.all([
         apiRequest<typeof shifts>("/workforce/shifts", { token, tenantId }).catch(() => []),
         apiRequest<typeof attendance>("/workforce/attendance", { token, tenantId }).catch(() => []),
-        canReadWo ? apiRequest<typeof workOrders>("/work-orders", { token, tenantId }).catch(() => []) : Promise.resolve([]),
+        canReadWo ? apiRequest<{ items: typeof workOrders; total: number } | typeof workOrders>("/work-orders", { token, tenantId }).catch(() => []) : Promise.resolve([]),
         canReadHk ? apiRequest<typeof zones>("/housekeeping/zones", { token, tenantId }).catch(() => []) : Promise.resolve([]),
         apiRequest<typeof sosEvents>("/operations-security/sos", { token, tenantId }).catch(() => []),
         apiRequest<typeof secGates>(`/security/gates${propQ}`, { token, tenantId }).catch(() => []),
@@ -101,7 +101,7 @@ export default function WorkforcePage() {
       ]);
       setShifts(sh);
       setAttendance(att);
-      setWorkOrders(wos);
+      setWorkOrders(Array.isArray(wos) ? wos : wos?.items ?? []);
       setZones(zn);
       setSosEvents(sos);
       setSecGates(gRes);

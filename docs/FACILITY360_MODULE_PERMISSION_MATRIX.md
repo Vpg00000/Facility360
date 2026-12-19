@@ -1,6 +1,6 @@
 # FACILITY360 — Module Permission Matrix
 
-**Authoritative Catalogue:** [`packages/permissions/src/index.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/permissions/src/index.ts) (`38` system roles, `105` permissions)
+**Authoritative Catalogue:** [`packages/permissions/src/index.ts`](../packages/permissions/src/index.ts) (`38` system roles, `105` permissions)
 
 ---
 

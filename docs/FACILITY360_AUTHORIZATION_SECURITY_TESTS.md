@@ -1,7 +1,7 @@
 # FACILITY360 — Authorization & Security Verification Report
 
-**Test Suite:** [`apps/api/test/prompt04-rbac-abac.e2e-spec.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/test/prompt04-rbac-abac.e2e-spec.ts)  
-**Web Routing Tests:** [`apps/web/lib/auth-routing.test.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/lib/auth-routing.test.ts)  
+**Test Suite:** [`apps/api/test/prompt04-rbac-abac.e2e-spec.ts`](../apps/api/test/prompt04-rbac-abac.e2e-spec.ts)  
+**Web Routing Tests:** [`apps/web/lib/auth-routing.test.ts`](../apps/web/lib/auth-routing.test.ts)  
 **Regression Suites:** Full 24 API Jest suites (`97/97` passed) + 5 Web Vitest suites (`29/29` passed)
 
 ---
@@ -28,4 +28,4 @@
 
 ## 2. Search Service Defect Found & Remediated During Testing
 
-During initial execution of `prompt04-rbac-abac.e2e-spec.ts`, Resident 204's search for `"Guest205Secret"` returned Resident 205's visitor name and phone number because `SearchService` included `PERMISSIONS.VISITOR_APPROVE` (granted to residents to approve *their own* gate guests) inside `canSeeAllVisitors`. Removing `PERMISSIONS.VISITOR_APPROVE` from `canSeeAllVisitors` in [`search.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/search/search.service.ts) resolved the leak cleanly and all unit/neighbour assertions passed afterward.
+During initial execution of `prompt04-rbac-abac.e2e-spec.ts`, Resident 204's search for `"Guest205Secret"` returned Resident 205's visitor name and phone number because `SearchService` included `PERMISSIONS.VISITOR_APPROVE` (granted to residents to approve *their own* gate guests) inside `canSeeAllVisitors`. Removing `PERMISSIONS.VISITOR_APPROVE` from `canSeeAllVisitors` in [`search.service.ts`](../apps/api/src/modules/search/search.service.ts) resolved the leak cleanly and all unit/neighbour assertions passed afterward.

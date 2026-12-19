@@ -14,7 +14,7 @@
 - **UVG Independence:** Universal Venguard Group (`slug = "uvg"`) is provisioned via seed data identically to any other commercial tenant (such as `slug = "horizon"` or self-registered customers). Zero application routes, defaults, or guards hardcode UVG.
 
 ### ADR-02-02: Trusted Server-Side Tenant Context Derivation
-Tenant identity is derived strictly on the server inside [`JwtAuthGuard`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/guards/jwt-auth.guard.ts):
+Tenant identity is derived strictly on the server inside [`JwtAuthGuard`](../apps/api/src/common/guards/jwt-auth.guard.ts):
 1. **Host Header Resolution:** If the HTTP `Host` header is a registered tenant domain (`uvg.360facility.com` or verified active custom domain), `TenantDomainService.resolveHost()` resolves `hostTenantId`. Malformed hosts (`INVALID_HOST_HEADER`), unknown domains (`UNKNOWN_TENANT_HOST`), or unverified/disabled domains (`UNVERIFIED_TENANT_DOMAIN`) are rejected with `400`/`403`.
 2. **Header Mismatch Prevention:** If a caller supplies `X-Tenant-Id` alongside a resolved tenant host and they differ, `JwtAuthGuard` rejects the request with `403 TENANT_HOST_MISMATCH`.
 3. **Session Persistence & Validation:** Every JWT embeds `sid` (`UserSession.id`). `JwtAuthGuard` verifies the session exists, is not revoked (`revokedAt IS NULL`), and is unexpired, then uses `session.activeTenantId` when `X-Tenant-Id` is omitted.
@@ -60,4 +60,4 @@ All 100+ tenant-owned tables use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVE
 - `business_units`, `organisation_branches`, `organisation_departments`, `organisation_kyc_documents`, `organisation_lifecycle_events`
 - `tenant_domains` (supports `tenant_id IS NULL` solely when `domain_type = 'PLATFORM'`).
 
-Non-superuser PostgreSQL role enforcement is provided via [`rls-role.sql`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/scripts/rls-role.sql) (`facility360_app` with `NOSUPERUSER NOBYPASSRLS`).
+Non-superuser PostgreSQL role enforcement is provided via [`rls-role.sql`](../packages/database/scripts/rls-role.sql) (`facility360_app` with `NOSUPERUSER NOBYPASSRLS`).

@@ -14,7 +14,7 @@
 
 ## C. Backend, Web, Mobile & Worker Implementation
 - **Modular Backend (`apps/api/src/modules/procurement/`):** `VendorOperationsService/Controller`, `SourcingRfqService/Controller`, `WarehouseInventoryService/Controller` (preserving all existing `ProcurementService/Controller` routes).
-- **Web Workspace (`apps/web`):** Added `/procurement` ([procurement/page.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/procurement/page.tsx)) and [ProcurementWorkspace.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/ProcurementWorkspace.tsx) with 5 operational tabs, zero `window.prompt()`, and navigation link in `PortalShell.tsx`.
+- **Web Workspace (`apps/web`):** Added `/procurement` ([procurement/page.tsx](../apps/web/app/procurement/page.tsx)) and [ProcurementWorkspace.tsx](../apps/web/components/ProcurementWorkspace.tsx) with 5 operational tabs, zero `window.prompt()`, and navigation link in `PortalShell.tsx`.
 - **Mobile (`apps/mobile/src/screens/WorkforceScreen.tsx`):** Added Storekeeper Inventory SKU/Barcode lookup card.
 - **Background Workers (`services/background-workers/src/main.ts`):** Added `facility360-procurement-alerts` hourly batch expiry sweep.
 

@@ -10,7 +10,7 @@
 ## 2. Infrastructure & CI/CD
 - **CI/CD:** Audited `.github/workflows/ci.yml` (PostgreSQL 17, Redis 7, S3Mock, RLS verification, typecheck, builds, tests).
 - **Docker:** Audited `infra/docker/{api,web,realtime,workers}.Dockerfile` (multi-stage `node:22-alpine`, non-root `f360`, healthchecks).
-- **IaC:** Created Terraform S3 private storage blueprint in [main.tf](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/infra/terraform/main.tf) and [variables.tf](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/infra/terraform/variables.tf).
+- **IaC:** Created Terraform S3 private storage blueprint in [main.tf](../infra/terraform/main.tf) and [variables.tf](../infra/terraform/variables.tf).
 
 ## 3. Exact Build & Test Summary
 - `pnpm typecheck`: **12/12 passed**

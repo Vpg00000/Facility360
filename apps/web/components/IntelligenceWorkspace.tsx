@@ -66,7 +66,7 @@ export function IntelligenceWorkspace({ activeSection }: { activeSection: string
         apiRequest<any>("/analytics/overview", { token, tenantId }).catch(() => null),
         apiRequest<any>("/analytics/maintenance-assets", { token, tenantId }).catch(() => null),
         apiRequest<any[]>("/communication/channels", { token, tenantId }).catch(() => []),
-        apiRequest<any[]>("/notifications", { token, tenantId }).catch(() => []),
+        apiRequest<{ items: any[]; unreadCount?: number } | any[]>("/notifications", { token, tenantId }).catch(() => []),
         apiRequest<any>("/communication/unread-count", { token, tenantId }).catch(() => ({ unread: 0 })),
         apiRequest<any[]>("/communication/templates", { token, tenantId }).catch(() => []),
         apiRequest<any[]>("/communication/delivery-history", { token, tenantId }).catch(() => []),
@@ -79,7 +79,7 @@ export function IntelligenceWorkspace({ activeSection }: { activeSection: string
       setOverview(ov);
       setMaintStats(ms);
       setChannels(ch ?? []);
-      setInbox(inb ?? []);
+      setInbox(Array.isArray(inb) ? inb : inb?.items ?? []);
       setUnreadCount(uc?.unread ?? 0);
       setTemplates(tpls ?? []);
       setDeliveries(dels ?? []);

@@ -20,7 +20,7 @@ Key outcomes:
 
 ## Section B — Architecture & Separation of Concerns
 
-Authentication logic was refactored out of a single monolithic service into clear modules inside [`apps/api/src/modules/auth/`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth):
+Authentication logic was refactored out of a single monolithic service into clear modules inside [`apps/api/src/modules/auth/`](../apps/api/src/modules/auth):
 - `password-policy.util.ts` — Argon2id (`64 MiB`, `t=3`, `p=1`), `needsPasswordRehash`, weak-password blocklist, identifier normalisation.
 - `totp.util.ts` — RFC 6238 TOTP & AES-256-GCM secret encryption.
 - `auth-notifications.service.ts` — Honest SMTP/SMS dispatch adapter (`QUEUED` vs `SKIPPED_UNCONFIGURED`, non-prod preview only).

@@ -2,7 +2,7 @@
 
 **Product:** FACILITY360 (`360facility.com`)  
 **Company:** Facility360 Technologies Private Limited  
-**Source of Truth:** [`packages/permissions/src/index.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/permissions/src/index.ts), `roles` table (`packages/database/prisma/schema.prisma`)
+**Source of Truth:** [`packages/permissions/src/index.ts`](../packages/permissions/src/index.ts), `roles` table (`packages/database/prisma/schema.prisma`)
 
 ---
 

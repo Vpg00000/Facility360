@@ -24,7 +24,7 @@
 - **5 Platform-Level Tables:** `subscription_coupons`, `platform_feature_flags`, `platform_incidents`, `platform_maintenance_windows`, `platform_backup_records`.
 
 ## 4. Super Admin Frontend
-- Added [PlatformGovernancePanel.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/PlatformGovernancePanel.tsx) as the **Governance, Revenue & Support** tab in [page.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/super-admin/page.tsx).
+- Added [PlatformGovernancePanel.tsx](../apps/web/components/PlatformGovernancePanel.tsx) as the **Governance, Revenue & Support** tab in [page.tsx](../apps/web/app/super-admin/page.tsx).
 
 ## 5. Verification & Build Outcomes
 - `pnpm --filter @facility360/api test -- test/prompt19-platform-saas-governance.e2e-spec.ts`: **1 passed, 1 total**

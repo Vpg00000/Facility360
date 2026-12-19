@@ -1,7 +1,7 @@
 # FACILITY360 — Approval Authority Matrix & Segregation of Duties
 
 **Database Model:** `ApprovalAuthorityRule` (`approval_authority_rules`), `UserRoleAssignment.approvalLimitInr`  
-**Enforcement Engine:** `AuthorizationService.checkApprovalAuthority` ([`authorization.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/authorization.service.ts))
+**Enforcement Engine:** `AuthorizationService.checkApprovalAuthority` ([`authorization.service.ts`](../apps/api/src/modules/auth/authorization.service.ts))
 
 ---
 

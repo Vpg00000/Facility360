@@ -1,7 +1,7 @@
 # FACILITY360 — Role Assignment & Temporary Delegation
 
-**Backend:** [`OrganisationsService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/organisations/organisations.service.ts), [`RbacService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/organisations/rbac.service.ts)  
-**Frontend:** [`RbacManagementPanel.tsx`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/RbacManagementPanel.tsx)
+**Backend:** [`OrganisationsService`](../apps/api/src/modules/organisations/organisations.service.ts), [`RbacService`](../apps/api/src/modules/organisations/rbac.service.ts)  
+**Frontend:** [`RbacManagementPanel.tsx`](../apps/web/components/RbacManagementPanel.tsx)
 
 ---
 

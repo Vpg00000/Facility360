@@ -1,7 +1,7 @@
 # FACILITY360 — Password & Recovery Security
 
 **Product:** FACILITY360  
-**Module:** [`apps/api/src/modules/auth/password-policy.util.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/password-policy.util.ts), [`apps/api/src/modules/auth/token-verification.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/token-verification.service.ts)
+**Module:** [`apps/api/src/modules/auth/password-policy.util.ts`](../apps/api/src/modules/auth/password-policy.util.ts), [`apps/api/src/modules/auth/token-verification.service.ts`](../apps/api/src/modules/auth/token-verification.service.ts)
 
 ---
 

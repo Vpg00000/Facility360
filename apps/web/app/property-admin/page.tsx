@@ -163,8 +163,8 @@ export default function PropertyAdminPage() {
         guard("Amenities", apiRequest<typeof amenities>(`/amenities${q}`, { token, tenantId }), []),
         guard("Amenity Bookings", apiRequest<typeof amenityBookings>("/amenities/bookings", { token, tenantId }), []),
         guard("Notices", apiRequest<typeof notices>(`/community/notices${q}`, { token, tenantId }), []),
-        hasPerm("ops:work_orders:read") ? guard("Work Orders", apiRequest<typeof workOrders>(`/work-orders${q}`, { token, tenantId }), []) : Promise.resolve([]),
-        hasPerm("ops:work_orders:read") ? guard("PM Schedules", apiRequest<typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("ops:work_orders:read") ? guard("Work Orders", apiRequest<{ items: typeof workOrders; total: number } | typeof workOrders>(`/work-orders${q}`, { token, tenantId }), []) : Promise.resolve([]),
+        hasPerm("ops:work_orders:read") ? guard("PM Schedules", apiRequest<{ items: typeof pmSchedules; total: number } | typeof pmSchedules>(`/work-orders/pm/schedules${q}`, { token, tenantId }), []) : Promise.resolve([]),
         hasPerm("ops:assets:read") ? guard("Assets", apiRequest<{ items: typeof assets; total: number }>(`/assets${q}`, { token, tenantId }), { items: [] as typeof assets, total: 0 }) : Promise.resolve({ items: [] as typeof assets, total: 0 }),
         hasPerm("ops:housekeeping:read") ? guard("Housekeeping", apiRequest<typeof hkZones>(`/housekeeping/zones${q}`, { token, tenantId }), []) : Promise.resolve([]),
         hasPerm("hr:workforce:read") ? guard("Employees", apiRequest<typeof employees>("/workforce/employees", { token, tenantId }), []) : Promise.resolve([]),
@@ -182,8 +182,8 @@ export default function PropertyAdminPage() {
       setAmenities(amRes);
       setAmenityBookings(abRes);
       setNotices(notRes);
-      setWorkOrders(woRes);
-      setPmSchedules(pmRes);
+      setWorkOrders(Array.isArray(woRes) ? woRes : woRes?.items ?? []);
+      setPmSchedules(Array.isArray(pmRes) ? pmRes : pmRes?.items ?? []);
       setAssets(astRes.items);
       setHkZones(hkRes);
       setEmployees(empRes);

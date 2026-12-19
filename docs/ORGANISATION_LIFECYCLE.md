@@ -55,7 +55,7 @@ DRAFT / PENDING_VERIFICATION ──► UNDER_REVIEW ──► ACTION_REQUIRED (r
 ```
 
 ### Runtime Access Enforcement
-[`JwtAuthGuard`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/guards/jwt-auth.guard.ts) blocks restricted organisations (`SUSPENDED`, `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `EXPIRED`, `CLOSURE_REQUESTED`, `CANCELLED`, `REJECTED`, `CLOSED`) on all standard operational routes even when `X-Tenant-Id` is omitted.
+[`JwtAuthGuard`](../apps/api/src/common/guards/jwt-auth.guard.ts) blocks restricted organisations (`SUSPENDED`, `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ACTION_REQUIRED`, `EXPIRED`, `CLOSURE_REQUESTED`, `CANCELLED`, `REJECTED`, `CLOSED`) on all standard operational routes even when `X-Tenant-Id` is omitted.
 
 Only explicitly decorated `@AllowRestrictedTenant()` routes remain accessible according to state:
 - `/auth/me`, `/auth/logout`, `/auth/switch-organisation`, `/auth/mfa/*`
@@ -63,13 +63,13 @@ Only explicitly decorated `@AllowRestrictedTenant()` routes remain accessible ac
 - `/storage/presign`, `/storage/confirm` (enabling KYC uploads before verification completes)
 - `/subscriptions/current`, `/subscriptions/checkout`, `/subscriptions/verify-payment` (enabling overdue invoice resolution).
 
-Every state transition writes a permanent [`OrganisationLifecycleEvent`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/prisma/schema.prisma) row (`fromStatus`, `toStatus`, `actorId`, `reason`, `referenceCode`) and `AuditLog`.
+Every state transition writes a permanent [`OrganisationLifecycleEvent`](../packages/database/prisma/schema.prisma) row (`fromStatus`, `toStatus`, `actorId`, `reason`, `referenceCode`) and `AuditLog`.
 
 ---
 
 ## 4. KYC Document Vault Security
 
-1. Files are uploaded via S3 presigned PUT URLs (`ORG_KYC_DOCUMENT` category, max 25 MB; JPEG, PNG, WebP, PDF only — active SVG/HTML/JS/EXE blocked) and magic-byte verified on `POST /storage/confirm` in [`StorageService`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/storage/storage.service.ts).
+1. Files are uploaded via S3 presigned PUT URLs (`ORG_KYC_DOCUMENT` category, max 25 MB; JPEG, PNG, WebP, PDF only — active SVG/HTML/JS/EXE blocked) and magic-byte verified on `POST /storage/confirm` in [`StorageService`](../apps/api/src/modules/storage/storage.service.ts).
 2. `POST /api/v1/organisations/kyc-documents` verifies `MediaAttachment` belongs to the caller's `tenantId` (`isConfirmed: true`).
 3. No public URLs are stored. Both Organisation Admins (`GET /organisations/kyc-documents/:docId/download`) and Platform Reviewers (`GET /platform/kyc-documents/:docId/download`) receive 300-second short-lived signed URLs, and every view logs `KYC_DOCUMENT_VIEWED` / `PLATFORM_KYC_DOCUMENT_VIEWED` in `audit_logs`.
 4. Platform reviewers record per-document decisions (`APPROVED`, `ACTION_REQUIRED`, `REJECTED`) with notes via `POST /api/v1/platform/kyc-documents/:docId/review`.

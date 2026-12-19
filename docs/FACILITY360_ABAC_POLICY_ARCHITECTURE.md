@@ -1,6 +1,6 @@
 # FACILITY360 — ABAC Policy Architecture
 
-**Engine:** `AuthorizationService.evaluateAccess` & `AuthorizationService.checkApprovalAuthority` ([`authorization.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/authorization.service.ts))
+**Engine:** `AuthorizationService.evaluateAccess` & `AuthorizationService.checkApprovalAuthority` ([`authorization.service.ts`](../apps/api/src/modules/auth/authorization.service.ts))
 
 ---
 

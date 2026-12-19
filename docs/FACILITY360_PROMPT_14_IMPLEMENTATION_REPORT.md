@@ -10,8 +10,8 @@
 
 ## B. Backend, Web, Mobile & Security Fixes
 - **Backend (`apps/api/src/modules/finance/`):** Added `AccountingService/Controller`, `PaymentsReceivablesService/Controller`, and `PayablesBankingService/Controller` while preserving all existing `FinanceService/Controller` routes.
-- **Security Fixes:** Removed the remaining 3 `window.prompt()` fake payment reference inputs in [portal/page.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/portal/page.tsx) and routed manual declarations to `POST /finance/payments/manual-declare` (`PENDING`, SoD-enforced).
-- **Web (`apps/web`):** Added `/finance` ([finance/page.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/app/finance/page.tsx)), [FinanceWorkspace.tsx](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/web/components/FinanceWorkspace.tsx), and `PortalShell.tsx` navigation link.
+- **Security Fixes:** Removed the remaining 3 `window.prompt()` fake payment reference inputs in [portal/page.tsx](../apps/web/app/portal/page.tsx) and routed manual declarations to `POST /finance/payments/manual-declare` (`PENDING`, SoD-enforced).
+- **Web (`apps/web`):** Added `/finance` ([finance/page.tsx](../apps/web/app/finance/page.tsx)), [FinanceWorkspace.tsx](../apps/web/components/FinanceWorkspace.tsx), and `PortalShell.tsx` navigation link.
 - **Mobile (`apps/mobile/src/screens/CustomerScreen.tsx`):** Added **My Payment Receipts** view consuming `/finance/receipts`.
 
 ## C. Verification Results

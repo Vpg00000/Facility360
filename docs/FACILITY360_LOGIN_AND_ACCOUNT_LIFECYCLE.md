@@ -35,7 +35,7 @@ User `status` is strictly separated from `Organisation.status` and `Organisation
 
 ## 3. Account Activation Flow (Workforce, Occupants, Invitations)
 
-Previously, workforce and occupant provisioning generated inaccessible random passwords and marked accounts `ACTIVE`. Both [`WorkforceService.createEmployee`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/workforce/workforce.service.ts) and [`OccupantsService.createOccupant`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/occupants/occupants.service.ts) now follow the secure onboarding lifecycle:
+Previously, workforce and occupant provisioning generated inaccessible random passwords and marked accounts `ACTIVE`. Both [`WorkforceService.createEmployee`](../apps/api/src/modules/workforce/workforce.service.ts) and [`OccupantsService.createOccupant`](../apps/api/src/modules/occupants/occupants.service.ts) now follow the secure onboarding lifecycle:
 
 1. **Provisioning:** If no existing `User` matches `emailNormalized` / `phoneNormalized`, a new `User` is created with `status = PENDING_ACTIVATION` (and `emailVerified = false`).
 2. **Existing Users:** If a matching identity already exists, no duplicate `User` is created; membership/role/scope assignment is linked cleanly to the existing identity.

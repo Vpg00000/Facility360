@@ -1,7 +1,7 @@
 # FACILITY360 — Session & Token Security
 
 **Product:** FACILITY360  
-**Modules:** [`apps/api/src/modules/auth/session-security.service.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/modules/auth/session-security.service.ts), [`apps/api/src/common/guards/jwt-auth.guard.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/common/guards/jwt-auth.guard.ts), [`services/realtime-gateway/src/main.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/services/realtime-gateway/src/main.ts)
+**Modules:** [`apps/api/src/modules/auth/session-security.service.ts`](../apps/api/src/modules/auth/session-security.service.ts), [`apps/api/src/common/guards/jwt-auth.guard.ts`](../apps/api/src/common/guards/jwt-auth.guard.ts), [`services/realtime-gateway/src/main.ts`](../services/realtime-gateway/src/main.ts)
 
 ---
 
@@ -49,4 +49,4 @@ Each login creates a `UserSession` root with a UUID `familyId` (`UserSession.fam
   - `POST /api/v1/auth/sessions/revoke-other` — signs out all active sessions except the current `sid`.
   - `POST /api/v1/auth/logout` — revokes current session, publishes Redis revocation, and clears `f360_at`, `f360_rt`, `f360_csrf` cookies.
   - `POST /api/v1/auth/logout-all` — revokes every active session belonging to the user + clears cookies.
-- **Realtime Gateway Enforcement ([`services/realtime-gateway/src/main.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/services/realtime-gateway/src/main.ts)):** Socket.IO handshake accepts either `Authorization`/`auth.token` OR `f360_at` from the Cookie header, verifies `issuer` & `audience`, checks Redis `rt:revoked:sid:<sid>`, listens to Redis `facility360:session:revoked` pub/sub to disconnect active sockets immediately upon logout/revocation/suspension, and re-verifies `isRevoked(sid)` inside `subscribe:property`.
+- **Realtime Gateway Enforcement ([`services/realtime-gateway/src/main.ts`](../services/realtime-gateway/src/main.ts)):** Socket.IO handshake accepts either `Authorization`/`auth.token` OR `f360_at` from the Cookie header, verifies `issuer` & `audience`, checks Redis `rt:revoked:sid:<sid>`, listens to Redis `facility360:session:revoked` pub/sub to disconnect active sockets immediately upon logout/revocation/suspension, and re-verifies `isRevoked(sid)` inside `subscribe:property`.

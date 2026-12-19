@@ -2,7 +2,7 @@
 
 ## 1. Versioned REST API Standards (`/api/v1/*`)
 
-- **Base URL:** `/api/v1` (configured globally in [apps/api/src/main.ts](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/apps/api/src/main.ts)).
+- **Base URL:** `/api/v1` (configured globally in [apps/api/src/main.ts](../../apps/api/src/main.ts)).
 - **OpenAPI / Swagger:** Auto-generated at `/api/v1/docs` (disabled or auth-protected in production).
 - **Server-Derived Tenant Context:** Clients pass `X-Tenant-Id` / `X-Property-Id` only as a *context selector*; the server validates `organisation_members` and `access_scopes` for the authenticated `req.user.id` and **never** trusts arbitrary tenant IDs from request bodies or query strings.
 - **Standard Response Envelope:**

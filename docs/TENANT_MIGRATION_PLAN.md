@@ -22,7 +22,7 @@ Includes:
    - Backfill subdomains for any existing pre-Prompt-02 organisations not covered by seed (`<slug>.<APP_BASE_DOMAIN>`).
 
 ### Step B: Non-Superuser Application DB Role (`facility360_app`)
-1. Review [`rls-role.sql`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/database/scripts/rls-role.sql).
+1. Review [`rls-role.sql`](../packages/database/scripts/rls-role.sql).
 2. Replace `'facility360_app_change_in_prod'` with a Secrets Manager credential and execute via PostgreSQL admin:
    `psql "$ADMIN_DATABASE_URL" -f packages/database/scripts/rls-role.sql`
 3. Verify output returns `rolsuper = false` AND `rolbypassrls = false`.

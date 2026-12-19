@@ -1,6 +1,6 @@
 # FACILITY360 — Master Permission Catalogue
 
-**Source of Truth:** `PERMISSIONS` & `PERMISSION_CATALOGUE` in [`packages/permissions/src/index.ts`](file:///Users/venkateshprasadgupta/Documents/UV%20Group/application/Facility360/packages/permissions/src/index.ts), `permissions` table in PostgreSQL
+**Source of Truth:** `PERMISSIONS` & `PERMISSION_CATALOGUE` in [`packages/permissions/src/index.ts`](../packages/permissions/src/index.ts), `permissions` table in PostgreSQL
 
 ---
 
