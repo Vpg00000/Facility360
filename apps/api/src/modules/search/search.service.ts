@@ -368,23 +368,31 @@ export class SearchService {
       }));
     });
 
-    await run("document", "Documents", PERMISSIONS.MEDIA_READ, async (tx) => {
-      const canSeeRestricted = has(PERMISSIONS.STORAGE_ADMIN);
-      const rows = await tx.documentRecord.findMany({
-        where: {
-          tenantId,
-          ...(canSeeRestricted ? {} : { securityClassification: { not: "RESTRICTED" } }),
-          OR: [{ title: contains }, { documentNumber: contains }, { fileName: contains }],
-        },
-        take: MAX_PER_GROUP,
-        orderBy: [{ updatedAt: "desc" }],
+    if (
+      has(PERMISSIONS.DOCUMENTS_VIEW) ||
+      has(PERMISSIONS.DOCUMENTS_MANAGE) ||
+      has(PERMISSIONS.STORAGE_ADMIN) ||
+      has(PERMISSIONS.PROPERTY_DOCS_MANAGE)
+    ) {
+      await run("document", "Documents", PERMISSIONS.DOCUMENTS_VIEW, async (tx) => {
+        const canSeeRestricted = has(PERMISSIONS.STORAGE_ADMIN);
+        const rows = await tx.documentRecord.findMany({
+          where: {
+            tenantId,
+            ...propFilter,
+            ...(canSeeRestricted ? {} : { securityClassification: { not: "RESTRICTED" } }),
+            OR: [{ title: contains }, { documentNumber: contains }, { fileName: contains }],
+          },
+          take: MAX_PER_GROUP,
+          orderBy: [{ updatedAt: "desc" }],
+        });
+        return rows.map((d) => ({
+          id: d.id,
+          title: `${d.documentNumber} — ${d.title}`,
+          subtitle: `${d.categoryCode} · v${d.currentVersion} · ${d.status}`,
+        }));
       });
-      return rows.map((d) => ({
-        id: d.id,
-        title: `${d.documentNumber} — ${d.title}`,
-        subtitle: `${d.categoryCode} · v${d.currentVersion} · ${d.status}`,
-      }));
-    });
+    }
 
     await run("contract", "Contracts", PERMISSIONS.ORG_CONTRACTS_READ, async (tx) => {
       const rows = await tx.contractLifecycle.findMany({
@@ -402,38 +410,54 @@ export class SearchService {
       }));
     });
 
-    await run("utility_meter", "Utility Meters", PERMISSIONS.PROPERTY_READ, async (tx) => {
-      const rows = await tx.utilityMeter.findMany({
-        where: {
-          tenantId,
-          ...propFilter,
-          OR: [{ meterCode: contains }, { utilityCategory: contains }],
-        },
-        take: MAX_PER_GROUP,
-        orderBy: [{ meterCode: "asc" }],
+    if (
+      has(PERMISSIONS.UTILITIES_VIEW) ||
+      has(PERMISSIONS.UTILITIES_MANAGE) ||
+      has(PERMISSIONS.PROPERTY_UPDATE) ||
+      has(PERMISSIONS.ORG_PROFILE_READ)
+    ) {
+      await run("utility_meter", "Utility Meters", PERMISSIONS.PROPERTY_READ, async (tx) => {
+        const rows = await tx.utilityMeter.findMany({
+          where: {
+            tenantId,
+            ...propFilter,
+            OR: [{ meterCode: contains }, { utilityCategory: contains }],
+          },
+          take: MAX_PER_GROUP,
+          orderBy: [{ meterCode: "asc" }],
+        });
+        return rows.map((m) => ({
+          id: m.id,
+          title: `${m.meterCode} (${m.utilityCategory})`,
+          subtitle: `${m.meterType} · ${m.unitOfMeasure} · ${m.status}`,
+        }));
       });
-      return rows.map((m) => ({
-        id: m.id,
-        title: `${m.meterCode} (${m.utilityCategory})`,
-        subtitle: `${m.meterType} · ${m.unitOfMeasure} · ${m.status}`,
-      }));
-    });
+    }
 
-    await run("report", "Saved Reports", PERMISSIONS.FINANCE_VIEW, async (tx) => {
-      const rows = await tx.reportDefinition.findMany({
-        where: {
-          tenantId,
-          OR: [{ name: contains }, { dataSource: contains }],
-        },
-        take: MAX_PER_GROUP,
-        orderBy: [{ updatedAt: "desc" }],
+    if (
+      has(PERMISSIONS.FINANCE_INVOICE_CREATE) ||
+      has(PERMISSIONS.FINANCE_EXPORT) ||
+      has(PERMISSIONS.ORG_PROFILE_READ)
+    ) {
+      await run("report", "Saved Reports", PERMISSIONS.FINANCE_VIEW, async (tx) => {
+        const rows = await tx.reportDefinition.findMany({
+          where: {
+            tenantId,
+            AND: [
+              { OR: [{ ownerId: ctx.userId }, { isShared: true }] },
+              { OR: [{ name: contains }, { dataSource: contains }] },
+            ],
+          },
+          take: MAX_PER_GROUP,
+          orderBy: [{ updatedAt: "desc" }],
+        });
+        return rows.map((r) => ({
+          id: r.id,
+          title: r.name,
+          subtitle: `${r.dataSource} · ${r.chartType}`,
+        }));
       });
-      return rows.map((r) => ({
-        id: r.id,
-        title: r.name,
-        subtitle: `${r.dataSource} · ${r.chartType}`,
-      }));
-    });
+    }
 
     const totalCount = groups.reduce((acc, g) => acc + g.items.length, 0);
     await this.prisma

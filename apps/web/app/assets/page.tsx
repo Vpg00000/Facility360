@@ -14,6 +14,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PortalGuard, hasAnyPerm } from "../../components/PortalGuard";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 
 const NAV: NavItem[] = [
@@ -111,14 +112,14 @@ export default function AssetsWorkspacePage() {
       router.replace("/login");
       return;
     }
-    if (token && tenantId) void loadAll();
+    if (token && tenantId && me && hasAnyPerm(me, ["ops:assets:read", "ops:assets:manage"])) void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, token, tenantId]);
+  }, [loading, token, tenantId, me]);
 
   useEffect(() => {
-    if (token && tenantId && selectedId) void loadDetail(selectedId);
+    if (token && tenantId && selectedId && me && hasAnyPerm(me, ["ops:assets:read", "ops:assets:manage"])) void loadDetail(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, token, tenantId]);
+  }, [selectedId, token, tenantId, me]);
 
   const runAction = async (fn: () => Promise<unknown>, okMsg: string) => {
     setError(null);
@@ -133,7 +134,19 @@ export default function AssetsWorkspacePage() {
     }
   };
 
-  if (loading) return <PageLoader label="Loading Enterprise Asset Management…" />;
+  if (loading || !me) return <PageLoader label="Loading Enterprise Asset Management…" />;
+
+  if (!hasAnyPerm(me, ["ops:assets:read", "ops:assets:manage"])) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={["ops:assets:read", "ops:assets:manage"]}
+        title="Asset Management Restricted"
+        description="The Enterprise Asset Management console requires asset read or management permissions."
+      >
+        <div />
+      </PortalGuard>
+    );
+  }
 
   return (
     <PortalShell

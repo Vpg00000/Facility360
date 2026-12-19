@@ -71,12 +71,23 @@ import {
   WalkInDecisionInput,
   walkInDecisionSchema,
 } from "@facility360/validation";
-import { CurrentUser, Public, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, Public, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { GuardPatrolService } from "./guard-patrol.service";
 import { IncidentEmergencyService } from "./incident-emergency.service";
 import { VisitorPassService } from "./visitor-pass.service";
+
+const SECURITY_STAFF_PERMS = [
+  PERMISSIONS.SECURITY_GATE_MANAGE,
+  PERMISSIONS.SECURITY_ROSTER_MANAGE,
+  PERMISSIONS.SECURITY_ACCESS_MANAGE,
+  PERMISSIONS.SECURITY_POLICY_MANAGE,
+  PERMISSIONS.SECURITY_REPORTS_READ,
+  PERMISSIONS.SECURITY_PATROL,
+  PERMISSIONS.VISITOR_CHECKIN,
+  PERMISSIONS.INCIDENT_READ,
+] as const;
 
 const completePatrolSchema = z.object({ notes: z.string().max(1000).optional() });
 const ackHandoverSchema = z.object({ reviewNotes: z.string().max(1000).optional() });
@@ -93,7 +104,7 @@ export class SecurityOperationsController {
 
   // ── DASHBOARD, POLICIES & REPORTS ─────────────────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("control-room/dashboard")
   async getControlRoomDashboard(
     @CurrentUser() user: ServerAuthContext,
@@ -113,7 +124,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("policies")
   async getPolicy(
     @CurrentUser() user: ServerAuthContext,
@@ -294,7 +305,7 @@ export class SecurityOperationsController {
 
   // ── GATES, STATIONS & VEHICLES ────────────────────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("gates")
   async listGates(
     @CurrentUser() user: ServerAuthContext,
@@ -325,7 +336,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("stations")
   async listStations(
     @CurrentUser() user: ServerAuthContext,
@@ -377,7 +388,7 @@ export class SecurityOperationsController {
 
   // ── GUARDS, SHIFTS, HANDOVERS & PATROL ROUTES ─────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("guards/profiles")
   async listGuardProfiles(
     @CurrentUser() user: ServerAuthContext,
@@ -397,7 +408,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("shifts")
   async listShifts(
     @CurrentUser() user: ServerAuthContext,
@@ -437,7 +448,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("handovers")
   async listHandovers(
     @CurrentUser() user: ServerAuthContext,
@@ -468,7 +479,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("patrols")
   async listPatrols(
     @CurrentUser() user: ServerAuthContext,
@@ -521,7 +532,7 @@ export class SecurityOperationsController {
 
   // ── ACCESS CONTROL DEVICES, RESTRICTED AREAS & WEBHOOKS ───────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("devices")
   async listDevices(
     @CurrentUser() user: ServerAuthContext,
@@ -552,7 +563,7 @@ export class SecurityOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...SECURITY_STAFF_PERMS)
   @Get("restricted-areas")
   async listRestrictedAreas(
     @CurrentUser() user: ServerAuthContext,

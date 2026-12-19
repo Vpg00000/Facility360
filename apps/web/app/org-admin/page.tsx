@@ -37,6 +37,7 @@ import { RbacManagementPanel } from "../../components/RbacManagementPanel";
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { ORG_ADMIN_ACCESS_PERMS, PortalGuard, hasAnyPerm } from "../../components/PortalGuard";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 
 interface OrgDetails {
@@ -277,10 +278,10 @@ export default function OrgAdminPage() {
   useEffect(() => {
     if (!loading && !token) {
       router.push("/login");
-    } else if (token && tenantId) {
+    } else if (token && tenantId && me && hasAnyPerm(me, ORG_ADMIN_ACCESS_PERMS)) {
       void loadAll();
     }
-  }, [loading, token, tenantId]);
+  }, [loading, token, tenantId, me]);
 
   // Deep link to a property: open its structure explorer automatically.
   useEffect(() => {
@@ -412,6 +413,18 @@ export default function OrgAdminPage() {
 
   if (loading || !me) {
     return <PageLoader label="Loading Organisation Workspace…" />;
+  }
+
+  if (!hasAnyPerm(me, ORG_ADMIN_ACCESS_PERMS)) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={ORG_ADMIN_ACCESS_PERMS}
+        title="Organisation Admin Portal Restricted"
+        description="This workspace is restricted to organisation owners, directors, and administrators."
+      >
+        <div />
+      </PortalGuard>
+    );
   }
 
   const k = dashboard?.kpis;
@@ -662,7 +675,12 @@ export default function OrgAdminPage() {
             {selectedTree ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div style={{ fontSize: 12, color: "var(--accent)" }}>
-                  Hierarchy: {selectedTree.hierarchyConfig?.map((n) => n.label).join(" → ")}
+                  Hierarchy:{" "}
+                  {Array.isArray(selectedTree.hierarchyConfig)
+                    ? selectedTree.hierarchyConfig.map((n) => n.label).join(" → ")
+                    : Array.isArray((selectedTree.hierarchyConfig as { levels?: string[] } | undefined)?.levels)
+                    ? (selectedTree.hierarchyConfig as { levels: string[] }).levels.join(" → ")
+                    : "Standard"}
                 </div>
 
                 {selectedTree.buildings.map((b) => (

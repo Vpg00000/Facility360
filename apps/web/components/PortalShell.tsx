@@ -10,6 +10,17 @@ import { useToast } from "./Toast";
 import { GlobalSearch } from "./SearchDialog";
 import { formatIstDate } from "../lib/i18n";
 import { useSession } from "../lib/session";
+import {
+  COMMUNITY_OPS_ACCESS_PERMS,
+  DOCUMENTS_ACCESS_PERMS,
+  ENTERPRISE_IFM_ACCESS_PERMS,
+  FINANCE_OPS_ACCESS_PERMS,
+  INTELLIGENCE_ACCESS_PERMS,
+  PROCUREMENT_ACCESS_PERMS,
+  UTILITIES_ACCESS_PERMS,
+  canViewOnboardingStatus,
+  hasAnyPerm,
+} from "./PortalGuard";
 
 export interface NavItem {
   id: string;
@@ -212,47 +223,37 @@ export function PortalShell({
           <div style={{ fontSize: 11, color: "var(--text-muted)", padding: "2px 8px 10px" }}>
             {me?.roles.join(", ") || t("authenticated")}
           </div>
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("property:properties:read")) && (
+          {hasAnyPerm(me, ENTERPRISE_IFM_ACCESS_PERMS) && (
             <Link href="/enterprise" className="nav-item">
               <span>Enterprise IFM</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("media:uploads:read") ||
-            me?.permissions?.includes("docs:documents:read")) && (
+          {hasAnyPerm(me, DOCUMENTS_ACCESS_PERMS) && (
             <Link href="/documents" className="nav-item">
               <span>Documents &amp; Contracts</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("property:properties:read") ||
-            me?.permissions?.includes("utilities:operations:read")) && (
+          {hasAnyPerm(me, UTILITIES_ACCESS_PERMS) && (
             <Link href="/utilities" className="nav-item">
               <span>Utilities &amp; Integrations</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("property:properties:read")) && (
+          {hasAnyPerm(me, INTELLIGENCE_ACCESS_PERMS) && (
             <Link href="/intelligence" className="nav-item">
               <span>BI, Search &amp; Automation</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("comm:notices:read")) && (
+          {hasAnyPerm(me, COMMUNITY_OPS_ACCESS_PERMS) && (
             <Link href="/community" className="nav-item">
               <span>Community Hub</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("fin:ledger:view_financial")) && (
+          {hasAnyPerm(me, FINANCE_OPS_ACCESS_PERMS) && (
             <Link href="/finance" className="nav-item">
               <span>Finance &amp; Accounting</span>
             </Link>
           )}
-          {(me?.user.isPlatformUser ||
-            me?.permissions?.includes("proc:orders:read") ||
-            me?.permissions?.includes("inv:stock:read")) && (
+          {hasAnyPerm(me, PROCUREMENT_ACCESS_PERMS) && (
             <Link href="/procurement" className="nav-item">
               <span>Procurement &amp; Inventory</span>
             </Link>
@@ -307,9 +308,11 @@ export function PortalShell({
                     </option>
                   ))}
                 </select>
-                <Link href="/onboarding-status" className="btn btn-sm" title="Onboarding & KYC Status">
-                  Status
-                </Link>
+                {canViewOnboardingStatus(me) && (
+                  <Link href="/onboarding-status" className="btn btn-sm" title="Onboarding & KYC Status">
+                    Status
+                  </Link>
+                )}
               </div>
             ) : null}
           </div>
@@ -430,9 +433,11 @@ export function PortalShell({
                     ? "Operational features are suspended until resolved or subscription is renewed."
                     : "Complete KYC document upload and await platform approval to unlock full operations."}
                 </span>
-                <Link href="/onboarding-status" className="btn btn-sm btn-primary">
-                  Open Onboarding &amp; KYC Status
-                </Link>
+                {canViewOnboardingStatus(me) && (
+                  <Link href="/onboarding-status" className="btn btn-sm btn-primary">
+                    Open Onboarding &amp; KYC Status
+                  </Link>
+                )}
               </div>
             )}
           {children}

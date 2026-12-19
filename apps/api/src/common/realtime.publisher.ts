@@ -25,6 +25,7 @@ const REVOKED_KEY_PREFIX = "rt:revoked:";
 export class RealtimePublisher implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimePublisher.name);
   private client: Redis | null = null;
+  private destroyed = false;
   private connecting: Promise<Redis | null> | null = null;
   private reconnectAttempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
@@ -68,6 +69,7 @@ export class RealtimePublisher implements OnModuleDestroy {
   }
 
   private connect(): Promise<Redis | null> {
+    if (this.destroyed) return Promise.resolve(null);
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       try {
@@ -113,6 +115,7 @@ export class RealtimePublisher implements OnModuleDestroy {
   }
 
   private scheduleReconnect() {
+    if (this.destroyed) return;
     if (this.client) {
       const old = this.client;
       this.client = null;
@@ -141,6 +144,7 @@ export class RealtimePublisher implements OnModuleDestroy {
   }
 
   publish(event: RealtimeEvent): void {
+    if (this.destroyed) return;
     const client = this.client ?? null;
     if (!client || !this.connected) {
       void this.connect().then((c) => {
@@ -197,7 +201,11 @@ export class RealtimePublisher implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.destroyed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.client) {
       await this.client.quit().catch(() => undefined);
       this.client = null;

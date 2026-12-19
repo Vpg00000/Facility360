@@ -30,10 +30,17 @@ import {
   upsertOnboardingDraftSchema,
   UpsertOnboardingDraftInput,
 } from "@facility360/validation";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { PropertyUniversalService } from "./property-universal.service";
+
+const PROPERTY_ADMIN_READ_PERMS = [
+  PERMISSIONS.PROPERTY_CREATE,
+  PERMISSIONS.PROPERTY_UPDATE,
+  PERMISSIONS.PROPERTY_STRUCTURE_MANAGE,
+  PERMISSIONS.ORG_PROFILE_READ,
+] as const;
 
 @ApiTags("Universal Property Architecture")
 @ApiBearerAuth()
@@ -199,7 +206,7 @@ export class PropertyUniversalController {
 
   // ── 5. PERSISTENT PROPERTY ONBOARDING DRAFTS ──────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...PROPERTY_ADMIN_READ_PERMS)
   @Get("onboarding/drafts")
   async listOnboardingDrafts(@CurrentUser() user: ServerAuthContext) {
     const data = await this.propertyUniversalService.listOnboardingDrafts(user);
@@ -218,7 +225,7 @@ export class PropertyUniversalController {
 
   // ── 6. CONTROLLED BULK CSV IMPORT ──────────────────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...PROPERTY_ADMIN_READ_PERMS)
   @Get("import/template/:importType")
   async getImportCsvTemplate(
     @Param("importType") importType: string,
@@ -228,7 +235,7 @@ export class PropertyUniversalController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...PROPERTY_ADMIN_READ_PERMS)
   @Get("import/jobs")
   async listImportJobs(@CurrentUser() user: ServerAuthContext) {
     const data = await this.propertyUniversalService.listImportJobs(user);

@@ -5,9 +5,10 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { hasAllPermissions } from "@facility360/permissions";
+import { hasAllPermissions, hasAnyPermission } from "@facility360/permissions";
 import {
   IS_PUBLIC_KEY,
+  REQUIRED_ANY_PERMISSIONS_KEY,
   REQUIRED_PERMISSIONS_KEY,
   REQUIRE_PLATFORM_USER_KEY,
 } from "../decorators";
@@ -55,6 +56,23 @@ export class TenantPermissionGuard implements CanActivate {
         code: "INSUFFICIENT_PERMISSIONS",
         message: "You do not have the required permissions for this operation",
         details: { requiredPermissions },
+      });
+    }
+
+    const requiredAnyPermissions =
+      this.reflector.getAllAndOverride<string[]>(REQUIRED_ANY_PERMISSIONS_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? [];
+
+    if (
+      requiredAnyPermissions.length > 0 &&
+      !hasAnyPermission(authContext.permissions, requiredAnyPermissions)
+    ) {
+      throw new ForbiddenException({
+        code: "INSUFFICIENT_PERMISSIONS",
+        message: "You do not have the required permissions for this operation",
+        details: { requiredAnyPermissions },
       });
     }
 

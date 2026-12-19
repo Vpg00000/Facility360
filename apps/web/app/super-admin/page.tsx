@@ -17,6 +17,7 @@ import { PlatformGovernancePanel } from "../../components/PlatformGovernancePane
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { resolvePostLoginRoute } from "../../lib/auth-routing";
 import { PageLoader } from "../../components/ui";
 
 interface PlatformDashboard {
@@ -153,7 +154,7 @@ export default function SuperAdminPage() {
     if (!loading && !token) {
       router.push("/login");
     } else if (!loading && me && !me.user.isPlatformUser) {
-      router.push("/org-admin");
+      router.push(resolvePostLoginRoute({ isPlatformUser: false, roles: me.roles }));
     } else if (token && me?.user.isPlatformUser) {
       void loadData();
     }

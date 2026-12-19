@@ -9,6 +9,8 @@ import { apiRequest } from "../../lib/api";
 import { uploadMedia } from "../../lib/media";
 import { useSession } from "../../lib/session";
 import { PageLoader } from "../../components/ui";
+import { resolvePostLoginRoute } from "../../lib/auth-routing";
+import { PortalGuard, canViewOnboardingStatus } from "../../components/PortalGuard";
 
 interface KycDocRow {
   id: string;
@@ -160,10 +162,33 @@ export default function OnboardingStatusPage() {
 
   if (loading || !me) return <PageLoader label="Loading onboarding status..." />;
 
+  const homeRoute = resolvePostLoginRoute({
+    isPlatformUser: me.user.isPlatformUser,
+    roles: me.roles,
+  });
+
+  if (!canViewOnboardingStatus(me)) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={[
+          "org:kyc:manage",
+          "org:profile:read",
+          "org:settings:manage",
+          "org:subscription:read",
+          "org:members:manage",
+        ]}
+        title="Onboarding status is for administrators"
+        description="Organisation onboarding and KYC status is restricted to organisation and platform administrators."
+      >
+        <div />
+      </PortalGuard>
+    );
+  }
+
   return (
     <main className="shell" style={{ maxWidth: 960 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <Link href={me.user.isPlatformUser ? "/super-admin" : "/org-admin"} className="btn btn-sm">
+        <Link href={homeRoute} className="btn btn-sm">
           <ArrowLeft size={14} /> {me.user.isPlatformUser ? "Back to Super Admin" : "Back to Workspace"}
         </Link>
         <span className="badge badge-trial">{data?.organisation.status ?? (tenantId ? "LOADING" : "NO ACTIVE TENANT")}</span>

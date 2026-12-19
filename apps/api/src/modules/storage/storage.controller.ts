@@ -14,7 +14,7 @@ import {
   presignUploadSchema,
 } from "@facility360/validation";
 import { PERMISSIONS } from "@facility360/permissions";
-import { AllowRestrictedTenant, CurrentUser, RequirePermissions } from "../../common/decorators";
+import { AllowRestrictedTenant, CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { StorageService } from "./storage.service";
@@ -71,7 +71,11 @@ export class StorageController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.MEDIA_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.STORAGE_ADMIN,
+    PERMISSIONS.ORG_PROFILE_READ,
+    PERMISSIONS.ORG_SUBSCRIPTION_READ
+  )
   @Get("usage")
   async getUsage(@CurrentUser() user: ServerAuthContext) {
     if (!user.activeTenantId) return { success: true, data: null };

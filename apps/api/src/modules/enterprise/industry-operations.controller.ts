@@ -1,9 +1,18 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { IndustryOperationsService } from "./industry-operations.service";
+
+const INDUSTRY_READ_PERMS = [
+  PERMISSIONS.PROPERTY_UPDATE,
+  PERMISSIONS.PROPERTY_STRUCTURE_MANAGE,
+  PERMISSIONS.ORG_CONTRACTS_READ,
+  PERMISSIONS.WORK_ORDER_READ,
+  PERMISSIONS.HOUSEKEEPING_MANAGE,
+  PERMISSIONS.ORG_PROFILE_READ,
+] as const;
 
 @ApiTags("Enterprise Industry - Hospitality, Healthcare Environmental, Warehouse Docks & Work Permits")
 @ApiBearerAuth()
@@ -11,7 +20,7 @@ import { IndustryOperationsService } from "./industry-operations.service";
 export class IndustryOperationsController {
   constructor(private readonly indService: IndustryOperationsService) {}
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...INDUSTRY_READ_PERMS)
   @Get("hospitality/rooms")
   async listRooms(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     const data = await this.indService.listHospitalityRooms(user, propertyId);
@@ -25,7 +34,7 @@ export class IndustryOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...INDUSTRY_READ_PERMS)
   @Get("environmental-readings")
   async listEnvironmental(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     const data = await this.indService.listEnvironmentalReadings(user, propertyId);
@@ -39,7 +48,7 @@ export class IndustryOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...INDUSTRY_READ_PERMS)
   @Get("warehouse/docks")
   async listDocks(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     const data = await this.indService.listDockSchedules(user, propertyId);

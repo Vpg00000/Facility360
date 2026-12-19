@@ -23,6 +23,7 @@ import { FeedModerationPanel } from "../../components/FeedModerationPanel";
 import { SecurityControlRoomPanel } from "../../components/SecurityControlRoomPanel";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PROPERTY_ADMIN_ACCESS_PERMS, PortalGuard, hasAnyPerm } from "../../components/PortalGuard";
 import { ExportCsvButton, PageLoader, ResponsiveTable } from "../../components/ui";
 import { DailyCheckinsChart, MonthlyBillingChart, StatusBreakdownChart } from "../../components/charts";
 import { TaskCentre } from "../../components/TaskCentre";
@@ -212,10 +213,22 @@ export default function PropertyAdminPage() {
 
   useEffect(() => {
     if (!loading && !token) router.push("/login");
-    else if (token && tenantId) void loadData();
-  }, [loading, token, tenantId]);
+    else if (token && tenantId && me && hasAnyPerm(me, PROPERTY_ADMIN_ACCESS_PERMS)) void loadData();
+  }, [loading, token, tenantId, me]);
 
   if (loading || !me) return <PageLoader label="Loading Property Operations…" />;
+
+  if (!hasAnyPerm(me, PROPERTY_ADMIN_ACCESS_PERMS)) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={PROPERTY_ADMIN_ACCESS_PERMS}
+        title="Property Operations Restricted"
+        description="The Property Operations console is restricted to property managers, facility managers, society committee/admins, and authorised staff."
+      >
+        <div />
+      </PortalGuard>
+    );
+  }
 
   const handleAction = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);

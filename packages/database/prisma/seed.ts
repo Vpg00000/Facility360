@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import argon2 from "argon2";
 import {
   DomainVerificationStatus,
@@ -120,9 +121,11 @@ async function seedPermissionsAndRoles() {
     }
     roleMap.set(r.code, role.id);
 
+    const desiredPermIds: string[] = [];
     for (const permCode of r.permissions) {
       const permId = permByCode.get(permCode);
       if (permId) {
+        desiredPermIds.push(permId);
         await prisma.rolePermission.upsert({
           where: { roleId_permissionId: { roleId: role.id, permissionId: permId } },
           update: {},
@@ -130,6 +133,12 @@ async function seedPermissionsAndRoles() {
         });
       }
     }
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: role.id,
+        permissionId: { notIn: desiredPermIds },
+      },
+    });
   }
 
   return roleMap;
@@ -306,9 +315,20 @@ async function upsertUser(params: {
 async function main() {
   await prisma.$executeRaw`SELECT set_config('app.rls_bypass', 'true', false)`;
 
-  const demoPasswordHash = await argon2.hash("Facility360@Demo!");
   const roleMap = await seedPermissionsAndRoles();
   const planMap = await seedPlans();
+
+  const rawSeedPassword =
+    process.env.BOOTSTRAP_SUPERADMIN_PASSWORD ||
+    process.env.SEED_DEMO_PASSWORD ||
+    (process.env.NODE_ENV === "production" ? "" : `${crypto.randomBytes(16).toString("base64url")}!9Aa`);
+  if (!rawSeedPassword) {
+    console.log(
+      "[db:seed] Core permissions, roles, and plans seeded. Skipping non-core user seeding without BOOTSTRAP_SUPERADMIN_PASSWORD."
+    );
+    return;
+  }
+  const demoPasswordHash = await argon2.hash(rawSeedPassword);
 
   // 1. Platform Super Admin (Facility360 Technologies Pvt. Ltd.)
   const superAdmin = await upsertUser({

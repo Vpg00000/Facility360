@@ -79,7 +79,6 @@ export class OccupancyLifecycleController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.OCCUPANT_READ)
   @Get("my-summary")
   async getMySummary(@CurrentUser() user: ServerAuthContext) {
     const data = await this.occupancyExtended.getMyOccupancySummary(user);

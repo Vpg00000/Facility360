@@ -1,9 +1,17 @@
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { UtilitiesService } from "./utilities.service";
+
+const UTILITIES_READ_PERMS = [
+  PERMISSIONS.UTILITIES_VIEW,
+  PERMISSIONS.UTILITIES_MANAGE,
+  PERMISSIONS.PROPERTY_UPDATE,
+  PERMISSIONS.ORG_PROFILE_READ,
+  PERMISSIONS.FINANCE_INVOICE_CREATE,
+] as const;
 
 @ApiTags("Utilities & Energy Management")
 @ApiBearerAuth()
@@ -11,13 +19,13 @@ import { UtilitiesService } from "./utilities.service";
 export class UtilitiesController {
   constructor(private readonly utilities: UtilitiesService) {}
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("summary")
   async getSummary(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     return { success: true, data: await this.utilities.getDashboardSummary(user, propertyId) };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("providers")
   async listProviders(@CurrentUser() user: ServerAuthContext) {
     return { success: true, data: await this.utilities.listProviders(user) };
@@ -29,7 +37,7 @@ export class UtilitiesController {
     return { success: true, data: await this.utilities.createProvider(user, body) };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("accounts")
   async listAccounts(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     return { success: true, data: await this.utilities.listAccounts(user, propertyId) };
@@ -41,7 +49,7 @@ export class UtilitiesController {
     return { success: true, data: await this.utilities.createAccount(user, body) };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("meters")
   async listMeters(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     return { success: true, data: await this.utilities.listMeters(user, propertyId) };
@@ -63,7 +71,7 @@ export class UtilitiesController {
     return { success: true, data: await this.utilities.recordMeterReading(user, meterId, body) };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("tariffs")
   async listTariffs(@CurrentUser() user: ServerAuthContext) {
     return { success: true, data: await this.utilities.listTariffs(user) };
@@ -75,7 +83,7 @@ export class UtilitiesController {
     return { success: true, data: await this.utilities.createTariff(user, body) };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...UTILITIES_READ_PERMS)
   @Get("bills")
   async listBills(@CurrentUser() user: ServerAuthContext, @Query("propertyId") propertyId?: string) {
     return { success: true, data: await this.utilities.listBills(user, propertyId) };

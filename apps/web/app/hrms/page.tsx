@@ -13,6 +13,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { PortalGuard, hasAnyPerm } from "../../components/PortalGuard";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 
 const NAV: NavItem[] = [
@@ -99,11 +100,11 @@ export default function HrmsPage() {
       router.replace("/login");
       return;
     }
-    if (token && tenantId) {
+    if (token && tenantId && me && hasAnyPerm(me, ["hr:workforce:read", "hr:workforce:manage"])) {
       void loadAll();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, token, tenantId]);
+  }, [loading, token, tenantId, me]);
 
   const runAction = async (fn: () => Promise<unknown>, okMsg: string) => {
     setError(null);
@@ -117,7 +118,19 @@ export default function HrmsPage() {
     }
   };
 
-  if (loading) return <PageLoader label="Loading HRMS & Workforce Console…" />;
+  if (loading || !me) return <PageLoader label="Loading HRMS & Workforce Console…" />;
+
+  if (!hasAnyPerm(me, ["hr:workforce:read", "hr:workforce:manage"])) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={["hr:workforce:read", "hr:workforce:manage"]}
+        title="HRMS Console Restricted"
+        description="Human resources and workforce management require HR permissions."
+      >
+        <div />
+      </PortalGuard>
+    );
+  }
 
   return (
     <PortalShell

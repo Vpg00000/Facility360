@@ -1,9 +1,18 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { PERMISSIONS } from "@facility360/permissions";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { IfmOperationsService } from "./ifm-operations.service";
+
+const IFM_READ_PERMS = [
+  PERMISSIONS.PROPERTY_UPDATE,
+  PERMISSIONS.PROPERTY_STRUCTURE_MANAGE,
+  PERMISSIONS.ORG_CONTRACTS_READ,
+  PERMISSIONS.WORK_ORDER_READ,
+  PERMISSIONS.HOUSEKEEPING_MANAGE,
+  PERMISSIONS.ORG_PROFILE_READ,
+] as const;
 
 @ApiTags("Enterprise IFM - Templates, Contract Scopes, Multi-Site, Service Requests & Control Room")
 @ApiBearerAuth()
@@ -11,7 +20,7 @@ import { IfmOperationsService } from "./ifm-operations.service";
 export class IfmOperationsController {
   constructor(private readonly ifmService: IfmOperationsService) {}
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...IFM_READ_PERMS)
   @Get("templates")
   async listTemplates(@CurrentUser() user: ServerAuthContext) {
     const data = await this.ifmService.listTemplates(user);
@@ -46,7 +55,7 @@ export class IfmOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...IFM_READ_PERMS)
   @Get("sites")
   async listSites(
     @CurrentUser() user: ServerAuthContext,
@@ -64,14 +73,14 @@ export class IfmOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...IFM_READ_PERMS)
   @Get("service-requests")
   async listServiceRequests(@CurrentUser() user: ServerAuthContext) {
     const data = await this.ifmService.listServiceRequests(user);
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...IFM_READ_PERMS)
   @Post("service-requests")
   async createServiceRequest(@CurrentUser() user: ServerAuthContext, @Body() body: any) {
     const data = await this.ifmService.createServiceRequest(user, body);
@@ -89,7 +98,7 @@ export class IfmOperationsController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...IFM_READ_PERMS)
   @Get("control-room")
   async getControlRoom(@CurrentUser() user: ServerAuthContext) {
     const data = await this.ifmService.getControlRoomDashboard(user);

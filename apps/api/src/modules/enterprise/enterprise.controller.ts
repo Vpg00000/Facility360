@@ -11,10 +11,18 @@ import {
   UpsertIntegrationInput,
   upsertIntegrationSchema,
 } from "@facility360/validation";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { EnterpriseService } from "./enterprise.service";
+
+const ENTERPRISE_STAFF_PERMS = [
+  PERMISSIONS.PROPERTY_UPDATE,
+  PERMISSIONS.WORK_ORDER_READ,
+  PERMISSIONS.UTILITIES_VIEW,
+  PERMISSIONS.ORG_PROFILE_READ,
+  PERMISSIONS.FINANCE_INVOICE_CREATE,
+] as const;
 
 @ApiTags("Intelligence, Utilities IoT, Integrations & DPDP Privacy")
 @ApiBearerAuth()
@@ -22,7 +30,7 @@ import { EnterpriseService } from "./enterprise.service";
 export class EnterpriseController {
   constructor(private readonly enterpriseService: EnterpriseService) {}
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...ENTERPRISE_STAFF_PERMS)
   @Get("utilities/readings")
   async listReadings(
     @CurrentUser() user: ServerAuthContext,
@@ -69,7 +77,7 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...ENTERPRISE_STAFF_PERMS)
   @Post("ai/ask")
   async askAi(
     @CurrentUser() user: ServerAuthContext,
@@ -79,7 +87,7 @@ export class EnterpriseController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...ENTERPRISE_STAFF_PERMS)
   @Get("ai/insights")
   async listAiInsights(@CurrentUser() user: ServerAuthContext) {
     const data = await this.enterpriseService.listAiInsights(user);

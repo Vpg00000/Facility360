@@ -151,14 +151,18 @@ describe("Global Search — security & scoping", () => {
     expect(inv?.items.some((i) => i.title.includes(emeraldInvoiceNumber))).not.toBe(true);
   });
 
-  it("property-scoped resident CAN find own-property invoice but not others", async () => {
-    const resident = await login("resident@uvg.example"); // scoped to Emerald
-    const own = await search(resident.token, resident.tenantId, emeraldInvoiceNumber);
+  it("property-scoped finance staff CAN find own-property invoice, while cross-property staff and PROPERTY_OWNER cannot", async () => {
+    const societyAdmin = await login("societyadmin@uvg.example"); // SOCIETY_ADMIN scoped to Emerald
+    const own = await search(societyAdmin.token, societyAdmin.tenantId, emeraldInvoiceNumber);
     expect(groupOf(own, "invoice")?.items.some((i) => i.title.includes(emeraldInvoiceNumber))).toBe(true);
 
     const pm = await login("pm@uvg.example"); // Business Park scope — reciprocal check
     const cross = await search(pm.token, pm.tenantId, emeraldInvoiceNumber);
     expect(groupOf(cross, "invoice")?.items.some((i) => i.title.includes(emeraldInvoiceNumber))).not.toBe(true);
+
+    const resident = await login("resident@uvg.example"); // PROPERTY_OWNER — no FINANCE_VIEW
+    const resGroups = await search(resident.token, resident.tenantId, emeraldInvoiceNumber);
+    expect(groupOf(resGroups, "invoice")).toBeUndefined();
   });
 
   it("user without finance permission gets no invoice group", async () => {

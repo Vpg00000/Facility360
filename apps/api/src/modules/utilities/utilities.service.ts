@@ -7,7 +7,7 @@ import {
 import { nextDocumentNumber } from "../../common/doc-number";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { PrismaService } from "../../common/prisma.service";
-import { assertScopedPropertyAccess, requireTenantId } from "../../common/scope.helper";
+import { assertScopedPropertyAccess, propertyScopeWhere, requireTenantId } from "../../common/scope.helper";
 
 export interface TariffSlab {
   upTo: number | null;
@@ -289,7 +289,7 @@ export class UtilitiesService {
     if (propertyId) assertScopedPropertyAccess(ctx, propertyId);
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.utilityBill.findMany({
-        where: { tenantId, ...(propertyId ? { propertyId } : {}) },
+        where: { tenantId, ...(propertyId ? { propertyId } : propertyScopeWhere(ctx)) },
         include: { account: { select: { accountName: true, consumerNumber: true } } },
         orderBy: { issueDate: "desc" },
         take: 100,

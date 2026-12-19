@@ -15,7 +15,7 @@ import {
   UpdateLeaveOvertimeStatusInput,
   updateLeaveOvertimeStatusSchema,
 } from "@facility360/validation";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { WorkforceService } from "./workforce.service";
@@ -105,7 +105,11 @@ export class WorkforceController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.WORKFORCE_READ,
+    PERMISSIONS.ATTENDANCE_CHECKIN,
+    PERMISSIONS.ATTENDANCE_APPROVE
+  )
   @Get("shifts")
   async listShifts(
     @CurrentUser() user: ServerAuthContext,
@@ -125,7 +129,11 @@ export class WorkforceController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.WORKFORCE_READ,
+    PERMISSIONS.ATTENDANCE_CHECKIN,
+    PERMISSIONS.ATTENDANCE_APPROVE
+  )
   @Get("attendance")
   async listAttendance(
     @CurrentUser() user: ServerAuthContext,

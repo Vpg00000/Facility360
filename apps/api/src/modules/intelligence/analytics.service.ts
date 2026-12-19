@@ -14,9 +14,9 @@ const APPROVED_DATA_SOURCES: Record<string, { label: string; requiredPerm: strin
   ASSETS: { label: "Enterprise Assets", requiredPerm: PERMISSIONS.ASSET_READ, allowedGroupFields: ["category", "lifecycleStatus"] },
   INVOICES: { label: "Customer & Society Invoices", requiredPerm: PERMISSIONS.FINANCE_VIEW, allowedGroupFields: ["status"] },
   EXPENSES: { label: "Posted Expenses", requiredPerm: PERMISSIONS.FINANCE_VIEW, allowedGroupFields: ["category", "paymentStatus"] },
-  UTILITY_BILLS: { label: "Utility Bills", requiredPerm: PERMISSIONS.PROPERTY_READ, allowedGroupFields: ["verificationStatus", "paymentStatus"] },
+  UTILITY_BILLS: { label: "Utility Bills", requiredPerm: PERMISSIONS.UTILITIES_VIEW, allowedGroupFields: ["verificationStatus", "paymentStatus"] },
   CONTRACTS: { label: "Contract Lifecycles", requiredPerm: PERMISSIONS.ORG_CONTRACTS_READ, allowedGroupFields: ["category", "status"] },
-  DOCUMENTS: { label: "Enterprise Documents", requiredPerm: PERMISSIONS.MEDIA_READ, allowedGroupFields: ["categoryCode", "status"] },
+  DOCUMENTS: { label: "Enterprise Documents", requiredPerm: PERMISSIONS.DOCUMENTS_VIEW, allowedGroupFields: ["categoryCode", "status"] },
 };
 
 const METRIC_CATALOGUE = [
@@ -24,7 +24,7 @@ const METRIC_CATALOGUE = [
   { code: "INVOICED_ACCRUAL_INR", name: "Accrual Invoiced Revenue (INR)", source: "invoices", formula: "SUM(total_inr) where status != CANCELLED", permission: PERMISSIONS.FINANCE_VIEW },
   { code: "CASH_COLLECTED_INR", name: "Realized Cash Collections (INR)", source: "invoices", formula: "SUM(paid_inr) from verified payments", permission: PERMISSIONS.FINANCE_VIEW },
   { code: "POSTED_EXPENSES_INR", name: "Posted Operational Expenses (INR)", source: "expenses", formula: "SUM(total_inr) where status in (APPROVED, PAID)", permission: PERMISSIONS.FINANCE_VIEW },
-  { code: "UTILITY_SPEND_INR", name: "Utility Expenditure (INR)", source: "utility_bills", formula: "SUM(total_amount_inr)", permission: PERMISSIONS.PROPERTY_READ },
+  { code: "UTILITY_SPEND_INR", name: "Utility Expenditure (INR)", source: "utility_bills", formula: "SUM(total_amount_inr)", permission: PERMISSIONS.UTILITIES_VIEW },
 ];
 
 export function sanitizeCsvCell(val: unknown): string {
@@ -274,6 +274,9 @@ export class AnalyticsService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const report = await tx.reportDefinition.findFirst({ where: { id: reportId, tenantId } });
       if (!report) throw new NotFoundException("Report definition not found");
+      if (!ctx.isPlatformUser && !ctx.permissions.includes(report.requiredPerm)) {
+        throw new ForbiddenException(`Permission ${report.requiredPerm} required to schedule this report`);
+      }
       return tx.reportSchedule.create({
         data: {
           tenantId,
@@ -291,13 +294,15 @@ export class AnalyticsService {
 
   async listSchedules(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
-    return this.prisma.withTenant(tenantId, (tx) =>
-      tx.reportSchedule.findMany({
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const rows = await tx.reportSchedule.findMany({
         where: { tenantId },
         include: { report: { select: { name: true, dataSource: true, requiredPerm: true } } },
         orderBy: { createdAt: "desc" },
-      }),
-    );
+      });
+      if (ctx.isPlatformUser) return rows;
+      return rows.filter((row) => ctx.permissions.includes(row.report.requiredPerm));
+    });
   }
 
   /**
@@ -312,15 +317,46 @@ export class AnalyticsService {
         include: { report: true },
       });
       if (!sched) throw new NotFoundException("Active report schedule not found");
+      if (!ctx.isPlatformUser && !ctx.permissions.includes(sched.report.requiredPerm)) {
+        throw new ForbiddenException(`Permission ${sched.report.requiredPerm} required to execute this schedule`);
+      }
 
       const delivered: string[] = [];
       const skipped: string[] = [];
 
+      const now = new Date();
       for (const uid of sched.recipientIds) {
         const member = await tx.organisationMember.findFirst({
           where: { tenantId, userId: uid, status: "ACTIVE" },
         });
         if (!member) {
+          skipped.push(uid);
+          continue;
+        }
+        const assignments = await tx.userRoleAssignment.findMany({
+          where: {
+            tenantId,
+            userId: uid,
+            isActive: true,
+            revokedAt: null,
+            AND: [
+              { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+              { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+            ],
+            role: { isActive: true },
+          },
+          include: {
+            role: {
+              include: {
+                rolePermissions: { include: { permission: { select: { code: true } } } },
+              },
+            },
+          },
+        });
+        const perms = new Set(
+          assignments.flatMap((a) => a.role.rolePermissions.map((rp) => rp.permission.code))
+        );
+        if (!perms.has(sched.report.requiredPerm)) {
           skipped.push(uid);
         } else {
           delivered.push(uid);

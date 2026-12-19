@@ -14,6 +14,7 @@ import {
 import { PortalShell, NavItem } from "../../components/PortalShell";
 import { apiRequest } from "../../lib/api";
 import { useSession } from "../../lib/session";
+import { WORKFORCE_ACCESS_PERMS, PortalGuard, hasAnyPerm } from "../../components/PortalGuard";
 import { PageLoader, ResponsiveTable } from "../../components/ui";
 import { MediaPicker } from "../../components/MediaPicker";
 import { MediaGallery } from "../../components/MediaGallery";
@@ -117,10 +118,22 @@ export default function WorkforcePage() {
 
   useEffect(() => {
     if (!loading && !token) router.push("/login");
-    else if (token && tenantId) void loadAll();
-  }, [loading, token, tenantId]);
+    else if (token && tenantId && me && hasAnyPerm(me, WORKFORCE_ACCESS_PERMS)) void loadAll();
+  }, [loading, token, tenantId, me]);
 
   if (loading || !me) return <PageLoader label="Loading Workforce Console…" />;
+
+  if (!hasAnyPerm(me, WORKFORCE_ACCESS_PERMS)) {
+    return (
+      <PortalGuard
+        requiredAnyPermissions={WORKFORCE_ACCESS_PERMS}
+        title="Workforce Console Restricted"
+        description="The field workforce console is restricted to technicians, housekeeping, security, storekeepers, and operations supervisors."
+      >
+        <div />
+      </PortalGuard>
+    );
+  }
 
   const runAction = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);

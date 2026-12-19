@@ -890,9 +890,19 @@ export class FinanceService {
 
   async listJournalEntries(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
+    const scopeFilter =
+      ctx.allowedPropertyIds !== null
+        ? {
+            lines: {
+              some: {
+                costCentre: { propertyId: { in: ctx.allowedPropertyIds } },
+              },
+            },
+          }
+        : {};
     return this.prisma.withTenant(tenantId, (tx) =>
       tx.journalEntry.findMany({
-        where: { tenantId },
+        where: { tenantId, ...scopeFilter },
         include: { lines: { include: { costCentre: true } } },
         orderBy: { createdAt: "desc" },
         take: 100,
@@ -902,8 +912,18 @@ export class FinanceService {
 
   async getProfitabilitySummary(ctx: ServerAuthContext) {
     const tenantId = requireTenantId(ctx);
+    const journalScope =
+      ctx.allowedPropertyIds !== null
+        ? {
+            lines: {
+              some: {
+                costCentre: { propertyId: { in: ctx.allowedPropertyIds } },
+              },
+            },
+          }
+        : {};
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const [properties, clients, invoices, notes, expenses, entries] = await Promise.all([
+      const [properties, invoices, notes, expenses, entries] = await Promise.all([
         tx.property.findMany({
           where: {
             tenantId,
@@ -911,10 +931,6 @@ export class FinanceService {
             ...(ctx.allowedPropertyIds !== null ? { id: { in: ctx.allowedPropertyIds } } : {}),
           },
           select: { id: true, name: true, code: true },
-        }),
-        tx.client.findMany({
-          where: { tenantId, deletedAt: null },
-          select: { id: true, name: true },
         }),
         tx.invoice.findMany({
           where: { tenantId, status: { in: ["ISSUED", "PAID"] }, ...propertyScopeWhere(ctx) },
@@ -932,10 +948,29 @@ export class FinanceService {
           select: { propertyId: true, clientId: true, amountInr: true, totalInr: true },
         }),
         tx.journalEntry.findMany({
-          where: { tenantId },
+          where: { tenantId, ...journalScope },
           select: { totalDebitInr: true, totalCreditInr: true },
         }),
       ]);
+
+      const scopedClientIds =
+        ctx.allowedPropertyIds !== null
+          ? Array.from(
+              new Set(
+                [...invoices, ...expenses]
+                  .map((r) => r.clientId)
+                  .filter((id): id is string => Boolean(id))
+              )
+            )
+          : null;
+      const clients = await tx.client.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          ...(scopedClientIds !== null ? { id: { in: scopedClientIds } } : {}),
+        },
+        select: { id: true, name: true },
+      });
 
       const propStats = new Map<string, { id: string; name: string; revenueInr: number; expenseInr: number }>();
       for (const p of properties) {
