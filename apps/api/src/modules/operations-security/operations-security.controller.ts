@@ -11,7 +11,7 @@ import {
   CreateSosEventInput,
   createSosEventSchema,
 } from "@facility360/validation";
-import { CurrentUser, RequirePermissions } from "../../common/decorators";
+import { CurrentUser, RequireAnyPermission, RequirePermissions } from "../../common/decorators";
 import { ServerAuthContext } from "../../common/guards/jwt-auth.guard";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { OperationsSecurityService } from "./operations-security.service";
@@ -25,7 +25,12 @@ const sosStatusSchema = z.object({ status: z.nativeEnum(SosStatus) });
 export class OperationsSecurityController {
   constructor(private readonly opsSecService: OperationsSecurityService) {}
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.SLA_MANAGE,
+    PERMISSIONS.WORK_ORDER_READ,
+    PERMISSIONS.COMPLAINT_ASSIGN,
+    PERMISSIONS.ORG_PROFILE_READ
+  )
   @Get("sla")
   async listSla(@CurrentUser() user: ServerAuthContext) {
     const data = await this.opsSecService.listSlaPolicies(user);
@@ -42,7 +47,13 @@ export class OperationsSecurityController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.SECURITY_PATROL,
+    PERMISSIONS.SECURITY_GATE_MANAGE,
+    PERMISSIONS.SECURITY_ROSTER_MANAGE,
+    PERMISSIONS.WORKFORCE_READ,
+    PERMISSIONS.WORKFORCE_MANAGE
+  )
   @Get("patrols/checkpoints")
   async listCheckpoints(
     @CurrentUser() user: ServerAuthContext,

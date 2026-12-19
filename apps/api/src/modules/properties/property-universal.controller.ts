@@ -158,7 +158,7 @@ export class PropertyUniversalController {
 
   // ── 4. PROPERTY TEMPLATES ─────────────────────────────────────────────────
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...PROPERTY_ADMIN_READ_PERMS)
   @Get("templates")
   async listTemplates(
     @CurrentUser() user: ServerAuthContext,
@@ -178,7 +178,7 @@ export class PropertyUniversalController {
     return { success: true, data };
   }
 
-  @RequirePermissions(PERMISSIONS.PROPERTY_READ)
+  @RequireAnyPermission(...PROPERTY_ADMIN_READ_PERMS)
   @Get(":propertyId/templates/:templateId/preview")
   async previewTemplate(
     @Param("propertyId") propertyId: string,
