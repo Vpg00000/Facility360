@@ -263,7 +263,7 @@ CREATE TABLE "ticket_attachments" (
 );
 
 -- CreateTable
-CREATE TABLE "ticket_status_history" (
+CREATE TABLE IF NOT EXISTS "ticket_status_history" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -278,7 +278,7 @@ CREATE TABLE "ticket_status_history" (
 );
 
 -- CreateTable
-CREATE TABLE "ticket_priority_history" (
+CREATE TABLE IF NOT EXISTS "ticket_priority_history" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -343,8 +343,8 @@ CREATE TABLE "ticket_assignments" (
     CONSTRAINT "ticket_assignments_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
-CREATE TABLE "sla_policies" (
+-- CreateTable (idempotent extension of Phase 3 sla_policies)
+CREATE TABLE IF NOT EXISTS "sla_policies" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "name" VARCHAR(120) NOT NULL,
@@ -374,6 +374,32 @@ CREATE TABLE "sla_policies" (
     CONSTRAINT "sla_policies_pkey" PRIMARY KEY ("id")
 );
 
+ALTER TABLE "sla_policies"
+    ADD COLUMN IF NOT EXISTS "code" VARCHAR(40) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS "description" TEXT,
+    ADD COLUMN IF NOT EXISTS "domain" "TicketDomain" NOT NULL DEFAULT 'TENANT_HELPDESK',
+    ADD COLUMN IF NOT EXISTS "applicable_categories" VARCHAR(80)[] DEFAULT ARRAY[]::VARCHAR(80)[],
+    ADD COLUMN IF NOT EXISTS "applicable_priorities" "TicketPriority"[] DEFAULT ARRAY[]::"TicketPriority"[],
+    ADD COLUMN IF NOT EXISTS "applicable_property_types" VARCHAR(40)[] DEFAULT ARRAY[]::VARCHAR(40)[],
+    ADD COLUMN IF NOT EXISTS "calendar_id" UUID,
+    ADD COLUMN IF NOT EXISTS "timezone" VARCHAR(40) NOT NULL DEFAULT 'Asia/Kolkata',
+    ADD COLUMN IF NOT EXISTS "first_response_target_minutes" INTEGER,
+    ADD COLUMN IF NOT EXISTS "resolution_target_minutes" INTEGER,
+    ADD COLUMN IF NOT EXISTS "acknowledgement_target_minutes" INTEGER,
+    ADD COLUMN IF NOT EXISTS "assignment_target_minutes" INTEGER,
+    ADD COLUMN IF NOT EXISTS "pause_rules_json" JSONB,
+    ADD COLUMN IF NOT EXISTS "escalation_rules_json" JSONB,
+    ADD COLUMN IF NOT EXISTS "warning_thresholds_json" JSONB,
+    ADD COLUMN IF NOT EXISTS "is_active" BOOLEAN NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS "version" INTEGER NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS "previous_version_id" UUID,
+    ADD COLUMN IF NOT EXISTS "created_by" UUID,
+    ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMP(3),
+    DROP COLUMN IF EXISTS "response_minutes",
+    DROP COLUMN IF EXISTS "resolution_minutes",
+    DROP COLUMN IF EXISTS "escalation_role_code";
+
 -- CreateTable
 CREATE TABLE "sla_calendars" (
     "id" UUID NOT NULL,
@@ -393,7 +419,7 @@ CREATE TABLE "sla_calendars" (
 );
 
 -- CreateTable
-CREATE TABLE "sla_tracking" (
+CREATE TABLE IF NOT EXISTS "sla_tracking" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -533,7 +559,7 @@ CREATE TABLE "knowledge_articles" (
 );
 
 -- CreateTable
-CREATE TABLE "knowledge_feedback" (
+CREATE TABLE IF NOT EXISTS "knowledge_feedback" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "article_id" UUID NOT NULL,
@@ -862,7 +888,7 @@ CREATE TABLE "ticket_attachment" (
 );
 
 -- CreateTable
-CREATE TABLE "ticket_status_history" (
+CREATE TABLE IF NOT EXISTS "ticket_status_history" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -877,7 +903,7 @@ CREATE TABLE "ticket_status_history" (
 );
 
 -- CreateTable
-CREATE TABLE "ticket_priority_history" (
+CREATE TABLE IF NOT EXISTS "ticket_priority_history" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -992,7 +1018,7 @@ CREATE TABLE "sla_calendar" (
 );
 
 -- CreateTable
-CREATE TABLE "sla_tracking" (
+CREATE TABLE IF NOT EXISTS "sla_tracking" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "ticket_id" UUID NOT NULL,
@@ -1132,7 +1158,7 @@ CREATE TABLE "knowledge_article" (
 );
 
 -- CreateTable
-CREATE TABLE "knowledge_feedback" (
+CREATE TABLE IF NOT EXISTS "knowledge_feedback" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "article_id" UUID NOT NULL,
@@ -1350,7 +1376,7 @@ ALTER TABLE "tickets" ADD CONSTRAINT "tickets_site_id_fkey" FOREIGN KEY ("site_i
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_building_id_fkey" FOREIGN KEY ("building_id") REFERENCES "buildings"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_floor_id_fkey" FOREIGN KEY ("floor_id") REFERENCES "floors"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_unit_id_fkey" FOREIGN KEY ("unit_id") REFERENCES "units"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "tickets" ADD CONSTRAINT "tickets_department_id_fkey" FOREIGN KEY ("department_id") REFERENCES "org_departments"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "tickets" ADD CONSTRAINT "tickets_department_id_fkey" FOREIGN KEY ("department_id") REFERENCES "organisation_departments"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_business_unit_id_fkey" FOREIGN KEY ("business_unit_id") REFERENCES "business_units"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "ticket_categories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "tickets" ADD CONSTRAINT "tickets_subcategory_id_fkey" FOREIGN KEY ("subcategory_id") REFERENCES "ticket_subcategories"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1416,7 +1442,11 @@ ALTER TABLE "ticket_assignments" ADD CONSTRAINT "ticket_assignments_assigned_age
 ALTER TABLE "ticket_assignments" ADD CONSTRAINT "ticket_assignments_assigned_by_id_fkey" FOREIGN KEY ("assigned_by_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "sla_policies" ADD CONSTRAINT "sla_policies_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "organisations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sla_policies_tenant_id_fkey') THEN
+    ALTER TABLE "sla_policies" ADD CONSTRAINT "sla_policies_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "organisations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+END $$;
 ALTER TABLE "sla_policies" ADD CONSTRAINT "sla_policies_calendar_id_fkey" FOREIGN KEY ("calendar_id") REFERENCES "sla_calendars"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "sla_policies" ADD CONSTRAINT "sla_policies_previous_version_id_fkey" FOREIGN KEY ("previous_version_id") REFERENCES "sla_policies"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 

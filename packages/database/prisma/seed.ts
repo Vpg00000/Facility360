@@ -1473,7 +1473,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       escalationRulesJson: { levels: 3, escalationIntervalMinutes: 180 },
       warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1499,7 +1499,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       escalationRulesJson: { levels: 3, escalationIntervalMinutes: 240 },
       warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1525,7 +1525,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       escalationRulesJson: { levels: 2, escalationIntervalMinutes: 480 },
       warningThresholdsJson: { firstResponse: 0.75, resolution: 0.85 },
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1597,7 +1597,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "NORMAL",
       applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "INDUSTRIAL", "MIXED_USE"],
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1614,7 +1614,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "NORMAL",
       applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "HOSPITALITY"],
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1631,7 +1631,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "NORMAL",
       applicablePropertyTypes: ["RESIDENTIAL", "MIXED_USE"],
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1648,7 +1648,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "HIGH",
       applicablePropertyTypes: ["RESIDENTIAL", "COMMERCIAL", "INDUSTRIAL", "MIXED_USE"],
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1665,7 +1665,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       defaultPriority: "NORMAL",
       applicablePropertyTypes: ["COMMERCIAL", "OFFICE_CAMPUS"],
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1697,7 +1697,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       description: "Leaks, blockages, pipe repairs, fixture replacement",
       defaultPriority: "HIGH",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1712,7 +1712,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       description: "Power outages, wiring, lighting, switchgear",
       defaultPriority: "HIGH",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1727,7 +1727,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       description: "AC servicing, cooling issues, ventilation",
       defaultPriority: "NORMAL",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1758,7 +1758,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       queueName: "Technical Maintenance Queue",
       assignmentMode: "SKILL_BASED",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1774,7 +1774,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       queueName: "Housekeeping Queue",
       assignmentMode: "ROUND_ROBIN",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1790,7 +1790,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       queueName: "Security Queue",
       assignmentMode: "PROPERTY_BASED",
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1826,7 +1826,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       approvalRequired: false,
       estimatedWindowMinutes: 240,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1846,7 +1846,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       approvalRequired: false,
       estimatedWindowMinutes: 480,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1882,7 +1882,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       applicableDomains: [TicketDomain.TENANT_HELPDESK],
       sortOrder: 1,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1898,7 +1898,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       applicableDomains: [TicketDomain.TENANT_HELPDESK],
       sortOrder: 2,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1968,7 +1968,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       },
       priority: 10,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -1992,7 +1992,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       },
       priority: 10,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -2016,7 +2016,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       },
       priority: 5,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 
@@ -2037,7 +2037,7 @@ async function seedHelpdeskDefaults(prisma: PrismaClient, tenantId: string) {
       },
       priority: 5,
       isActive: true,
-      createdBy: "system",
+      createdBy: kbAuthorId,
     },
   });
 

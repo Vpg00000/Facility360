@@ -1,3 +1,25 @@
+-- CreateEnum (idempotent guards for missing schema enums)
+DO $$ BEGIN CREATE TYPE "ChecklistItemType" AS ENUM ('YES_NO', 'PASS_FAIL', 'NUMERIC_READING', 'TEXT_INPUT', 'SELECTION', 'DATE', 'PHOTO_EVIDENCE', 'DOCUMENT_ATTACHMENT', 'MEASUREMENT', 'OBSERVATION', 'REQUIRED_ACKNOWLEDGEMENT'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "MaintenanceImpact" AS ENUM ('UNIT', 'FLOOR', 'BUILDING', 'PROPERTY', 'PORTFOLIO'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "MaintenancePriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT', 'CRITICAL'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "MaintenanceSeverity" AS ENUM ('MINOR', 'MODERATE', 'MAJOR', 'CRITICAL'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "MaintenanceUrgency" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'IMMEDIATE'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "MaintenanceVerificationStatus" AS ENUM ('PENDING', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'REWORK_REQUIRED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "PaymentStatus" AS ENUM ('NOT_REQUIRED', 'PENDING', 'PAID', 'REFUNDED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- CreateEnum (idempotent guard for MaintenanceCategory)
+DO $$ BEGIN
+  CREATE TYPE "MaintenanceCategory" AS ENUM (
+    'PLUMBING', 'ELECTRICAL', 'HVAC', 'CIVIL', 'MECHANICAL', 'FIRE_SAFETY',
+    'LIFT_ELEVATOR', 'GENERATOR', 'PUMP', 'UTILITY', 'BUILDING_AUTOMATION',
+    'FIRE_SYSTEM', 'ACCESS_CONTROL', 'KITCHEN_EQUIPMENT', 'MEDICAL_EQUIPMENT',
+    'PRODUCTION_EQUIPMENT', 'MATERIAL_HANDLING', 'CONVEYOR', 'DOOR_GATE',
+    'ROOFING', 'PAINTING', 'WATERPROOFING', 'PEST_CONTROL', 'LANDSCAPING',
+    'CLEANING', 'WASTE_MANAGEMENT', 'OTHER'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 -- CreateEnum
 CREATE TYPE "InspectionResult" AS ENUM ('PASS', 'PASS_WITH_OBSERVATION', 'FAIL', 'NOT_APPLICABLE', 'PENDING');
 
@@ -718,6 +740,15 @@ CREATE INDEX "maintenance_verifications_tenant_id_work_order_id_status_idx" ON "
 
 -- CreateIndex
 CREATE UNIQUE INDEX "maintenance_verifications_work_order_id_key" ON "maintenance_verifications"("work_order_id");
+
+-- Ensure Prompt 10 linkage columns exist on work_orders before adding FKs
+ALTER TABLE "work_orders"
+    ADD COLUMN IF NOT EXISTS "plan_id" UUID,
+    ADD COLUMN IF NOT EXISTS "occurrence_id" UUID,
+    ADD COLUMN IF NOT EXISTS "inspection_id" UUID,
+    ADD COLUMN IF NOT EXISTS "breakdown_id" UUID,
+    ADD COLUMN IF NOT EXISTS "team_id" UUID,
+    ADD COLUMN IF NOT EXISTS "safety_permit_id" UUID;
 
 -- AddForeignKey
 ALTER TABLE "work_orders" ADD CONSTRAINT "work_orders_plan_id_fkey" FOREIGN KEY ("plan_id") REFERENCES "maintenance_plans"("id") ON DELETE SET NULL ON UPDATE CASCADE;
