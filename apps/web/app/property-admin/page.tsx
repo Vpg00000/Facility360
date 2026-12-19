@@ -91,7 +91,7 @@ export default function PropertyAdminPage() {
 
   // Phase 3 State
   const [workOrders, setWorkOrders] = useState<Array<{ id: string; woNumber: string; title: string; type: string; priority: string; status: string; assignedTo: { profile: { fullName: string } | null } | null }>>([]);
-  const [pmSchedules, setPmSchedules] = useState<Array<{ id: string; title: string; frequency: string; nextDueAt: string; asset: { name: string } }>>([]);
+  const [pmSchedules, setPmSchedules] = useState<Array<{ id: string; title: string; frequency: string; nextDueAt?: string | null; asset?: { name: string } | null }>>([]);
   const [assets, setAssets] = useState<Array<{ id: string; assetCode: string | null; name: string; category: string; qrToken: string; locationLabel: string; condition: string; lifecycleStatus: string; criticality: string | null }>>([]);
   const [hkZones, setHkZones] = useState<Array<{ id: string; name: string; floorLabel: string; qrToken: string; logs: Array<{ id: string; status: string; qualityScore: number | null }> }>>([]);
   const [employees, setEmployees] = useState<Array<{ id: string; employeeCode: string; department: string; designation: string; user: { id: string; profile: { fullName: string } | null } }>>([]);
@@ -768,9 +768,9 @@ export default function PropertyAdminPage() {
               emptyMessage="No preventive maintenance schedules configured."
               columns={[
                 { key: "plan", label: "Schedule", primary: true, render: (s) => <strong>{s.title}</strong> },
-                { key: "asset", label: "Asset", render: (s) => s.asset.name },
+                { key: "asset", label: "Asset", render: (s) => s.asset?.name ?? "—" },
                 { key: "frequency", label: "Frequency", render: (s) => <span className="badge">{s.frequency}</span> },
-                { key: "due", label: "Next Due", render: (s) => new Date(s.nextDueAt).toLocaleDateString("en-IN") },
+                { key: "due", label: "Next Due", render: (s) => (s.nextDueAt ? new Date(s.nextDueAt).toLocaleDateString("en-IN") : "—") },
               ]}
             />
           </div>
