@@ -55,7 +55,14 @@ jobs:
       - run: pnpm --filter @facility360/database db:seed
         env:
           DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
-      - run: pnpm --filter @facility360/database exec prisma db execute --file prisma/../../scripts/rls-role.sql --schema prisma/schema.prisma
+      - run: pnpm --filter @facility360/database db:seed:demo
+        env:
+          DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+          FACILITY360_ENABLE_DEMO_SEED: "true"
+      - run: pnpm --filter @facility360/database db:verify-demo
+        env:
+          DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
+      - run: pnpm --filter @facility360/database exec prisma db execute --file scripts/rls-role.sql --schema prisma/schema.prisma
         env:
           DATABASE_URL: postgresql://facility360:facility360_ci_password@localhost:5432/facility360?schema=public
       - run: pnpm --filter @facility360/database db:verify-rls
